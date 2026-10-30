@@ -52,6 +52,7 @@ from qfluentwidgets import (
 from assets import res
 from GUI.core.timer import safe_single_shot
 from utils import conf
+from utils.config.qc import cgs_cfg
 from utils.website.preprocess import site_db_path
 from variables import DEFAULT_COMPLETER, Spider
 
@@ -75,6 +76,7 @@ class _SegmentGroup(QWidget):
 
     def __init__(self, options, parent=None):
         super().__init__(parent)
+        self._options = list(options)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -88,6 +90,12 @@ class _SegmentGroup(QWidget):
     @property
     def current(self) -> str:
         return self.seg.currentRouteKey()
+
+    def set_current(self, value: str) -> None:
+        """程序态置当前项并广播 ``changed``（不依赖鼠标点击）。"""
+        if value in self._options:
+            self.seg.setCurrentItem(value)
+            self.changed.emit(value)
 
 
 class _ChipGroup(QWidget):
@@ -121,6 +129,13 @@ class _ChipGroup(QWidget):
             if btn.isChecked():
                 return text
         return ""
+
+    def set_current(self, value: str) -> None:
+        """程序态勾选指定 chip 并广播 ``changed``（互斥组自动取消其它项）。"""
+        btn = self._buttons.get(value)
+        if btn is not None:
+            btn.setChecked(True)
+            self.changed.emit(value)
 
 
 class _ElidedLabel(SubtitleLabel):
@@ -169,6 +184,7 @@ class HitomiInterface(QWidget):
         self.init_ui()
         self.set_dataset()
         self.update_entries()
+        self._apply_saved_state()
 
     # ------------------------------------------------------------------ ui
 
@@ -459,6 +475,7 @@ class HitomiInterface(QWidget):
             orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
             duration=4000, parent=self.gui.showArea
         )
+        self._save_state()
         safe_single_shot(100, self.host_window.close)
 
     def copy_path(self):
@@ -514,6 +531,91 @@ class HitomiInterface(QWidget):
         self.output_mgr.update()
         self.output.setFullText(self.output_mgr.actual)
         self.set_globe_menu()
+
+    # ------------------------------------------------------------- 状态记忆
+
+    def _capture_state(self) -> dict:
+        """把决定输出与各控件位置的筛选状态收拢为可序列化 dict。"""
+        return {
+            "category": self.category.current,
+            "letter": self.letter.current,
+            "sub": self.sub_.current,
+            "language": self.language.current,
+            "order_flag": self.order_flag,
+            "orderby": self.orderby.current,
+            "orderbyKeyDate": self.orderbyKeyDate.current,
+            "orderbyKeyPopular": self.orderbyKeyPopular.current,
+            "removed_flag": self.removed_flag,
+            "selected_tag": self._selected_tag,
+        }
+
+    def _save_state(self) -> None:
+        """send 末尾把当前界面状态对象化落盘到 qconfig，供下次开页还原。"""
+        cgs_cfg.hitomiUiState.value = self._capture_state()
+        cgs_cfg.save()
+
+    def _apply_saved_state(self) -> None:
+        """无记忆时为空 dict，保持默认；有记忆则还原到历史位置。"""
+        state = cgs_cfg.hitomiUiState.value
+        if isinstance(state, dict) and state:
+            self._restore_state(state)
+
+    def _restore_state(self, state: dict) -> None:
+        category = state.get("category", "tag")
+        if category not in self.category._options:
+            category = "tag"
+        self.category.set_current(category)
+
+        # type 模式下 letter/entry 表不可见，跳过以免查询不存在的表。
+        if not self.category_type_flag:
+            letter = state.get("letter", _LETTERS[0])
+            if letter not in self.letter._buttons:
+                letter = _LETTERS[0]
+            self.letter.set_current(letter)
+
+        sub_ = state.get("sub", "imageset")
+        if sub_ not in self.sub_._options:
+            sub_ = "imageset"
+        self.sub_.set_current(sub_)
+
+        language = state.get("language", "all")
+        if language not in self.language._buttons:
+            language = "all"
+        self.language.set_current(language)
+
+        # order toggle（先于 remove：remove 模式会强开 orderby）。
+        if bool(state.get("order_flag", False)):
+            if not self.orderbyBtn.isChecked():
+                self.orderbyBtn.setChecked(True)
+                self.toggle_orderby()
+            self.orderby.set_current(state.get("orderby", "date"))
+            if self.orderby.current == "date":
+                self.orderbyKeyDate.set_current(state.get("orderbyKeyDate", "published"))
+            else:
+                self.orderbyKeyPopular.set_current(state.get("orderbyKeyPopular", "today"))
+
+        # remove toggle（放最后，因其会强制开启 orderby）。
+        if bool(state.get("removed_flag", False)) and not self.removeBtn.isChecked():
+            self.removeBtn.setChecked(True)
+            self.toggle_remove()
+
+        # 还原 entry 表选中行（仅普通模式且有对应行时）。
+        saved_tag = state.get("selected_tag", "")
+        if not self.removed_flag and not self.category_type_flag and saved_tag:
+            self._select_entry_row(saved_tag)
+
+    def _select_entry_row(self, tag: str) -> bool:
+        """按显示文本定位并选中 entry 表对应行，同步 ``_selected_tag`` 与输出。"""
+        model = self.entry_table.model()
+        if model is None or not tag:
+            return False
+        for row in range(model.rowCount()):
+            index = model.index(row, 0)
+            if index.data(Qt.ItemDataRole.DisplayRole) == tag:
+                self.entry_table.setCurrentIndex(index)
+                self._on_entry_clicked(index)
+                return True
+        return False
 
     # ------------------------------------------------------------- 输出组装
 

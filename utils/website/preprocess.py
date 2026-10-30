@@ -30,9 +30,10 @@ SCRIPT_SERVICE_PROBE_TIMEOUT_S = 0.15
 # Redis 约定见 conf_sample_script.yml；aria2 由 CGS 托管引擎动态端口
 SCRIPT_REDIS_DEFAULT_HOST = "127.0.0.1"
 SCRIPT_REDIS_DEFAULT_PORT = 6379
-# GitHub preset primary; ImgBed ASSETS_FALLBACK when mapped in variables.IMGBED_ASSET_OBJECTS.
-NHENTAI_ASSET_URLS = ManagedAsset("nhentai.db").urls
-HITOMI_ASSET_URLS = ManagedAsset("hitomi.db").urls
+# GitHub preset primary; ImgBed ASSETS_FALLBACK when mapped in the preset release
+# describe manifest (see utils.core.preset_manifest_map).
+# 映射解析必须在预处理运行时才发生：模块级求值会把一次网络 GET 带进 import 路径
+# （路径/源解析必须 import-safe）。
 
 
 def site_db_path(name: str) -> Path:
@@ -502,14 +503,20 @@ class SiteDatabasePreprocess:
 
 class HitomiDatabasePreprocess(SiteDatabasePreprocess):
     name = "hitomi"
-    download_urls = HITOMI_ASSET_URLS
     data_required = False
     data_ready_action = "add_hitomi_tool"
+
+    @property
+    def download_urls(self) -> tuple:
+        return ManagedAsset("hitomi.db").urls
 
 
 class NhentaiDatabasePreprocess(SiteDatabasePreprocess):
     name = "nhentai"
-    download_urls = NHENTAI_ASSET_URLS
+
+    @property
+    def download_urls(self) -> tuple:
+        return ManagedAsset("nhentai.db").urls
 
     async def after_data_ready(self) -> bool:
         from .nhentai import NhentaiUtils

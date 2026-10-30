@@ -41,6 +41,8 @@ class CgsConfig(QConfig):
     webdavEndpointHistory = ConfigItem("WebDAV", "EndpointHistory", [], restart=False)
     # addonsInterface 用户自定义 cell（模式②）：list of dict {name, icon, mode: cmd|bin, cmd, path}。
     addonsCells = ConfigItem("Addons", "Cells", [], restart=False)
+    # hitomiInterface 开合记忆：上次 send 时的各筛选控件状态，重开时还原到历史位置。
+    hitomiUiState = ConfigItem("Hitomi", "UiState", {}, restart=False)
     doh: "CgsConfig.DoH"
     search: "CgsConfig.Search"
     site_choices: "CgsConfig.SiteChoices"
