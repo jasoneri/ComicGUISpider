@@ -114,6 +114,9 @@ class SpiderRuntimeThread(threading.Thread):
         self.state.update(stage="crawling", active_job_id=job.job_id, error=None)
         self.event_q.put(JobAcceptedEvent(job_id=job.job_id))
 
+        # SV_PATH 逐 crawl 跟随 conf.sv_path：runtime 常驻，模块级捕获值会滞后于设置面板换库
+        from utils import conf
+        self._settings.set("SV_PATH", conf.sv_path, priority="project")
         d = self._runner.crawl(spider_cls_name, runtime_thread=self, job=job)
         d.addCallback(lambda _: self._on_crawl_finished(job))
         d.addErrback(lambda f: self._on_crawl_error(job, f))
