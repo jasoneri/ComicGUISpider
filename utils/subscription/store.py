@@ -19,6 +19,7 @@ stay stable; module-level helpers only forward to the owners above.
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any, Callable, Protocol
@@ -80,7 +81,27 @@ class BindingRepository:
 
     def path_for(self, customname: str) -> Path:
         name = require_customname(customname)
-        return self.directory / f"subscription_{name}.yml"
+        return self._contained(self.directory / f"subscription_{name}.yml")
+
+    def _contained(self, path: Path) -> Path:
+        """Reject any target whose **parent** is not the binding directory.
+
+        Second path-level gate behind ``require_customname`` (the regex
+        allowlist, which remains the primary barrier). This one compares the
+        target's parent with ``self.directory`` so a name that ever slipped the
+        allowlist cannot place the file outside the binding directory.
+
+        It deliberately does **not** resolve the target file itself: users
+        intentionally symlink ``subscription_<name>.yml`` at the sync drive /
+        dotfiles, and resolving the file would reject those. The parent is
+        compared as-is (abspath + normcase, no symlink resolution), so those
+        links stay readable.
+        """
+        if os.path.normcase(os.path.abspath(str(path.parent))) != os.path.normcase(
+            os.path.abspath(str(self.directory))
+        ):
+            raise ValueError(f"subscription path escapes binding directory: {path}")
+        return path
 
     def exists(self, customname: str) -> bool:
         return self.path_for(customname).exists()
@@ -118,7 +139,7 @@ class BindingRepository:
             raise ValueError("subscription payload must be a mapping")
         path = self.path_for(customname)
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path = path.with_name(f"{path.name}.tmp")
+        temporary_path = self._contained(path.with_name(f"{path.name}.tmp"))
         try:
             with open(temporary_path, "w", encoding="utf-8") as handle:
                 yaml.safe_dump(payload, handle, allow_unicode=True, sort_keys=False)

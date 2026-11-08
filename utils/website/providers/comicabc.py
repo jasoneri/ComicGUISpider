@@ -407,7 +407,7 @@ class ComicabcParser(_ComicabcContract, Previewer):
     @classmethod
     def _section_image_script(cls, html_text: str, *, section_url: str) -> str:
         cls._assert_not_cloudflare_block(html_text, stage="section")
-        for script in re.findall(r"<script[^>]*>(.*?)</script>", html_text, flags=re.S | re.I):
+        for script in re.findall(r"<script[^>]*>(.*?)</script\s*/?>", html_text, flags=re.S | re.I):
             if "function request(qs)" in script and "comics-pics" in script:
                 return script
         raise ValueError(f"comicabc section page missing image construction script: url={section_url}")
