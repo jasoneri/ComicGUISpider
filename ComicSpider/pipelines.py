@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import asyncio
 import inspect
 import os
 import pathlib
@@ -16,7 +15,8 @@ from scrapy.http import Request, Response
 from scrapy.http.request import NO_CALLBACK
 from scrapy.pipelines.images import ImagesPipeline, ImageException
 from scrapy.utils.defer import deferred_from_coro
-from twisted.internet.defer import maybeDeferred
+from twisted.internet.defer import DeferredSemaphore, maybeDeferred
+from twisted.internet.task import deferLater
 from twisted.internet.threads import deferToThread
 
 from utils import conf, TaskObj, TasksObj
@@ -171,36 +171,59 @@ class EHentaiComicPipeline(ComicPipeline):
     eh_transient_retry_max = 1
     eh_transient_backoff_base = 1.5
     eh_transient_backoff_max = 6.0
-    _TRANSIENT_ERROR_NAMES = frozenset(
-        {"ConnectionLost", "ConnectionDone", "ConnectionAborted", "ConnectionReset", "IndexError"}
-    )
+    _HATH_SUFFIX = "hath.network"
+    _TRANSIENT_ERROR_NAMES = frozenset({
+        "ConnectionLost", "ConnectionDone", "ConnectionAborted", "ConnectionResetError",
+        "ResponseFailed", "ResponseNeverReceived", "ResponseDataLossError", "IndexError",
+    })
+    _hath_image_gate: DeferredSemaphore | None = None
 
     async def _check_media_to_download(self, request, info, item):
         spider = info.spider
-
-        result, failure = await self._attempt_with_transient_retry(
-            request, info, item, spider.hath_image_download_timeout_fast, spider
-        )
+        # 首跳与未失败主机用完整预算,fast 只用于 failed_hosts 复检(见 _download_via_node_switch)。
+        timeout = spider.hath_image_download_timeout
+        gate = self._image_gate(request, info)
+        if gate is None:
+            result, failure = await self._attempt_with_transient_retry(request, info, item, timeout, spider)
+        else:
+            await gate.acquire()
+            try:
+                result, failure = await self._attempt_with_transient_retry(request, info, item, timeout, spider)
+            finally:
+                gate.release()
         if failure is None:
             return result
         return await self._download_via_node_switch(request, info, item, spider)
+
+    def _image_gate(self, request, info):
+        """hath 图片专用并发闸;页面类请求返回 None,不受其阻塞。"""
+        host = self._host_of(request.url)
+        if not host.endswith(self._HATH_SUFFIX):
+            return None
+        if self._hath_image_gate is None:
+            self._hath_image_gate = DeferredSemaphore(
+                int(getattr(info.spider, "eh_image_concurrency", 4))
+            )
+        return self._hath_image_gate
 
     async def _download_via_node_switch(self, request, info, item, spider):
         view_page_url = request.meta.get("view_page_url")
         if not view_page_url:
             raise ImageException(
-                f"ehentai image failed fast-probe and no /s/ page context to switch node: {request.url}"
+                f"ehentai image failed first attempt and no /s/ page context to switch node: {request.url}"
             )
 
         page = item.get("page")
         nl_token = request.meta.get("nl_token")
         failed_hosts = {self._host_of(request.url)}
+        last_error = None
         for attempt in range(1, self.eh_node_switch_max + 1):
             try:
                 image_url, nl_token = await self._switch_to_fresh_host(
                     view_page_url, nl_token, spider, failed_hosts, page
                 )
             except Exception as exc:
+                last_error = exc
                 spider.logger.warning(
                     "[eh] view-page reload failed (attempt %s/%s) | url=%s | error=%s: %s",
                     attempt, self.eh_node_switch_max, view_page_url, type(exc).__name__, exc,
@@ -211,11 +234,12 @@ class EHentaiComicPipeline(ComicPipeline):
             timeout = (
                 spider.hath_image_download_timeout_fast
                 if host in failed_hosts
-                else self._switch_timeout(attempt, spider)
+                else spider.hath_image_download_timeout
             )
-            spider.logger.info(
-                "[eh] switch hath node %s/%s | page=%s | new_url=%s",
-                attempt, self.eh_node_switch_max, page, image_url,
+            spider.logger.warning(
+                "[eh] switch hath node %s/%s | page=%s | host=%s | timeout=%s | budget=%s",
+                attempt, self.eh_node_switch_max, page, host, timeout,
+                "recheck" if host in failed_hosts else "full",
             )
             retry_request = Request(image_url, callback=NO_CALLBACK, meta={
                 "download_timeout": timeout,
@@ -223,13 +247,31 @@ class EHentaiComicPipeline(ComicPipeline):
                 "view_page_url": view_page_url,
                 "nl_token": nl_token,
             })
-            result, failure = await self._attempt_with_transient_retry(retry_request, info, item, timeout, spider)
+            gate = self._image_gate(retry_request, info)
+            if gate is None:
+                result, failure = await self._attempt_with_transient_retry(
+                    retry_request, info, item, timeout, spider
+                )
+            else:
+                await gate.acquire()
+                try:
+                    result, failure = await self._attempt_with_transient_retry(
+                        retry_request, info, item, timeout, spider
+                    )
+                finally:
+                    gate.release()
             if failure is None:
                 return result
+            last_error = failure
             failed_hosts.add(host)
 
+        spider.logger.warning(
+            "[eh] give up image after %s node switches | page=%s | url=%s | last_error=%s: %s",
+            self.eh_node_switch_max, page, request.url,
+            type(getattr(last_error, "value", last_error)).__name__, last_error,
+        )
         raise ImageException(
-            f"ehentai image failed after fast-probe and {self.eh_node_switch_max} node switches: {request.url}"
+            f"ehentai image failed after {self.eh_node_switch_max} node switches: {request.url}"
         )
 
     async def _switch_to_fresh_host(self, view_page_url, nl_token, spider, failed_hosts, page):
@@ -238,7 +280,7 @@ class EHentaiComicPipeline(ComicPipeline):
             host = self._host_of(image_url)
             if host not in failed_hosts:
                 break
-            spider.logger.info(
+            spider.logger.warning(
                 "[eh] reload handed back a host that already failed, reloading again | page=%s | host=%s",
                 page, host,
             )
@@ -251,19 +293,33 @@ class EHentaiComicPipeline(ComicPipeline):
 
         return (urlparse(url).hostname or "").lower()
 
+    def media_downloaded(self, response, request, info, *, item=None):
+        # 带宽超限时 H@H 回的是 200 + 509 占位 GIF,存下来就是坏页,必须显式判失败。
+        if str(getattr(response, "url", "") or "").endswith("509.gif"):
+            raise ImageException(f"hath bandwidth exceeded, view page served 509 placeholder: {request.url}")
+        return super().media_downloaded(response, request, info, item=item)
+
     async def _attempt_with_transient_retry(self, request, info, item, timeout, spider):
         result, failure = await self._attempt_once(request, info, item, timeout)
         if failure is None:
             return result, None
         for index in range(1, self.eh_transient_retry_max + 1):
+            root = self._root_cause_name(failure)
             if not self._is_transient(failure):
+                spider.logger.warning(
+                    "[eh] failure has no transient root, switching node instead | url=%s | root=%s",
+                    request.url, root,
+                )
                 return None, failure
             delay = self._transient_backoff(index)
-            spider.logger.info(
-                "[eh] transient link error, backoff %.1fs then retry same node (%s/%s) | url=%s",
-                delay, index, self.eh_transient_retry_max, request.url,
+            spider.logger.warning(
+                "[eh] transient link error, backoff %.1fs then retry same node (%s/%s) | url=%s | root=%s",
+                delay, index, self.eh_transient_retry_max, request.url, root,
             )
-            await asyncio.sleep(delay)
+            # 该协程由 Twisted 的 ensureDeferred 驱动,不经过 asyncio loop——即便 AsyncioSelectorReactor
+            # 在跑,媒体路径里的 asyncio.sleep/asyncio.Semaphore 同样 RuntimeError/AttributeError。
+            from twisted.internet import reactor
+            await deferLater(reactor, delay)
             result, failure = await self._attempt_once(request, info, item, timeout)
             if failure is None:
                 return result, None
@@ -276,11 +332,35 @@ class EHentaiComicPipeline(ComicPipeline):
             return None, exc
 
     @classmethod
+    def _failure_chain(cls, failure):
+        """取根因链:base media pipeline 把下载失败包成 FileException,原类型只在链上;
+        Twisted 的 ResponseFailed 还把原因放在 .reasons 里(不在 __cause__/__context__ 上),一并展开。
+        只遍历异常对象并防环:reasons 允许塞非异常值(如字符串),它们不携带根因类型,不参与判定。"""
+        seen = set()
+        stack = [getattr(failure, "value", failure)]
+        while stack:
+            exc = stack.pop()
+            if not isinstance(exc, BaseException) or id(exc) in seen:
+                continue
+            seen.add(id(exc))
+            yield exc
+            reasons = getattr(exc, "reasons", None)
+            if isinstance(reasons, (list, tuple)):
+                stack.extend(getattr(reason, "value", reason) for reason in reversed(reasons))
+            stack.append(exc.__cause__ or exc.__context__)
+
+    @classmethod
     def _is_transient(cls, failure):
-        if failure is None:
+        """超时家族一律换节点,连接类按根因链判定,不看外层包装名。"""
+        names = [type(exc).__name__ for exc in cls._failure_chain(failure)]
+        if any(name.endswith("TimeoutError") for name in names):
             return False
-        exc = getattr(failure, "value", failure)
-        return type(exc).__name__ in cls._TRANSIENT_ERROR_NAMES
+        return any(name in cls._TRANSIENT_ERROR_NAMES for name in names)
+
+    @classmethod
+    def _root_cause_name(cls, failure):
+        names = [type(exc).__name__ for exc in cls._failure_chain(failure)]
+        return names[-1] if names else "-"
 
     def _transient_backoff(self, index):
         delay = self.eh_transient_backoff_base * (2 ** (index - 1))
@@ -292,17 +372,6 @@ class EHentaiComicPipeline(ComicPipeline):
         new_meta["download_timeout"] = timeout
         new_meta["max_retry_times"] = 0
         return request.replace(meta=new_meta)
-
-    def _switch_timeout(self, attempt, spider):
-        fast = spider.hath_image_download_timeout_fast
-        long_timeout = spider.hath_image_download_timeout
-        span = self.eh_node_switch_max
-        if span <= 1 or attempt >= span:
-            return long_timeout
-        if attempt == 1:
-            return fast
-        step = (long_timeout - fast) / (span - 1)
-        return fast + round(step * (attempt - 1))
 
     async def _reload_view_page(self, view_page_url, nl_token, spider):
         url = f"{view_page_url}?nl={nl_token}" if nl_token else view_page_url
