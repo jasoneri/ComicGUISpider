@@ -153,6 +153,7 @@ GUI:
     confDia_tip_kbshowdhb_on: "「展示拷贝单行本」需保存并重置搜索后生效\n注意章节选择时的序号变化"
     confDia_show_adv_settings: "点击展开其他设置"
     confDia_hide_adv_settings: "点击隐藏其他设置"
+    confDia_cleared_site_status: "已清除站点预处理状态，下次选择站点将重新检测"
 
 EHentai:
   COOKIES_NOT_SET: "访问 exhentai 必须设置`cookies-eh`"

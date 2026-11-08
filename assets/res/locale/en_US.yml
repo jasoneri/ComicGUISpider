@@ -153,6 +153,7 @@ GUI:
     confDia_tip_adduuid_on: "kb show tankobon, take effect after save and reboot"
     confDia_show_adv_settings: "click show other settings"
     confDia_hide_adv_settings: "click hide other settings"
+    confDia_cleared_site_status: "Site preprocess state cleared. Next site selection will re-run detection"
 
 EHentai:
   COOKIES_NOT_SET: "`eh-cookies` must be set for exhentai access"

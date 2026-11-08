@@ -1,4 +1,8 @@
+import base64
+import json
 import shutil
+import time
+from datetime import datetime
 
 from qfluentwidgets import QConfig, ConfigItem, RangeConfigItem, RangeValidator, qconfig
 
@@ -43,6 +47,8 @@ class CgsConfig(QConfig):
     addonsCells = ConfigItem("Addons", "Cells", [], restart=False)
     # hitomiInterface 开合记忆：上次 send 时的各筛选控件状态，重开时还原到历史位置。
     hitomiUiState = ConfigItem("Hitomi", "UiState", {}, restart=False)
+    # 站点预处理成功结论缓存（6 小时时隙）：{site_key: {"ok": bool, "slot": int, ...}}。
+    preprocessVerdicts = ConfigItem("Preprocess", "Verdicts", {}, restart=False)
     doh: "CgsConfig.DoH"
     search: "CgsConfig.Search"
     site_choices: "CgsConfig.SiteChoices"
@@ -223,6 +229,84 @@ cgs_cfg.doh = CgsConfig.DoH(cgs_cfg)
 cgs_cfg.search = CgsConfig.Search(cgs_cfg)
 cgs_cfg.publish = CgsConfig.Publish(cgs_cfg)
 cgs_cfg.webdav = WebdavSetting(cgs_cfg)
+
+
+class PreprocessVerdictStore:
+    """站点预处理成功结论缓存（qconfig 持久化）。
+
+    同一站点在同一 6 小时时隙（0/6/12/18/24 点，按本地时间对齐）内只成功预处理
+    一次；命中时 GUI 直接重放首次 success 回调的收尾，不再发第二次任务。失败从不缓存：
+    miss 必发一次真实探测，缓存失败会让一次网络抖动锁死 6 小时。
+
+    依赖快照（代理 / DoH / 站点 cookies / 绑定域名）变化即失效重测，无需手动清除。
+    """
+
+    SLOT_HOURS = 6
+
+    @staticmethod
+    def context_fingerprint(*, proxies, doh_url="", cookies=None, domain=None) -> str:
+        payload = {
+            "proxies": sorted(str(p or "").strip() for p in (proxies or []) if str(p or "").strip()),
+            "doh": str(doh_url or "").strip(),
+            "cookies": {str(k): str(v) for k, v in sorted(dict(cookies or {}).items())},
+            "domain": str(domain or "").strip(),
+        }
+        return base64.urlsafe_b64encode(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).decode()
+
+    @classmethod
+    def current_slot(cls, now=None) -> int:
+        # 按本地时间对齐到 SLOT_HOURS 整点（epoch 取模在非整除时区会漂移，故用本地日序）
+        dt = datetime.fromtimestamp(now if now is not None else time.time())
+        return dt.toordinal() * (24 // cls.SLOT_HOURS) + dt.hour // cls.SLOT_HOURS
+
+    def __init__(self, cfg: CgsConfig):
+        self._cfg = cfg
+
+    def _entries(self) -> dict:
+        raw = self._cfg.preprocessVerdicts.value
+        return raw if isinstance(raw, dict) else {}
+
+    @staticmethod
+    def _site_key(site_index) -> str:
+        return str(site_index)
+
+    def get(self, site_index, **context) -> dict | None:
+        """命中返回 verdict dict（含 messages 等），未命中返回 None。"""
+        entry = self._entries().get(self._site_key(site_index))
+        if not isinstance(entry, dict):
+            return None
+        if int(entry.get("slot") or -1) != self.current_slot():
+            return None
+        return entry if entry.get("context_fp") == self.context_fingerprint(**context) else None
+
+    def record(self, site_index, verdict: dict, **context) -> None:
+        entries = self._entries()
+        entries[self._site_key(site_index)] = {
+            **verdict, "slot": self.current_slot(), "context_fp": self.context_fingerprint(**context),
+        }
+        self._cfg.preprocessVerdicts.value = entries
+        self._cfg.save()
+
+    def clear(self, site_index=None) -> None:
+        entries = self._entries()
+        if site_index is None:
+            if not entries:
+                return
+            entries = {}
+        else:
+            if entries.pop(self._site_key(site_index), None) is None:
+                return
+        self._cfg.preprocessVerdicts.value = entries
+        self._cfg.save()
+
+    def has_active_entry(self) -> bool:
+        return any(
+            isinstance(entry, dict) and int(entry.get("slot") or -1) == self.current_slot()
+            for entry in self._entries().values()
+        )
+
+
+cgs_cfg.preprocess_verdicts = PreprocessVerdictStore(cgs_cfg)
 
 
 class CbgConfig(QConfig):

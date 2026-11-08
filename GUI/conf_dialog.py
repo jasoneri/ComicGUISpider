@@ -14,7 +14,7 @@ from qframelesswindow import FramelessDialog
 from qfluentwidgets import (
     FluentIcon as FIF, PushButton, PrimaryPushButton, TransparentPushButton, TransparentToolButton,
     PushSettingCard, InfoBarPosition, TransparentToggleToolButton, InfoBar, ComboBox,
-    ToolButton, TeachingTipTailPosition
+    ToolButton, TeachingTipTailPosition, PrimaryToolButton
 )
 import uncurl
 
@@ -193,7 +193,18 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.mixHLayout.addWidget(self.isDeduplicate)
         self.mixHLayout.addWidget(self.addUuid)
         self.mixHLayout.addWidget(self.darkTheme)
-        
+        self.siteStatusLine = QtWidgets.QFrame(self)
+        self.siteStatusLine.setFrameShape(QtWidgets.QFrame.VLine)
+        self.siteStatusLine.setFrameShadow(QtWidgets.QFrame.Sunken)
+        self.siteStatusHbox = QtWidgets.QHBoxLayout()
+        self.clearSiteStatusBtn = PrimaryToolButton(FIF.BROOM, self)
+        self.siteStatusHbox.addWidget(self.siteStatusLine)
+        self.siteStatusHbox.addWidget(self.clearSiteStatusBtn)
+        self.mixHLayout.addLayout(self.siteStatusHbox)
+        self.siteStatusHbox.setEnabled(False)
+        self.siteStatusLine.hide()
+        self.clearSiteStatusBtn.hide()
+
         self.advBtn = TransparentPushButton(FIF.MORE, res.GUI.Uic.confDia_show_adv_settings, self)
         self._adv_content = ExpandSettings(self)
         self.expandLayout.insertWidget(0, self.advBtn)
@@ -216,6 +227,8 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.darkTheme.toggled.connect(_switch_mode)
         theme_mgr.subscribe(self._sync_dark_theme_button)
         self.destroyed.connect(lambda _obj=None: theme_mgr.unsubscribe(self._sync_dark_theme_button))
+        self.clearSiteStatusBtn.clicked.connect(self._clear_site_status)
+        self.refresh_site_status_btn()
         def _regular_update():
             self.puThread = ProjUpdateThread(self)
             Updater(self.gui).run()
@@ -280,6 +293,20 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             self.gui.update_notifier.refresh_badges()
         self.skipDev.checkedChanged.connect(_on_skip_dev_changed)
 
+    def refresh_site_status_btn(self):
+        """有任一站点在当前 6 小时时隙留有缓存时显示清除按钮，否则隐藏。"""
+        active = cgs_cfg.preprocess_verdicts.has_active_entry()
+        self.siteStatusLine.setVisible(active)
+        self.clearSiteStatusBtn.setVisible(active)
+
+    def _clear_site_status(self):
+        cgs_cfg.preprocess_verdicts.clear()
+        self.refresh_site_status_btn()
+        InfoBar.success(
+            title="", content=res.GUI.Uic.confDia_cleared_site_status, duration=3000, parent=self,
+            orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP
+        )
+
     def _show_site_choice_tip(self):
         if self._site_choice_tip is not None:
             self._site_choice_tip.close()
@@ -320,6 +347,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.pypiSourceBox.setCurrentIndex(getattr(conf, "pypi_source"))
         self.langBox.setCurrentIndex(self.langBox.findData(getattr(conf, "lang")))
         self.dledHandleBox.setCurrentIndex(self.dledHandleBox.findText(getattr(conf, "downloaded_handle")))
+        self.refresh_site_status_btn()
         # 仅当 初次confdia ui创建 & conf值设入ui后，才绑定槽函数
         if self._init_flag:
             self.bind_logic()

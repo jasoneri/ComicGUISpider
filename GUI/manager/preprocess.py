@@ -7,10 +7,14 @@ from GUI.manager import _UpdateLauncher
 from GUI.manager.async_task import AsyncTaskManager
 from GUI.uic.qfluent.components import CustomInfoBar
 from utils import conf
+from utils.config.qc import cgs_cfg
 from utils.website.contracts import PreprocessResult
 from utils.website.site_runtime import GuiSiteRuntime
 from utils.website.preprocess import run_script_preprocess, site_db_path
 from variables import SPIDERS, VER, Spider
+
+# ehentai 的成功收尾要挂不可序列化的线程 runtime（attach_ehentai_runtime），不进状态机。
+_VERDICT_EXCLUDED_SITES = {Spider.EHENTAI}
 
 
 def _script_preprocess_task(progress_callback=None):
@@ -75,6 +79,11 @@ class PreprocessManager(QObject):
         self.gui.preview_mgr.handle_choosebox_changed(index, gui_site_runtime)
 
     def _start_preprocess(self, index: int, generation: int):
+        cached = self._verdict_hit(index)
+        if cached is not None:
+            self._replay_verdict(index, generation, cached)
+            return
+
         def task(progress_callback=None):
             gui_site_runtime = self.gui.gui_site_runtime
             if gui_site_runtime is None:
@@ -88,6 +97,51 @@ class PreprocessManager(QObject):
             task_id=f"preprocess_{index}_{generation}",
         )
 
+    def _verdict_context(self, index: int) -> dict:
+        """预处理输入快照：任一项变化（改代理 / 改 DoH / 登录换 cookie / 换域名）都会使 verdict 失效。"""
+        runtime = self.gui.gui_site_runtime
+        domain = runtime.resolved_gui_domain() if runtime is not None and runtime.site_index == index else None
+        return {
+            "proxies": conf.proxies, "doh_url": cgs_cfg.doh.get_url(),
+            "cookies": conf.cookies.get(SPIDERS[index]), "domain": domain,
+        }
+
+    def _verdict_hit(self, index: int) -> dict | None:
+        if index in _VERDICT_EXCLUDED_SITES or index not in SPIDERS:
+            return None
+        return cgs_cfg.preprocess_verdicts.get(index, **self._verdict_context(index))
+
+    def _replay_verdict(self, index: int, generation: int, cached: dict):
+        """命中缓存：不发第二次任务，直接重放首次回调的收尾。"""
+        if not self._is_current_flow(index, generation):
+            return
+        result = PreprocessResult(
+            ready=True, block_search=bool(cached.get("block_search")), domain=cached.get("domain"),
+            runtime_ready=bool(cached.get("runtime_ready")), messages=tuple(cached.get("messages") or ()),
+            state_flags={"verdict_cache_hit": True},
+        )
+        if result.domain and index in SPIDERS:
+            self._refresh_runtime_domain(index, result.domain)
+        if index == Spider.NHENTAI and result.runtime_ready:
+            self._preload_nhentai_catalog()
+        self._sync_preview_runtime(index, self.gui.gui_site_runtime, runtime_ready=result.runtime_ready)
+        if index == Spider.HITOMI and result.runtime_ready and site_db_path("hitomi").exists():
+            self._add_hitomi_tool()
+        if result.block_search:
+            self.gui.disable_start()
+        for message in result.messages:
+            self._display_message(message)
+
+    def _record_verdict(self, index: int, result: PreprocessResult | None):
+        """只缓存成功态：失败必须让下次探测真发请求，否则网络抖动会锁死 6 小时。"""
+        if result is None or not result.ready or index in _VERDICT_EXCLUDED_SITES or index not in SPIDERS:
+            return
+        verdict = {
+            "ok": True, "block_search": bool(result.block_search), "domain": result.domain,
+            "runtime_ready": bool(result.runtime_ready), "messages": list(result.messages),
+        }
+        cgs_cfg.preprocess_verdicts.record(index, verdict, **self._verdict_context(index))
+
     def _on_preprocess_success(self, index: int | None, generation: int, result: PreprocessResult):
         try:
             if not self._is_current_flow(index, generation):
@@ -98,6 +152,7 @@ class PreprocessManager(QObject):
             if index is not None:
                 self._apply_site_preprocess_result(index, result)
 
+            self._record_verdict(index, result)
             for message in result.messages:
                 self._display_message(message)
             for action in result.actions:
@@ -199,6 +254,13 @@ class PreprocessManager(QObject):
         if index is None:
             return getattr(self.gui, "toolWorkspaceWindow", None) is not None
         return self.gui.chooseBox.currentIndex() == index
+
+    def _preload_nhentai_catalog(self):
+        # catalog 是惰性全局单例：缓存命中不发任务，首次任务里装好的数据在本进程
+        # 未必存在，重放时必须本地重载，否则 nhentai 解析拿不到 tag 映射。
+        from utils.website.nhentai import NhentaiUtils
+
+        NhentaiUtils.preload_tag_catalog(site_db_path("nhentai"))
 
     def _add_hitomi_tool(self):
         # CGS011: hitomi.db 受管预设资产的落盘状态即挂载门；CGS006 P4: 窗按需建，页随预处理链路挂。
