@@ -55,7 +55,6 @@ class ToolWorkspaceWindow(FramelessWindow):
         self._theme_callback = self._apply_subscribe_qss
         self.setObjectName("ToolWorkspaceWindow")
         self.setWindowTitle("订阅管理")
-        # ScriptWindow 同款生命周期：关闭即销毁、重开走全新构造——qfw 的边框样式/DWM 阴影
         # 只在构造期对新句柄施加一次，单例复用旧实例重开后会失去它们（不可拉伸+直角）。
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.titleBar.minBtn.hide()

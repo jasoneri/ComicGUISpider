@@ -8,12 +8,9 @@ import subprocess
 
 class Env:
     default_sv_path = pathlib.Path.home().joinpath("Downloads/Comic")
-    default_acggr_path = pathlib.Path.home().joinpath("Downloads/Acggr")
     default_clip_db = pathlib.Path.home().joinpath(r"AppData\Roaming\Ditto\Ditto.db")
     clip_sql = "SELECT `mText` FROM `MAIN` order by `LID` desc"
     shell = "powershell"
-    aira2_platform_id = "win-amd64"
-    aira2_binary_name = "aria2c.exe"
 
     def __init__(self, _p: pathlib.Path):
         self.proj_p = _p

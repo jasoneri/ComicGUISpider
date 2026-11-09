@@ -2,7 +2,6 @@ import mobileIspIconSrc from '../../../assets/img/icons/isp/mobile.png'
 import telecomIspIconSrc from '../../../assets/img/icons/isp/telecom.png'
 import unicomIspIconSrc from '../../../assets/img/icons/isp/unicom.png'
 import copySiteAvatarSrc from '../../../assets/img/icons/website/copy.png'
-import danbooruSiteAvatarSrc from '../../../assets/img/icons/website/danbooru.svg'
 import dm5SiteAvatarSrc from '../../../assets/img/icons/website/dm5.png'
 import ehentaiSiteAvatarSrc from '../../../assets/img/icons/website/ehentai.png'
 import hcomicSiteAvatarSrc from '../../../assets/img/icons/website/hcomic.png'
@@ -108,12 +107,6 @@ export const monitorBoardSites: MonitorBoardSite[] = [
     name: 'H-Comic',
     href: 'https://h-comic.com/',
     avatarSrc: hcomicSiteAvatarSrc,
-  },
-  {
-    id: 'danbooru',
-    name: 'Danbooru',
-    href: 'https://danbooru.domain.us',
-    avatarSrc: danbooruSiteAvatarSrc,
   },
   {
     id: 'nhentai',

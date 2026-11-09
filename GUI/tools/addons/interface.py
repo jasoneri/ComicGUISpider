@@ -11,7 +11,7 @@ cell 家族：``RvCell``（redViewer 部署/清理/运行）与 ``CustomCell``�
 点击 / 取景框边角），业务由子类的 ``activate`` 钩子提供；其格面全透明、格界由四角
 L 型包边给出（QSS 画不出断开的边框，故走 ``_ReticleOverlay`` 的 QPainter 绘制）。
 ``SauceCell``（saucenao 以图搜源，按站点是否 R18 条件可见）与 ``acggrCell``
-（scriptWin 入口，过渡壳）即该父类下的兄弟子类。另有常驻末位的 ``MgrCell``
+（acggr 占位格）即该父类下的兄弟子类。另有常驻末位的 ``MgrCell``
 （新增 / 清理管理开关）。
 
 全部 cell 于本页首次 show 才构造：页面壳本身不碰 DB、不做扫描，不吃启动路径。
@@ -390,19 +390,13 @@ class SauceCell(BuiltinLogicCell):
 
 
 class acggrCell(BuiltinLogicCell):
-    """scriptWin 入口格（过渡壳：旧 chooseBox script 选项已退场，此格即唯一入口）。
-
-    点击 = script 预处理（服务/依赖/数据检查 → infobar 消息）→ 隐藏 SpiderGUI → 开
-    scriptWin。壳名与旧入口同寿。
-    """
+    """acggr 占位格：scriptWin 已拆分为独立项目 acggr，本格暂以占位提示保留。"""
 
     bg_resource = ":/tools/acggr.png"
-    tool_tip = "打开 ScriptWindow"
+    tool_tip = "acggr"
 
     def activate(self):
-        # 走 PreprocessManager 的 script 入口：async 检查 → _display_message infobar
-        # → _apply_action open_scriptWin
-        self.gui.preprocess_mgr.run_script_entry()
+        self.gui.open_url_by_browser("https://github.com/jasoneri/ACGGR")
 
 
 class _CellMask(QWidget):

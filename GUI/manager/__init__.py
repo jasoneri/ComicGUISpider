@@ -221,7 +221,7 @@ class Updater:
 
     def to_update(self, ver):
         _UpdateLauncher(ver, installer_manifest=self.proj.installer_manifest).run()
-        # closeEvent is the single lifecycle owner for stop_engine (and other cleanup).
+        # closeEvent is the single lifecycle owner for engine/shutdown cleanup.
         self.gui.close()
 
 

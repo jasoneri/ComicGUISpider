@@ -1,4 +1,4 @@
-/* ToolWorkspaceWindow QSS — follows qfluent / danbooru day-night token pattern. */
+/* ToolWorkspaceWindow QSS — follows qfluent day-night token pattern. */
 
 /* @tokens light */
 CANVAS = #f5f5f4;

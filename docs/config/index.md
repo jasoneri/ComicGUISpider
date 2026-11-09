@@ -27,7 +27,7 @@ New: **附带日志目录打开按钮**
 
 ### Doh (Dns over Https)
 
-与 danbooru 作用一致，可参考 cmliu/CF-Workers-DoH 部署
+可参考 cmliu/CF-Workers-DoH 部署
 
 ### 代理 / `proxies`
 
@@ -179,5 +179,4 @@ maccy(macOS): [issue 搜索相关得知](https://github.com/p0deje/Maccy/issues/
 ### `bg_path`
 
 默认值：  
-会递归搜索该目录下所有 png 格式图片，然后随机抽一张设成对话框的背景  
-注：尝试使用 [Cbg](/script/#_3-cbg-cornerbackground) 结合 [提供资源](https://app.unifans.io/c/jsoneri) 使用
+会递归搜索该目录下所有 png 格式图片，然后随机抽一张设成对话框的背景

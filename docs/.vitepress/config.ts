@@ -135,16 +135,8 @@ export default defineConfig({
                 text: "Script",
                 items: [
                     {
-                        text: "🎮通用",
+                        text: "📢分离公告",
                         link: "/script",
-                    },
-                    {
-                        text: "Pawchive",
-                        link: "/script/pawchive",
-                    },
-                    {
-                        text: "Danbooru",
-                        link: "/script/danbooru",
                     }
                 ]
             },

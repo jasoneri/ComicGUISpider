@@ -71,7 +71,6 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self._post_first_paint_setup_started = False
         self._server_mode_switch_requested = False
         self._closing = False
-        self.script_window = None
         self.timeline_tip_mgr = None
         self._pending_rv_sauce_visible = False  # CGS006: 工作区窗建窗时应用（addonsInterface.sauceCell）
         self._pending_tool_pages: set[str] = set()
@@ -192,6 +191,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.shares = Shares(self)
         self.download_state = DownloadStateStore()
         self.dl_mgr = DownloadRuntimeManager(self)
+        self.task_mgr.repair_action.bind_download_manager()
         self.sel_mgr = SelectionFlowManager(self)
         self.mid_mgr = CGSMidManagerGUI(self)
         self.login_mgr = LoginManager(self)
@@ -405,36 +405,6 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
                 _safe_disconnect(shortcut.activated)
             shortcut.activated.connect(slot)
 
-    def open_scriptWin(self, *, script_entry_state: dict | None = None):
-        """scriptWin 唯一入口：由 PreprocessManager 的 script 入口流（acggrCell）调用。"""
-        from GUI.script import ScriptWindow
-        from utils.script.entry_descriptor import SCRIPT_ENTRY_DESCRIPTORS
-        # 工具页都在工作区窗内，开 ScriptWindow 前先收起它。
-        tool_workspace_window = getattr(self, "toolWorkspaceWindow", None)
-        if tool_workspace_window is not None and tool_workspace_window.isVisible():
-            tool_workspace_window.close()
-        # Keep main window visible until ScriptWindow is ready: import/construct can block the
-        # GUI thread for seconds; hide-first looks like a total freeze with only a taskbar ghost.
-        self.script_window = ScriptWindow(
-            self,
-            script_entry_state=script_entry_state,
-            feedback_dispatcher=self.exception_feedback_dispatcher,
-        )
-        self.script_window.destroyed.connect(lambda *_args: setattr(self, "script_window", None))
-        for descriptor in SCRIPT_ENTRY_DESCRIPTORS:
-            interface = getattr(self.script_window, descriptor.attr_name, None)
-            if interface is not None:
-                setupTheme(interface)
-        self.script_window.show()
-        self.script_window.raise_()
-        self.script_window.activateWindow()
-        self.hide()
-        self.log.info(
-            f"[ScriptWindow] shown geometry=[{self.script_window.x()}, {self.script_window.y()}, "
-            f"{self.script_window.width()}, {self.script_window.height()}] "
-            f"mounted={sorted(self.script_window._mounted_keys)}"
-        )
-
     @property
     def server_mode_switch_requested(self) -> bool:
         return self._server_mode_switch_requested
@@ -464,8 +434,6 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         tool_workspace_window = getattr(self, "toolWorkspaceWindow", None)
         if tool_workspace_window is not None:
             blockers.extend(tool_workspace_window.server_mode_switch_blockers())
-        if self.script_window is not None:
-            blockers.extend(self.script_window.server_mode_switch_blockers())
         blockers.extend(self.publish_mgr.server_mode_switch_blockers())
         blockers.extend(self.clip_mgr.server_mode_switch_blockers())
         blockers.extend(self.ags_mgr.server_mode_switch_blockers())
@@ -919,8 +887,6 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             event.ignore()
             return
         self._closing = True
-        if self.script_window is not None:
-            self.script_window.close()
         self.toolWorkspaceWindow = None
         if hasattr(self, 'rv_mgr'):
             self.rv_mgr.stop_scan()
@@ -930,8 +896,6 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.preprocess_mgr.cleanup()
         if getattr(self, "preview_mgr", None):
             self.preview_mgr.shutdown()
-        from utils.script.aria2 import stop_engine
-        stop_engine()
         event.accept()
         self.destroy()  # 窗口关闭销毁
         if self.dl_mgr is not None:

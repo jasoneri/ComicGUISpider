@@ -6,9 +6,6 @@
   <a href="https://img-cgs.101114105.xyz/file/cgs/1777320602636_normal.webm" target="_blank">
     <img src="https://img-cgs.101114105.xyz/file/cgs/1772889192994_fake-play.png" alt="logo" height="140">
   </a>
-  <a href="https://img-cgs.101114105.xyz/file/cgs/1777322414802_danbooru.webm" target="_blank">
-    <img src="https://img-cgs.101114105.xyz/file/cgs/1777735134939_fake-danbooru.png" alt="logo" height="135">
-  </a>
   <a href="https://img-cgs.101114105.xyz/file/rv/1783171021752_app.webm" target="_blank">
     <img src="https://img-cgs.101114105.xyz/file/rv/1783000491990_app_cover.png" alt="logo" height="160">
   </a>
@@ -41,7 +38,6 @@
 - Multiple usage modes; run multiple instances for different sites; site-specific features; task panel, etc.
 - Seamless page-flip submission with download history tips
 - Presets, de-duplication, identifiers, and other custom options
-- Extra toolset outside comics: scriptWin
 
 **More in the [🎸Feature Docs](https://cgs.101114105.xyz/feat/)**
 
@@ -55,7 +51,6 @@
 | [wnacg](https://www.wnacg.com/) | :cn: | 🔞 |
 | [ExHentai](https://exhentai.org/) | 🌏 | 🔞 |
 | [Hitomi](https://hitomi.la/) | 🌏 | 🔞 |
-| Script | 🌏 | [Pawchive](https://pawchive.pw)<br>[Danbooru](https://danbooru.donmai.us/) |
 | [HComic](https://h-comic.com/) | 🌏 | 🔞 |
 | [Nhentai](https://nhentai.net/) | 🌏 | 🔞 |
 | [jestful](https://jestful.net/) | 🌏 | manga / raw |
