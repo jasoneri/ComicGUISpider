@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 from utils import conf, conf_dir, md5
@@ -70,6 +71,17 @@ def _batch_select_md5s(cursor, table: str, wanted: list[str]) -> set[str]:
         )
         found.update(row[0] for row in cursor.fetchall())
     return found
+
+
+@dataclass(frozen=True)
+class BookMeta:
+    """metainfos 一行的检索相关字段。
+
+    ``tags`` 落库时是逗号串，这里还原成元组，让检索锚点解析不必再各自 split。
+    """
+    artist: str = ""
+    tags: tuple[str, ...] = ()
+    btype: str = ""
 
 
 class SqlRecorder:
@@ -165,6 +177,7 @@ class SqlrV:
         self.cursor.execute("PRAGMA busy_timeout=5000")
         if self.init_flag or not self.table_exists():
             self.create()
+        self._migrate()
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
@@ -210,12 +223,21 @@ class SqlrV:
             `ero` INTEGER NOT NULL DEFAULT 0,
             `mtime` REAL,
             `first_img` TEXT,
+            `relative_path` TEXT,
             UNIQUE(`book`, `ep`)
         );'''
         
         self.cursor.execute(meta_tb_sql)
         self.cursor.execute(eps_tb_sql)
         self.conn.commit()
+
+    def _migrate(self):
+        """幂等列迁移：老库补 relative_path，新库已是 DDL 一部分直接跳过。"""
+        self.cursor.execute(f"PRAGMA table_info(`{self.eps_tb}`)")
+        columns = {row[1] for row in self.cursor.fetchall()}
+        if "relative_path" not in columns:
+            self.cursor.execute(f"ALTER TABLE `{self.eps_tb}` ADD COLUMN `relative_path` TEXT")
+            self.conn.commit()
 
     def write_meta(self, **sql_kw):
         """严格对应 self.meta_tb 表字段名的参数"""
@@ -238,38 +260,64 @@ class SqlrV:
         self.conn.commit()
         self.written_meta.add(book_md5)
 
-    def write_episode(self, book: str, ep: str = None, exist: int = 1):
-        sql = f'''INSERT INTO {self.eps_tb} (book, ep, exist, rv_handle, ero)
-                  VALUES (?, ?, ?, ?, ?)
+    def write_episode(self, book: str, ep: str = None, exist: int = 1, relative_path: str = None):
+        sql = f'''INSERT INTO {self.eps_tb} (book, ep, exist, rv_handle, ero, relative_path)
+                  VALUES (?, ?, ?, ?, ?, ?)
                   ON CONFLICT(book, ep) DO UPDATE SET
                       exist = excluded.exist,
                       rv_handle = excluded.rv_handle,
-                      ero = excluded.ero;'''
-        self.cursor.execute(sql, (set_author_ahead(book), ep or '', exist, None, self.ero))
+                      ero = excluded.ero,
+                      relative_path = COALESCE(excluded.relative_path, {self.eps_tb}.relative_path);'''
+        self.cursor.execute(sql, (set_author_ahead(book), ep or '', exist, None, self.ero, relative_path))
         self.conn.commit()
 
     def batch_write_episodes(self, episodes: list):
-        """episodes: [(book, ep, exist, rv_handle, ero), ...]"""
+        """episodes: [(book, ep, exist, rv_handle, ero[, relative_path]), ...]
+
+        relative_path 可省（下载侧写库不持有该值）；省略时保留库里已有值。
+        """
         normalized_episodes = [
-            (book, ep or '', exist, rv_handle, ero)
-            for book, ep, exist, rv_handle, ero in episodes
+            (row[0], row[1] or '', row[2], row[3], row[4], row[5] if len(row) > 5 else None)
+            for row in episodes
         ]
-        sql = f'''INSERT INTO {self.eps_tb} (book, ep, exist, rv_handle, ero)
-                  VALUES (?, ?, ?, ?, ?)
+        sql = f'''INSERT INTO {self.eps_tb} (book, ep, exist, rv_handle, ero, relative_path)
+                  VALUES (?, ?, ?, ?, ?, ?)
                   ON CONFLICT(book, ep) DO UPDATE SET
                       exist = excluded.exist,
                       rv_handle = excluded.rv_handle,
-                      ero = excluded.ero;'''
+                      ero = excluded.ero,
+                      relative_path = COALESCE(excluded.relative_path, {self.eps_tb}.relative_path);'''
         self.cursor.executemany(sql, normalized_episodes)
         self.conn.commit()
 
-    def get_meta(self, books: list) -> dict:
-        """used by rv
-        placeholders = ','.join('?' * len(books))
-        sql = f'''SELECT book, md5, artist, source, preview_url, public_date, tags, pages, ero
-                  FROM `metainfos` WHERE book IN ({placeholders});'''
-        self.cursor.execute(sql, books)
+    def get_meta(self) -> dict:
+        """used by rv: 全表 {book: artist}（仅含有标注的行）。
+
+        metainfos.book 是 set_author_ahead 改写后的形式，episodes.book 是原始目录名，
+        两边不保证一致，故全量返回由调用方做变体匹配。
         """
+        self.cursor.execute(
+            f'SELECT book, artist FROM `{self.meta_tb}` '
+            f'WHERE artist IS NOT NULL AND artist != "";'
+        )
+        return dict(self.cursor.fetchall())
+
+    def get_meta_index(self) -> dict[str, BookMeta]:
+        """全表 {book: BookMeta}：检索锚点解析的 DB 来源。
+
+        只回有内容的行（artist / tags / btype 至少一项非空），空行不参与优先级链。
+        ``book`` 是 set_author_ahead 改写形式，调用方需按变体匹配（同 get_meta）。
+        """
+        self.cursor.execute(
+            f'SELECT book, artist, tags, btype FROM `{self.meta_tb}`;'
+        )
+        index: dict[str, BookMeta] = {}
+        for book, artist, tags, btype in self.cursor.fetchall():
+            tag_tuple = tuple(tag for tag in (tags or '').split(',') if tag)
+            meta = BookMeta(artist=(artist or '').strip(), tags=tag_tuple, btype=(btype or '').strip())
+            if meta.artist or meta.tags or meta.btype:
+                index[book] = meta
+        return index
 
     def get_episodes(self, book: str = None) -> list:
         """获取章节信息
@@ -307,41 +355,66 @@ class SqlrV:
             self.cursor.execute(sql)
         self.conn.commit()
 
-    def sync_episodes(self, fs_episodes: set):
+    def sync_episodes(self, fs_episodes):
         """同步文件系统状态到数据库
-        
+
         Args:
-            fs_episodes: 文件系统中的章节集合 {(book, ep, ero), ...}
-            
+            fs_episodes: 文件系统中的章节集合，元素为 `(book, ep, ero)` 或
+                `(book, ep, ero, relative_path)`；relative_path 为相对库根的 posix 路径
+
         职责：
         1. 新增：本地存在但表中没有的记录
-        2. 更新：表中存在且本地存在的记录（exist=1）
+        2. 更新：表中存在且本地存在的记录（exist=1，同时刷新 relative_path）
         3. 标记删除：表中存在但本地已删的记录（exist=0）
+
+        relative_path 只记录扫描观察到的结果，不做格式推断——addUuid 开启时磁盘名带
+        后缀而 book 已 strip，只有真实路径可用。
         """
-        fs_episodes_normalized = {(book, ep or '', ero) for book, ep, ero in fs_episodes}
+        fs_map = {}
+        for row in fs_episodes:
+            book, ep, ero = row[0], row[1] or '', row[2]
+            fs_map[(book, ep, ero)] = row[3] if len(row) > 3 else None
         db_episodes = self.get_episodes()
         db_episodes_map = {(book, ep, ero): (exist, rv_handle)
                          for book, ep, exist, rv_handle, ero in db_episodes}
         episodes_to_update = []
-        
-        for book, ep, ero in fs_episodes_normalized:
-            key = (book, ep, ero)
+
+        for key, relative_path in fs_map.items():
+            book, ep, ero = key
             if key in db_episodes_map:
-                # 记录存在，如果 exist 不是 1，则更新为 1
                 old_exist, rv_handle = db_episodes_map[key]
-                if old_exist != 1:
-                    episodes_to_update.append((book, ep, 1, rv_handle, ero))
+                # exist 归位与路径刷新分开判断：任一项有变化就必须落库。
+                if old_exist != 1 or relative_path is not None:
+                    episodes_to_update.append((book, ep, 1, rv_handle, ero, relative_path))
             else:
-                # 记录不存在，插入新记录
-                episodes_to_update.append((book, ep, 1, None, ero))
+                episodes_to_update.append((book, ep, 1, None, ero, relative_path))
         # 检查数据库中存在但文件系统中不存在的记录，将 exist 设为 0
         for (book, ep, ero), (exist, rv_handle) in db_episodes_map.items():
-            if (book, ep, ero) not in fs_episodes_normalized and exist != 0:
-                # 文件已被删除，更新 exist=0
-                episodes_to_update.append((book, ep, 0, rv_handle, ero))
+            if (book, ep, ero) not in fs_map and exist != 0:
+                # 文件已被删除，更新 exist=0；路径清空以免被误当作可投影行
+                episodes_to_update.append((book, ep, 0, rv_handle, ero, None))
         # 批量写入/更新
         if episodes_to_update:
             self.batch_write_episodes(episodes_to_update)
+
+    def get_library_entries(self) -> list:
+        """webdav 书库投影的纯 sqlite 读取路径（R-4）：零文件系统访问。
+
+        返回 `[(book, ep, relative_path, exist), ...]`，已按当前 ero 过滤。
+        回填窗口期的行（exist=1 但 relative_path 为 NULL）不返回（R-5）。
+        """
+        conditions = ["exist = 1", "relative_path IS NOT NULL"]
+        params = []
+        if self.ero is not None:
+            conditions.append("ero = ?")
+            params.append(self.ero)
+        self.cursor.execute(
+            f'''SELECT book, ep, relative_path, exist FROM `{self.eps_tb}`
+                WHERE {' AND '.join(conditions)}
+                ORDER BY book, ep;''',
+            params,
+        )
+        return self.cursor.fetchall()
 
     def close(self):
         if self.cursor:

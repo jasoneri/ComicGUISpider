@@ -108,6 +108,18 @@ class LinkEdit(CustEdit):
             self.clearSignal.emit()
 
 
+class FilterEdit(CustEdit):
+    """ Filter line edit """
+    icon = FluentIcon.FILTER
+
+    def do(self):
+        text = self.text().strip()
+        if text:
+            self.custSignal.emit(text)
+        else:
+            self.clearSignal.emit()
+
+
 class AcceptEdit(CustEdit):
     """ Search line edit """
     icon = FluentIcon.ACCEPT

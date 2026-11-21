@@ -255,6 +255,7 @@ class RvThread(QThread):
         self.handler = Handler(scan_context=context)
         self.show_progress = show_progress
         self.snapshot = None
+        self.show_index = None
         self.total = None
         self.error = ""
 
@@ -271,3 +272,32 @@ class RvThread(QThread):
         except Exception:
             self.error = traceback.format_exc()
             self.scan_failed.emit(self.error)
+            return
+        # 表数据是同一次扫描的派生结果：在这里顺手算，点击时大概率命中「已就绪」。
+        # 失败不影响扫描结论（快照已成立），页面会走 request_show_index 独立重读。
+        try:
+            self.show_index = self.handler.build_show_index()
+        except Exception:
+            self.log.exception("rv show index build failed")
+
+
+class RvShowIndexThread(QThread):
+    """rv 表数据的独立后台读取：扫描尚未跑完 / 缓存被站点重置清空时补位。"""
+    show_index_ready = Signal(object)
+    show_index_failed = Signal(str)
+
+    def __init__(self, gui, *, context: "ScanContext"):
+        from utils.redViewer_tools import Handler
+        super().__init__(gui)
+        self.log = gui.log
+        self.context = context
+        self.handler = Handler(scan_context=context)
+        self.show_index = None
+
+    def run(self):
+        try:
+            self.show_index = self.handler.build_show_index()
+        except Exception:
+            self.show_index_failed.emit(traceback.format_exc())
+            return
+        self.show_index_ready.emit(self.show_index)

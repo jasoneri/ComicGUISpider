@@ -1,35 +1,44 @@
 # -*- coding: utf-8 -*-
 """rvTool interface：常驻表 + 顶部右对齐刷新按钮。
 
-表随 ``rv_mgr.snapshot_changed`` 重建，懒构造于进页或首次触发时。
+表数据由 ``rv_mgr.show_index_changed`` 后台产出后填表，懒构造于进页或首次触发时。
 sauce 动作为 addonsInterface 的 sauceCell 承载，本页不含。
 """
 from __future__ import annotations
 
+import re
 import typing as t
 
-from PySide6.QtCore import Qt, QEvent, QTimer
-from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtCore import Qt, QEvent, QTimer, QStringListModel, QUrl
+from PySide6.QtGui import QDesktopServices, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCompleter,
     QHBoxLayout,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 from qfluentwidgets import (
+    Action,
     FluentIcon as FIF,
     InfoBar,
     InfoBarPosition,
-    PrimaryPushButton,
+    PrimaryPushButton, PrimaryToolButton, PrimarySplitToolButton,
+    RoundMenu,
     TableView,
     ToolButton,
     VBoxLayout,
 )
 
+from qfluentwidgets.components.widgets.line_edit import CompleterMenu
+
+from GUI.uic.qfluent import MonkeyPatch
+from GUI.uic.qfluent.components.cust import FilterEdit
+
 # CGS003: keep type-only backend imports out of the first-paint dependency graph.
 if t.TYPE_CHECKING:
-    from utils.redViewer_tools import BookShow
+    from utils.redViewer_tools import ShowIndex
 
 
 class RvShowMaxTable(QWidget):
@@ -44,8 +53,10 @@ class RvShowMaxTable(QWidget):
     COLUMN_RATIOS = (0.5, 0.25, 0.25)
     # 壳最小高：布局原生最小值会顶高 rv 页，压到三分之二取整十；窗口缩到极限时表内滚动。
     SHELL_MIN_HEIGHT = 70
+    # extractPoint 锚点 → 菜单文案。解析为空时的提示复用它，避免两处文案漂移。
+    ANCHOR_LABELS = {'artist': '作者', 'group': '汉化组', 'series': '系列名'}
 
-    def __init__(self, data, parent=None):
+    def __init__(self, data: "ShowIndex", parent=None):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.rvInterface = parent
@@ -60,41 +71,63 @@ class RvShowMaxTable(QWidget):
         second_row = QHBoxLayout()
         self.delBtn = PrimaryPushButton(FIF.DELETE, "删除选中记录", self)
         self.delBtn.clicked.connect(self.delete_selected_record)
-        self.searchBtn = PrimaryPushButton(FIF.SEARCH, "搜索选中记录", self)
-        self.searchBtn.clicked.connect(self.send_selected_record)
+        self.searchBtn = PrimarySplitToolButton(FIF.SEARCH, self)
+        self.searchBtn.clicked.connect(lambda: self.send_selected_record())
+        self.search_menu = RoundMenu(parent=self)
+        self._rebuild_search_menu()
+        self.filterEdit = FilterEdit(self)
+        self.filterEdit.setPlaceholderText("筛选漫画名")
+        self.filterEdit.setToolTip("按漫画名筛选表格行")
+        self.filterEdit.custSignal.connect(self._apply_filter)
+        self.filterEdit.clearSignal.connect(self._clear_filter)
+        self._filter_history = QStringListModel(self._load_filter_history(), self)
+        completer = QCompleter(self._filter_history, self.filterEdit)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
+        completer.activated[str].connect(self._apply_filter)
+        self.filterEdit.setCompleter(completer)
+        self._set_filter_context_menu()
         second_row.addWidget(self.delBtn)
-        second_row.addWidget(self.searchBtn)
+        second_row.addWidget(self.filterEdit, 1)
         second_row.addStretch(1)
+        second_row.addWidget(self.searchBtn)
         layout.addLayout(second_row)
         # 表格 min 同步下调，保证 SHELL_MIN_HEIGHT 内布局不溢出（表内滚动接管收缩）。
         self.setMinimumHeight(self.SHELL_MIN_HEIGHT)
         self.tableView.setMinimumHeight(
             max(32, self.SHELL_MIN_HEIGHT - layout.spacing() - self.delBtn.sizeHint().height()))
 
-    def set_table(self, data: t.Dict[str, BookShow]):
-        self.tableView = TableView(self)
-        self.tableView.setBorderRadius(15)
-        self.tableView.setWordWrap(False)
-        self.tableView.verticalHeader().hide()
-        # 设置数据模型
-        model = QStandardItemModel()
-        model.setHorizontalHeaderLabels(["漫画", "已阅最新章节", "已下载最新章节"])
-        for book in data.values():
-            row = [
+    def set_table(self, data: "ShowIndex"):
+        if not hasattr(self, "tableView"):
+            self.tableView = TableView(self)
+            self.tableView.setBorderRadius(15)
+            self.tableView.setWordWrap(False)
+            self.tableView.verticalHeader().hide()
+            self.tableView.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+            self.tableView.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+            self.tableView.setSortingEnabled(True)
+            self.tableView.horizontalHeader().setSortIndicatorShown(True)
+            self.tableView.horizontalHeader().setStretchLastSection(True)
+            # 列宽重标定挂在 viewport 自身 Resize：父 resizeEvent 里 viewport 尺寸尚未更新。
+            self.tableView.viewport().installEventFilter(self)
+            # model 必须挂到视图上：QTableView.setModel 不接管所有权，未设 parent 时
+            # Python 包装对象被 GC 回收会在回收线程（可能是后台读库线程）析构 C++ 模型，
+            # 而视图仍持有其裸指针——非 GUI 线程析构 Qt 对象会直接访问违例。
+            self._table_model = QStandardItemModel(self.tableView)
+            self._table_model.setHorizontalHeaderLabels(["漫画", "已阅最新章节", "已下载最新章节"])
+            self.tableView.setModel(self._table_model)
+        model = self._table_model
+        model.setRowCount(0)
+        for book in data.books.values():
+            model.appendRow([
                 QStandardItem(book.name),
                 QStandardItem(book.show_max),
                 QStandardItem(book.dl_max),
-            ]
-            model.appendRow(row)
-        self.tableView.setModel(model)
-        self.tableView.setSortingEnabled(True)
-        self.tableView.horizontalHeader().setSortIndicatorShown(True)
-        self.tableView.horizontalHeader().setStretchLastSection(True)
-
-        self.tableView.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.tableView.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        # 列宽重标定挂在 viewport 自身 Resize：父 resizeEvent 里 viewport 尺寸尚未更新。
-        self.tableView.viewport().installEventFilter(self)
+            ])
+        # 挖掘出的系列词表 + metainfos 行随 ShowIndex 一起到达，作为锚点解析的 DB 来源。
+        self._series_map = data.series_map
+        self._meta_map = data.meta_map
         self._apply_column_widths()
         # 本方法会在运行时重建 tableView，新表不带 __init__ 打过的最小高；
         # 首次构造时 delBtn 尚未建立，由 __init__ 尾部统一施加，此处只负责刷新路径。
@@ -133,7 +166,34 @@ class RvShowMaxTable(QWidget):
         self.gui.rv_tools.delete_record(book_name)
         model.removeRow(row)
 
-    def send_selected_record(self):
+    def _resolve_anchor(self, book_name: str, point: str) -> str:
+        """解析检索锚点：DB 优先、文件名兜底——优先级由 utils ``resolveAnchor`` 决定。
+
+        锚点取值策略只此一处；本类只负责提供该书当前的 metainfos 行与系列词表提示。
+        """
+        from utils.redViewer_tools import resolveAnchor
+        series_hint = self._series_map.get(book_name) if point == 'series' else None
+        return resolveAnchor(book_name, point, self._lookup_meta(book_name), series_hint)
+
+    def _lookup_meta(self, book_name: str):
+        """取该书 metainfos 行：先查后台已产出的快照，快照没有该书再按当前库直读一次。
+
+        表懒构造，建表后库仍可能因新下载而变化；快照优先省掉每次点击的全表读，
+        直读兜底保证新书也能立刻解析出锚点。
+        """
+        from utils.chore import set_author_ahead
+        meta = self._meta_map.get(book_name) or self._meta_map.get(set_author_ahead(book_name))
+        if meta is not None:
+            return meta
+        database = self.gui.rv_tools.sql()
+        if not database.db.exists():
+            # 库不存在就不查：SqlrV.__enter__ 会顺手建库，点个锚点不该凭空造出 rV.db。
+            return None
+        with database as sql:
+            meta_index = sql.get_meta_index()
+        return meta_index.get(book_name) or meta_index.get(set_author_ahead(book_name))
+
+    def send_selected_record(self, point: str | None = None):
         selection_model = self.tableView.selectionModel()
         if not selection_model.hasSelection():
             InfoBar.warning(
@@ -153,19 +213,127 @@ class RvShowMaxTable(QWidget):
         row = selected_indexes[0].row()
         model = self.tableView.model()
         book_name = model.item(row, 0).text()
+        missing_anchor = None
+        if point:
+            cleaned = self._resolve_anchor(book_name, point)
+            if cleaned:
+                book_name = cleaned
+            else:
+                # 锚点取不到值时仍退回原名按标题搜，但提示要说清是哪个锚点缺失，
+                # 不能让人以为搜的就是作者/汉化组/系列名。
+                missing_anchor = self.ANCHOR_LABELS.get(point, point)
         def do():
             self.gui.searchinput.setText(book_name)
+            if missing_anchor:
+                InfoBar.warning(title='', content=f'「{book_name}」不存在{missing_anchor}，已退回按漫画名搜索',
+                    orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
+                    duration=3000, parent=self.gui.showArea)
+                return
             cont = '已发至输入框，自行调整再点击搜索'
             if self.gui.rv_tools.ero != 1:
-                # TODO: 非 ero 源下应直接搜索而非走预览，待定
-                self.gui.mpreviewBtn.click()
-                cont = f'''「{book_name}」已发至输入框进行搜索中'''
+                # TODO: self.gui.mpreviewBtn.click()
+                cont = f'''「{book_name}」已发至输入框可自行调整'''
             InfoBar.info(title='', content=cont,
                 orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
                 duration=2000, parent=self.gui.showArea)
         QTimer.singleShot(10, do)
         # 发去搜索后收起工作区窗口。
         self.rvInterface.host_window.close()
+
+    def _rebuild_search_menu(self):
+        # 菜单项 = extractPoint 各锚点：命中后把当前选中行按锚点清洗再发搜索。
+        self.search_menu.clear()
+        for point, label in self.ANCHOR_LABELS.items():
+            self.search_menu.addAction(
+                Action(label, triggered=lambda _, p=point: self.send_selected_record(p))
+            )
+        # rv web 基址已配置才启用（qc.py rvWebUrl）。
+        self._rv_web_action = Action('在 rv 中打开', triggered=self.open_in_rv_web)
+        self._rv_web_action.setEnabled(self._rv_web_url() is not None)
+        self.search_menu.addAction(self._rv_web_action)
+        self.searchBtn.setFlyout(self.search_menu)
+
+    @staticmethod
+    def _rv_web_url():
+        from utils.config.qc import cgs_cfg
+        url = str(cgs_cfg.rvWebUrl.value or '').strip().rstrip('/')
+        return url or None
+
+    def open_in_rv_web(self):
+        # 尽力清洗（对账结论：rv 与 CGS 同库同表，但同一本书存在 (Cxx) 前缀/前导空格
+        # 两种 book 键）——剥前缀 + strip 后交 rv 首页搜索态，不做直连 book 路由。
+        url = self._rv_web_url()
+        if url is None:
+            InfoBar.warning(
+                title='', content='请先在 qc.json 配置 Search.RvWebUrl（rv web 基址）',
+                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM_RIGHT,
+                duration=5000, parent=self.rvInterface.table_fv
+            )
+            return
+        selection_model = self.tableView.selectionModel()
+        if not selection_model.hasSelection():
+            InfoBar.warning(
+                title='', content='请先选择行',
+                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM_RIGHT,
+                duration=5000, parent=self.rvInterface.table_fv
+            )
+            return
+        row = selection_model.selectedRows()[0].row()
+        raw_name = self.tableView.model().item(row, 0).text()
+        cleaned = re.sub(r'^\((C\d+)\)\s*', '', raw_name.strip())
+        from urllib.parse import quote
+        self.rvInterface.last_rv_web_query = cleaned
+        QDesktopServices.openUrl(QUrl(f'{url}/?q={quote(cleaned)}&auto=1'))
+        InfoBar.info(title='', content=f'已打开 rv web 搜索「{cleaned}」',
+            orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
+            duration=2000, parent=self.rvInterface.table_fv)
+
+    def _set_filter_context_menu(self):
+        # 学 searchinput 右键菜单：FIF.HISTORY 弹 completer 历史（CompleterMenu 可搜索过滤）。
+        def show_history_completer():
+            history_terms = self._filter_history.stringList()
+            if not history_terms:
+                return
+            history_menu = CompleterMenu(self.filterEdit)
+            history_menu.setItems(history_terms)
+            history_menu.setMaxVisibleItems(max(len(history_terms), 10))
+            history_menu.activated.connect(self._apply_filter)
+            self.filterEdit.setFocus(Qt.OtherFocusReason)
+            history_menu.popup()
+
+        history_action = Action(
+            FIF.HISTORY,
+            text="输入历史",
+            triggered=show_history_completer,
+        )
+        history_action.setEnabled(bool(self._filter_history.stringList()))
+        MonkeyPatch.rbutton_menu_lineEdit(self.filterEdit, extra_actions=[history_action])
+
+    def _apply_filter(self, text: str):
+        # 只隐藏不匹配行，保留 model 行号映射，删除/搜索选中记录不受影响。
+        model = self.tableView.model()
+        for row in range(model.rowCount()):
+            name = model.item(row, 0).text()
+            self.tableView.setRowHidden(row, text.lower() not in name.lower())
+        self._remember_filter(text)
+
+    def _clear_filter(self):
+        model = self.tableView.model()
+        for row in range(model.rowCount()):
+            self.tableView.setRowHidden(row, False)
+
+    @staticmethod
+    def _load_filter_history() -> list:
+        from utils.config.qc import cgs_cfg
+        return list(cgs_cfg.rvFilterHistory.value or [])
+
+    def _remember_filter(self, text: str):
+        from utils.config.qc import cgs_cfg
+        history = [h for h in self._filter_history.stringList() if h != text]
+        history.insert(0, text)
+        self._filter_history.setStringList(history[:10])
+        cgs_cfg.rvFilterHistory.value = history[:10]
+        cgs_cfg.save()
 
 
 class RvInterface(QWidget):
@@ -179,10 +347,12 @@ class RvInterface(QWidget):
         # 动作后关窗的宿主窗口（ToolWorkspaceWindow）。
         self.host_window = host_window or parent
         self.table_fv = None        # 常驻表：懒构造，进页/首次触发才建
-        self._table_source = None   # 建表所用的 bsm 字典，失效比对用
+        self._table_source = None   # 建表所用的 ShowIndex，失效比对用
         self.setObjectName("rvInterface")
         self.init_ui()
         self.gui.rv_mgr.snapshot_changed.connect(self._on_snapshot_changed)
+        self.gui.rv_mgr.show_index_changed.connect(self._on_show_index_changed)
+        self.gui.rv_mgr.show_index_failed.connect(self._on_show_index_failed)
 
     def init_ui(self):
         self.main_layout = VBoxLayout(self)
@@ -221,27 +391,49 @@ class RvInterface(QWidget):
         self._sync_table()
 
     def _on_snapshot_changed(self, *_args):
-        # snapshot_changed 先于 bsm=None 发射，延后一轮再比对，避免读到失效前的旧 bsm；
+        # snapshot_changed 先于缓存失效发射，延后一轮再比对，避免读到失效前的旧数据；
         # 计时器以 self 为父，随页面销毁，不会打到已删除的控件上。
         timer = QTimer(self)
         timer.setSingleShot(True)
         timer.timeout.connect(self._sync_table)
         timer.start(0)
 
-    def _sync_table(self):
-        """失效重建：``gui.bsm`` 被置 None（扫描完成 / 站点重置）后按新数据重建。"""
-        if self.table_fv is not None and self.gui.bsm is self._table_source:
+    def _on_show_index_changed(self, index):
+        # 后台产出的数据到达（扫描顺手算 / 独立补读）；未显示时不建表，showEvent 再补。
+        if not self.isVisible():
             return
-        data = self.gui.bsm
-        if data is None:
-            data = self.gui.rv_tools.show_max()
-            self.gui.bsm = data
-        self._rebuild_table(data)
+        self._rebuild_table(index)
 
-    def _rebuild_table(self, data):
-        self._table_source = data
+    def _on_show_index_failed(self, message):
+        # 读库失败必须可见：日志在 RVManager 落，这里给页面级提示，不静默留空表。
+        InfoBar.error(title='', content='本地阅读记录读取失败，请查看日志',
+            position=self.infobar_pos, duration=8000, parent=self)
+
+    def _sync_table(self):
+        """表数据由 rv_mgr 后台产出（R-2）：就绪即建表，未就绪先留空并等信号。"""
+        index = self.gui.rv_mgr.show_index
+        if index is None:
+            # 数据未就绪：窗先上屏，表区域留空（GUI 线程不读库）；旧表已不代表当前库则清掉。
+            if self.table_fv is not None:
+                self._clear_table()
+            self.gui.rv_mgr.request_show_index()
+            return
+        if index is not self._table_source:
+            self._rebuild_table(index)
+
+    def _clear_table(self):
         old = self.table_fv
-        self.table_fv = RvShowMaxTable(data, self)
+        self.table_fv = None
+        self._table_source = None
+        if old is not None:
+            old.deleteLater()
+
+    def _rebuild_table(self, index):
+        if index is self._table_source:
+            return
+        self._table_source = index
+        old = self.table_fv
+        self.table_fv = RvShowMaxTable(index, self)
         self.table_host.layout().addWidget(self.table_fv, 1, Qt.Alignment())
         if old is not None:
             old.deleteLater()

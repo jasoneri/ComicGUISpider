@@ -9,6 +9,8 @@ class CgsRuleMgr:
     RULE_FILENAME = ".cgsRule.json"
     # sv_path -> (mtime_ns, rule_data)；以 mtime 为失效凭据，文件被外部删改无需重启即可生效
     _cached_rules = {}
+    # sv_path -> 最近一次真实读取到的 downloaded_handle（无 IO 版本据此回答）
+    _resolved_handles = {}
 
     @classmethod
     def _get_rule_file(cls, sv_path: Path) -> Path:
@@ -51,10 +53,23 @@ class CgsRuleMgr:
 
     @classmethod
     def get_download_handle(cls, _conf) -> str:
-        rule_data = cls._load(_conf.sv_path)
+        """解析规则（含一次 mtime stat）。禁止在 GUI 开窗路径上调用——用 cached_download_handle。"""
+        sv_path = _conf.sv_path
+        rule_data = cls._load(sv_path)
         if rule_data is None:
-            return _conf.downloaded_handle
-        return rule_data.get("downloaded_handle", "-")
+            handle = _conf.downloaded_handle
+        else:
+            handle = rule_data.get("downloaded_handle", "-")
+        cls._resolved_handles[Path(sv_path)] = handle
+        return handle
+
+    @classmethod
+    def cached_download_handle(cls, _conf) -> str:
+        """无文件系统访问版本：最近一次真实解析结果，未解析过退回配置值。
+
+        开窗路径用它，避免机械盘冷起转时单次 stat 阻塞 GUI 线程。
+        """
+        return cls._resolved_handles.get(Path(_conf.sv_path), _conf.downloaded_handle)
 
     @classmethod
     def validate(cls, sv_path: Path, new_handle: str) -> Tuple[bool, str]:

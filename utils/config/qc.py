@@ -24,6 +24,9 @@ class CgsConfig(QConfig):
     dohUrl = ConfigItem("DoH", "Url", "", restart=False)
     dohHistory = ConfigItem("DoH", "History", [], restart=False)
     searchHistory = ConfigItem("Search", "History", [], restart=False)
+    rvFilterHistory = ConfigItem("Search", "RvFilterHistory", [], restart=False)
+    # rv web 基址（如 http://127.0.0.1:12345），空 = 不显示「在 rv 中打开」深链动作。
+    rvWebUrl = ConfigItem("Search", "RvWebUrl", "", restart=False)
     toolWorkspaceWinRect = ConfigItem("ToolWorkspaceWindow", "Rect", [], restart=False)
     # deprecated 旧键：仅保留供一次性迁移读取（新键为空时继承并落盘到 toolWorkspaceWinRect），不再写入。
     subscribeWinRect = ConfigItem("SubscribeWindow", "Rect", [], restart=False)

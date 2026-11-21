@@ -54,7 +54,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
     gui_site_runtime = None  # CGS001 choose-box site flow
     dl_mgr = None
     sut = None
-    bsm: dict = None  # books show max
+    bsm = None  # rv 表数据缓存（utils.redViewer_tools.ShowIndex | None）
     flow_stage: GUIFlowStage = GUIFlowStage.IDLE
     sv_path = None
     rv_tools = None
