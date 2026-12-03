@@ -175,6 +175,15 @@ class DownloadRuntimeManager(QObject):
     def get_running_task_ids(self) -> set[str]:
         return set(self.session_job_task_ids)
 
+    def can_resubmit(self, task_id: str) -> bool:
+        """是否仍持有该任务的提交快照 —— 补漏页/自动回收重排的前提。"""
+        return task_id in self._submitted_task_infos
+
+    @property
+    def batch_had_failures(self) -> bool:
+        """当前批次是否出现过 success=False 的作业（含抓取不完整）。"""
+        return self._batch_had_failures
+
     def _disconnect_worker_signals(self):
         while self._worker_signal_bindings:
             signal, slot = self._worker_signal_bindings.pop()
@@ -258,6 +267,10 @@ class DownloadRuntimeManager(QObject):
         self._submission_queue.clear()
         self._batch_had_failures = False
         if clear_submitted:
+            # 会话销毁不变量：本 owner 自己推进 binding_generation，使仍挂起的代际作用域回调
+            # 作废（不能只靠 close_runtime 调用方先 bump 一次）。必须在 worker 已拆之后调用，
+            # 否则存活的 worker 会带着旧代际被永久误滤（ensure_work_thread 对活线程不重对齐）。
+            self.binding_generation += 1
             self._submitted_task_infos.clear()
 
     def _rebuild_session_task_ids(self):

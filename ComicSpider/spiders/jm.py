@@ -34,9 +34,6 @@ class JmSpider(BaseComicSpider2):
             _ua.update({'cookie': provider.to_str_(conf.cookies.get(self.name))})
         return _ua
 
-    def start_requests(self):
-        yield from self.iter_download_requests(self.current_job)
-
     def parse_section(self, response):
         def _get_bid():
             if 'book_id' in meta:
@@ -61,17 +58,20 @@ class JmSpider(BaseComicSpider2):
                 meta['book'] = JmBookInfo(name=meta['title'], url=response.url).get_id(response.url)
             yield from super(JmSpider, self).parse_section(response)
 
-    def iter_download_requests(self, job):
+    async def iter_download_requests(self, job):
         self._emit_process('start_requests')
         for item in iter_download_items(job):
             if isinstance(item, Episode):
-                yield from self._process_episode(item)
+                for request in self._process_episode(item):
+                    yield request
                 continue
             if isinstance(item, BookInfo):
                 if getattr(item, 'episodes', None):
-                    yield from self._dispatch_episodes(item)
+                    async for request in self._dispatch_episodes(item):
+                        yield request
                     continue
-                yield from self._process_book(item)
+                for request in self._process_book(item):
+                    yield request
                 continue
             raise ValueError(f"jm runtime item is missing download url: {item!r}")
 

@@ -3,7 +3,7 @@ import gc
 import typing as t
 from copy import deepcopy
 
-from PySide6.QtCore import Qt, QEvent, QObject, QRect, QSize, QUrl
+from PySide6.QtCore import Qt, QEvent, QObject, QRect, QSize, QUrl, QTimer
 from PySide6.QtWidgets import QWidget, QLabel, QFrame
 from PySide6.QtGui import QGuiApplication, QPixmap, QDesktopServices, QIcon
 from qfluentwidgets import (
@@ -695,16 +695,29 @@ class ExpandPanelController(QObject):
 
 
 class TaskRepairActionController(QObject):
+    """补漏页 owner：人工按钮与批次结束后的自动轮次共用同一缺口来源。"""
+
+    DEFAULT_MAX_ROUNDS = 2
+
     def __init__(self, owner: "TaskProgressManager"):
         super().__init__()
         self.owner = owner
         self.button = None
         self._visible = None
+        self._auto_queued = False
+        self._auto_generation: int | None = None
+        self._auto_rounds: dict[str, int] = {}
+        self.max_auto_rounds = self.DEFAULT_MAX_ROUNDS
 
     def bind(self, button):
         self.button = button
         self._visible = None
         self.button.clicked.connect(self.submit_repairable_tasks)
+
+    def bind_download_manager(self):
+        """由 generation_bind 在 dl_mgr 建成后绑定；重复连接由 _auto_queued 合并。"""
+        dl_mgr = self.download_manager()
+        dl_mgr.all_jobs_finished.connect(self.on_all_jobs_finished)
 
     def download_manager(self):
         return self.owner.gui.dl_mgr
@@ -717,6 +730,7 @@ class TaskRepairActionController(QObject):
         return [
             (task_id, entry) for task_id, entry in self.owner._entries.items()
             if task_id not in running_ids and not entry.progress.completed
+            and dl_mgr.can_resubmit(task_id)
         ]
 
     def repairable_task_ids(self) -> list[str]:
@@ -736,16 +750,81 @@ class TaskRepairActionController(QObject):
         dl_mgr = self.download_manager()
         if dl_mgr is None:
             return
-        repairs = []
-        for task_id, entry in self.repair_candidate_entries():
-            if pages := entry.missing_pages():
-                repairs.append((task_id, pages, entry.repair_page_count()))
+        repairs = self._gap_repairs(self.repair_candidate_entries())
         if not repairs:
             return
         for task_id, pages, page_count in repairs:
             dl_mgr.resubmit_download(task_id, download_pages=pages, page_name_count=page_count)
         self.owner.sync_progress_badge()
         self.owner.sync_toolbar_state()
+
+    @staticmethod
+    def _gap_repairs(entries) -> list[tuple[str, tuple[int, ...], int]]:
+        repairs = []
+        for task_id, entry in entries:
+            if pages := entry.missing_pages():
+                repairs.append((task_id, pages, entry.repair_page_count()))
+        return repairs
+
+    def note_task_submission(self, tasks_obj):
+        """整本重下时重置该任务的自动回收轮次；补漏提交不重置。"""
+        if getattr(tasks_obj, "download_pages", None):
+            return
+        self._auto_rounds.pop(tasks_obj.taskid, None)
+        # 新批次边界：清闩锁以便本批次结束后可重新排队（不清已排定的 0ms 回调）
+        self._auto_queued = False
+
+    def on_all_jobs_finished(self):
+        """仅在批次出现失败时推迟回收 —— 成功批次没有缺口，不必扫描条目。"""
+        dl_mgr = self.download_manager()
+        if not dl_mgr.batch_had_failures:
+            return
+        if self._auto_queued or self.max_auto_rounds <= 0:
+            return
+        self._auto_queued = True
+        self._auto_generation = dl_mgr.binding_generation
+        self.defer_auto_repair()
+
+    def defer_auto_repair(self):
+        # 测试 seam：单测 patch 本方法收集推迟，再手动调用 auto_repair_round()
+        QTimer.singleShot(0, self.auto_repair_round)
+
+    def auto_repair_round(self) -> list[tuple[str, tuple[int, ...], int]]:
+        """批次结束后对仍有缺口页的任务自动重排一轮，返回本轮提交的 (task_id, pages, page_count)。"""
+        self._auto_queued = False
+        dl_mgr = self.download_manager()
+        generation = self._auto_generation
+        self._auto_generation = None
+        if generation is not None and dl_mgr.binding_generation != generation:
+            # 会话已销毁/重建：提交快照不再是本轮对象；仅作废由推迟触发的轮次
+            self.owner.gui.log.warning("deferred auto-repair dropped, session generation changed")
+            return []
+        repairs = self._gap_repairs(self.repair_candidate_entries())
+        due = [item for item in repairs if self._auto_rounds.get(item[0], 0) < self.max_auto_rounds]
+        exhausted = [item[0] for item in repairs if self._auto_rounds.get(item[0], 0) >= self.max_auto_rounds]
+        for task_id, pages, page_count in due:
+            dl_mgr.resubmit_download(task_id, download_pages=pages, page_name_count=page_count)
+            self._auto_rounds[task_id] = self._auto_rounds.get(task_id, 0) + 1
+        if due:
+            self._log_auto_repair(due, exhausted)
+            self.owner.sync_progress_badge()
+            self.owner.sync_toolbar_state()
+        elif exhausted:
+            # 到顶后不再重排，按钮即刻反映“还剩多少留给人工”
+            self._log_auto_repair(due, exhausted)
+            self.sync()
+        return due
+
+    def _log_auto_repair(self, due, exhausted):
+        logger = self.owner.gui.log
+        if due:
+            detail = ", ".join(f"{task_id}:{len(pages)}p" for task_id, pages, _page_count in due)
+            logger.info("auto-repair resubmitted missing pages for {} task(s): {}", len(due), detail)
+        if exhausted:
+            logger.info(
+                "auto-repair round cap {} reached, {} task(s) left for manual repair: {}",
+                self.max_auto_rounds, len(exhausted), ", ".join(exhausted),
+            )
 
 
 class TaskProgressManager:
@@ -893,6 +972,7 @@ class TaskProgressManager:
                 self._completed_entries -= 1
 
         if isinstance(task, TasksObj):
+            self.repair_action.note_task_submission(task)
             entry = self._entries.get(task.taskid)
             if entry is None:
                 entry = TaskProgressEntry(self, task)

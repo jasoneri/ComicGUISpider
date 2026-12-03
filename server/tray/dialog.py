@@ -4,12 +4,11 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QStackedWidget, QVBoxLayout, QWidget
-from qfluentwidgets import SegmentedWidget, qconfig
+from qfluentwidgets import SegmentedWidget
 
 from GUI.core.theme import theme_mgr
 from server.tray.style import apply_manage_dialog_theme
 from server.tray.ui_common import ServerManageDialog, configure_tray_qt_fonts
-from utils.config import qconfig_dir
 from utils.config.qc import cgs_cfg
 
 if TYPE_CHECKING:
@@ -76,7 +75,8 @@ class ManageDialogController:
         dialog.activateWindow()
 
     def _sync_theme_from_config(self) -> None:
-        qconfig.load(qconfig_dir.joinpath("qc.json"), cgs_cfg)
+        # refresh_from_disk 同时把合并基线重置到磁盘现值，避免随后的 save() 回退 GUI 的写入。
+        cgs_cfg.refresh_from_disk()
         theme_mgr.set_theme_mode(cgs_cfg.themeMode.value, save=False)
         if app := (self.host.qt_app or QApplication.instance()):
             theme_mgr.apply_to_app(app)

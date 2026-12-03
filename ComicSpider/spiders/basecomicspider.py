@@ -204,7 +204,7 @@ class BaseComicSpider(scrapy.Spider):
     def tasks_path_store(self):
         return self._task_store().tasks_path
 
-    def _dispatch_episodes(self, book):
+    async def _dispatch_episodes(self, book):
         episodes = book.episodes
         if not isinstance(episodes, list) or not episodes:
             raise ValueError("episode dispatch requires a non-empty list[Episode]")
@@ -212,18 +212,22 @@ class BaseComicSpider(scrapy.Spider):
             raise TypeError("episode dispatch requires list[Episode]")
         self._emit_process('parse section')
         for ep in episodes:
-            yield from self._process_episode(ep)
+            for request in self._process_episode(ep):
+                yield request
 
-    def iter_download_requests(self, job: SpiderDownloadJob):
+    async def iter_download_requests(self, job: SpiderDownloadJob):
         self._emit_process('start_requests')
         for item in iter_download_items(job):
             if isinstance(item, Episode):
-                yield from self._process_episode(item)
+                for request in self._process_episode(item):
+                    yield request
             elif isinstance(item, BookInfo):
                 if item.episodes:
-                    yield from self._dispatch_episodes(item)
+                    async for request in self._dispatch_episodes(item):
+                        yield request
                 else:
-                    yield from self._process_book(item)
+                    for request in self._process_book(item):
+                        yield request
 
     def _process_episode(self, ep: Episode):
         if not ep.url:
@@ -247,9 +251,15 @@ class BaseComicSpider(scrapy.Spider):
             meta={'book': book}, dont_filter=True,
         )
 
-    def start_requests(self):
+    async def start(self):
+        # Scrapy 2.17 删除了旧 Spider.start() 内对同步 start_requests() 的兼容垫片，
+        # 引擎只消费 async start()；start 链在此原生 async 化。
+        # 叶子 _process_episode/_process_book 保持同步 gen：async gen 内
+        # `yield from` 是语法错误，必须展开成 for + yield；覆写它们的站点因此
+        # 不得改成 `async def`（会被此处当同步 iterable 消费而静默失效）。
         self.preready()
-        yield from self.iter_download_requests(self.current_job)
+        async for item_or_request in self.iter_download_requests(self.current_job):
+            yield item_or_request
 
     @abstractmethod
     def frame_book(self, response) -> dict:
@@ -546,6 +556,3 @@ class FormReqBaseComicSpider(BaseComicSpider):
     """e.g. mangabz"""
     body = BodyFormat()
 
-    def start_requests(self):
-        self.preready()
-        yield from self.iter_download_requests(self.current_job)

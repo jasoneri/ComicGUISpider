@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 import shutil
 import time
 from datetime import datetime
@@ -17,6 +18,31 @@ def _qconfig_path(name: str):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(legacy), str(target))
     return target
+
+
+_MISSING = object()
+
+
+def _config_item_values(config: QConfig) -> dict:
+    """{`Group.Name`: 序列化后的值}，按 ConfigItem 粒度——dict 型配置整体当一个值。
+
+    不递归进 dict 值：``preprocessVerdicts.clear()`` 这类「把字典清空」的写入若按子键
+    比对，空字典不会产出任何子键，磁盘上的旧条目就永远删不掉。
+    """
+    values = {}
+    for name in dir(type(config)):
+        item = getattr(type(config), name, None)
+        if isinstance(item, ConfigItem):
+            values[item.key] = item.serialize()
+    return values
+
+
+def _assign_item(target: dict, key: str, value) -> None:
+    group, _, name = key.partition(".")
+    if not name:
+        target[group] = value
+        return
+    target.setdefault(group, {})[name] = value
 
 
 class CgsConfig(QConfig):
@@ -225,6 +251,74 @@ cgs_cfg.doh = CgsConfig.DoH(cgs_cfg)
 cgs_cfg.search = CgsConfig.Search(cgs_cfg)
 cgs_cfg.publish = CgsConfig.Publish(cgs_cfg)
 cgs_cfg.webdav = WebdavSetting(cgs_cfg)
+
+
+class _MergedConfigStore:
+    """让 ``cgs_cfg.save()`` 变成三方合并，而不是整文件覆盖本进程快照。
+
+    GUI 与托盘是**两个进程**共写同一份 qc.json。``QConfig.save()`` 只会把本进程内存里的
+    快照整体写出；托盘启动时加载一次后长期常驻，它保存任意一个键时就会把 GUI 期间写入的
+    ``Search.RvFilterHistory`` 回退成自己的旧值——用户看到的就是「筛选历史没记住/丢失」。
+
+    合并规则：只把本进程**相对启动快照改过**的键写回磁盘，其余键保留磁盘现值，
+    因此任一进程的改动都不会被另一进程的陈旧快照抹掉。
+    """
+
+    def __init__(self, config: QConfig):
+        self._config = config
+        self._baseline = _config_item_values(config)
+
+    def _path(self):
+        return self._config.file
+
+    def _read_disk(self) -> dict:
+        path = self._path()
+        if not path.exists():
+            return {}
+        try:
+            return json.loads(path.read_text(encoding="utf-8") or "{}")
+        except json.JSONDecodeError:
+            return {}
+
+    @staticmethod
+    def _disk_item_value(disk_raw: dict, key: str):
+        group, _, name = key.partition(".")
+        section = disk_raw.get(group)
+        if not name:
+            return section
+        if not isinstance(section, dict) or name not in section:
+            return _MISSING
+        return section[name]
+
+    def save(self) -> None:
+        path = self._path()
+        disk_raw = self._read_disk()
+        own_values = _config_item_values(self._config)
+        for key, value in own_values.items():
+            if self._baseline.get(key) == value:
+                # 本进程没动过这个键：磁盘上可能是别的进程写的新值，不要覆盖。
+                continue
+            if self._disk_item_value(disk_raw, key) == value:
+                continue
+            _assign_item(disk_raw, key, value)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(disk_raw, ensure_ascii=False, indent=4), encoding="utf-8")
+        os.replace(tmp, path)
+        self._baseline = own_values
+
+    def refresh(self) -> None:
+        """重读磁盘，吸收其他进程的写入，并把当前内存状态作为新基线。"""
+        path = self._path()
+        if not path.exists():
+            return
+        qconfig.load(path, self._config)
+        self._baseline = _config_item_values(self._config)
+
+
+_config_store = _MergedConfigStore(cgs_cfg)
+cgs_cfg.save = _config_store.save
+cgs_cfg.refresh_from_disk = _config_store.refresh
 
 
 class PreprocessVerdictStore:
