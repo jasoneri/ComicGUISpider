@@ -13,6 +13,8 @@ class WebdavLibraryTree(QWidget):
     selection_changed = Signal()
     # 读库失败（锁 / 损坏）：由宿主（WebdavInterface）落日志 + InfoBar.error，树按空降级不静默。
     history_failed = Signal(str)
+    # 冲突预演汇总 (missing, modified)：宿主更新标题行常驻徽标；持久状态不弹 InfoBar。
+    conflicts_detected = Signal(int, int)
 
     def __init__(self, parent, history_store=None):
         super().__init__(parent)
@@ -29,6 +31,10 @@ class WebdavLibraryTree(QWidget):
         self._missing = set()
         self._uploaded_groups = set()
         self._uploaded_only = False
+        # 逐条 stat 结果的去重缓存（R-7）：只在换库 / 新扫描结果到达时失效。
+        self._fs_checked_key = None
+        self._fs_checked_keys = ()
+        self._fs_checked_probe = {}
         self.show_uploaded_btn = TogglePushButton(FIF.VIEW, "仅展示已上传书籍", self)
         self.show_uploaded_btn.setToolTip("按书判定：书内有任一话上传记录，整本仍可见（含未上传章节）")
         self.show_uploaded_btn.setAccessibleName("仅展示已上传书籍")
@@ -73,6 +79,15 @@ class WebdavLibraryTree(QWidget):
         layout.addWidget(self.tree, 1)
 
     def set_snapshot(self, snapshot, mode):
+        values = map_snapshot(snapshot, mode) if snapshot is not None else ()
+        self.set_entries(values, mode)
+
+    def set_entries(self, values, mode, fs_token=None):
+        """投影一批已解析条目。
+
+        `fs_token` 为数据版本令牌：同一令牌的重复投影复用上轮逐条 stat 结果（R-7），
+        传 None 表示每次都重做校验（一次性投影 / 测试场景）。
+        """
         self.tree.setHeaderLabels(["本子 / 章节" if mode == MODE_DOUJIN else "漫画 / 章节", "格式", "状态"])
         current = self.tree.currentItem()
         current_key = current.data(0, Qt.ItemDataRole.UserRole) if current else None
@@ -80,12 +95,11 @@ class WebdavLibraryTree(QWidget):
         expanded = {key for key, item in self._groups.items() if item.isExpanded()}
         scroll = self.tree.verticalScrollBar().value()
         previous = self._checked
-        values = map_snapshot(snapshot, mode) if snapshot is not None else ()
         self.entries = {entry.local_path: entry for entry in values}
         self._checked = previous & {key for key, entry in self.entries.items() if entry.is_uploadable}
         self._statuses = {key: state for key, state in self._statuses.items() if key in self.entries}
         self._search_text = {key: f"{entry.book} {entry.ep} {key}".casefold() for key, entry in self.entries.items()}
-        self._apply_history(mode)
+        self._apply_history(mode, fs_token)
         self._sync_uploaded_filter()
         self._group_entries, self._group_leaves = {}, {}
         for entry in values:
@@ -120,7 +134,7 @@ class WebdavLibraryTree(QWidget):
             InfoBar.warning(title='', content=f"已移除 {removed} 项失效选择", position=InfoBarPosition.TOP,
                             duration=4000, parent=self.window() or self)
 
-    def _apply_history(self, mode):
+    def _apply_history(self, mode, fs_token=None):
         """投影完成时的历史回填 + 冲突预演（R-H4/R-H5，纯本地 stat，零网络）。
 
         - 键 `(relative_path, mode)` 取 batch_id 最大的落地记录（限定 state='done' + 当前 mode）。
@@ -128,11 +142,14 @@ class WebdavLibraryTree(QWidget):
           cbz 且有记录时 size 不符 ⇒ LOCAL_MODIFIED；dir 只校验存在性。
         - 有条记录且无会话状态 ⇒ 恢复其终态（会话内在写优先，回填只补空缺）。
         - 读库失败 ⇒ history_failed 信号 + 按空降级（宿主可见告知），树与上传照常。
+        - 同一 `(fs_token, mode)` 复用上轮校验结果：切 tab / 切模式 / busy 抖动不重跑 stat（R-7）。
         """
         self._missing = set()
         self._uploaded_groups = set()
         if self.history is None or not self.entries:
+            self.conflicts_detected.emit(0, 0)
             return
+        cache_key = (fs_token, mode) if fs_token is not None else None
         keys = {(entry.relative_path, mode) for entry in self.entries.values()}
         try:
             records = self.history.latest_uploads(mode, keys)
@@ -141,7 +158,13 @@ class WebdavLibraryTree(QWidget):
             self.history_failed.emit(str(exc))
             InfoBar.error(title='', content="上传历史读取失败，请查看日志", position=InfoBarPosition.TOP,
                           duration=8000, parent=self.window() or self)
+            self.conflicts_detected.emit(0, 0)
             return
+        # 逐条 stat 才是贵的部分：只缓存它。历史记录与 size_ok 判定随批次变化，必须每次重算。
+        reuse = (cache_key is not None and cache_key == self._fs_checked_key
+                 and self._fs_checked_keys == self.entries.keys())
+        if not reuse:
+            self._fs_checked_probe = {}
         missing, modified = [], []
         for key, entry in self.entries.items():
             record = records.get((entry.relative_path, mode))
@@ -149,13 +172,20 @@ class WebdavLibraryTree(QWidget):
                 # C′：筛选判定单位是父级（书）——任一话有记录，整本进「已上传」集合。
                 self._uploaded_groups.add(entry.group_key)
             batch = record.batch_id if record else 0
-            try:
-                exists = (Path(entry.local_path).is_file() if entry.kind == "cbz"
-                          else Path(entry.local_path).is_dir())
-                size_ok = (entry.kind != "cbz" or record is None or record.size is None
-                           or Path(entry.local_path).stat().st_size == record.size)
-            except OSError:
-                exists, size_ok = False, False  # stat 失败按缺失处理；推送时会给出权威错误
+            probe = self._fs_checked_probe.get(key)
+            if probe is None:
+                try:
+                    exists = (Path(entry.local_path).is_file() if entry.kind == "cbz"
+                              else Path(entry.local_path).is_dir())
+                    size = Path(entry.local_path).stat().st_size if (exists and entry.kind == "cbz") else None
+                except OSError:
+                    exists, size = False, None  # stat 失败按缺失处理；推送时会给出权威错误
+                probe = (exists, size)
+                if cache_key is not None:
+                    self._fs_checked_probe[key] = probe
+            exists, size = probe
+            size_ok = (entry.kind != "cbz" or record is None or record.size is None
+                       or not exists or size is None or size == record.size)
             if not exists:
                 self._statuses[key] = UploadState(UploadStatus.LOCAL_MISSING, batch=batch)
                 missing.append(key)
@@ -165,11 +195,13 @@ class WebdavLibraryTree(QWidget):
             elif record is not None and key not in self._statuses:
                 self._statuses[key] = UploadState(UploadStatus(record.result), batch=batch)
         self._missing = set(missing)
+        if cache_key is not None and not reuse:
+            self._fs_checked_key = cache_key
+            self._fs_checked_keys = self.entries.keys()
         if missing or modified:
-            InfoBar.warning(title='',
-                            content=(f"{len(missing)} 项本地文件已删除 · {len(modified)} 项本地已修改（与上传记录不符），"
-                                     "如为外部改动，可点右上角刷新重新扫描"),
-                            position=InfoBarPosition.TOP, duration=6000, parent=self.window() or self)
+            self.conflicts_detected.emit(len(missing), len(modified))
+        else:
+            self.conflicts_detected.emit(0, 0)
 
     def _sync_uploaded_filter(self):
         """「仅展示已上传」入口只由 SQL 落地记录决定：无记录即收起并复位开关（不是用户偏好项）。"""

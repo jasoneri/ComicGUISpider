@@ -1,7 +1,7 @@
 import sqlite3
 from enum import StrEnum
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 from qfluentwidgets import (
@@ -11,8 +11,11 @@ from qfluentwidgets import (
 from GUI.manager.async_task import AsyncTaskManager, TaskConfig
 from GUI.uic.qfluent.components.flyout_kit import CustomFlyout
 from GUI.uic.qfluent.components.icons import CgsIcon
+from utils import conf
+from utils.redViewer_tools import Handler
 from utils.webdav import ProbeStage, WebdavHistoryStore, build_upload_rows, probe_webdav
-from .entries import MODE_DOUJIN, MODE_MANGA, MODE_OF_SCAN, STATUS_TEXT, UploadState, UploadStatus
+from .entries import (MODE_DOUJIN, MODE_MANGA, MODE_OF_SCAN, SCAN_MODE_OF, STATUS_TEXT, UploadState, UploadStatus,
+                     map_episodes)
 from .push_worker import WebdavPushThread
 from .selection import WebdavLibraryTree
 from .settings import WebdavSettings
@@ -146,6 +149,10 @@ class WebdavInterface(QWidget):
         self._batch_id = None
         self._batch_mode = None
         self._history_notified = False
+        self._library_ready = False
+        # 构造期投影用的上下文；仅用于让首显跳过重复读库（R-5），之后的每次进页照常重投影。
+        self._projected_context = None
+        self._first_show_done = False
         self._probe_busy = False
         self._pending_notified = False
         self._probe_config = {}
@@ -155,6 +162,7 @@ class WebdavInterface(QWidget):
         self.settings = WebdavSettings(self)
         self.library = WebdavLibraryTree(self, self.history)
         self.library.history_failed.connect(self._on_history_failed)
+        self.library.conflicts_detected.connect(self._on_conflicts)
         self.root_label = CaptionLabel(self)
         # 状态机切换 UI：仅未选站点（context.mode=None）时可见；已选站点时模式钉死，UI 隐藏不占位。
         self.mode_widget = SegmentedWidget(self)
@@ -168,16 +176,24 @@ class WebdavInterface(QWidget):
         # 计数一律用 pill 徽标：总条目常驻，勾选数 0 时隐藏（徽标宽度由 adjustSize 自适应，不手写尺寸）。
         self.total_badge = InfoBadge.info("—", self)
         self.total_badge.setAccessibleName("本地书库条目总数")
+        # 冲突预演汇总（本地删除/修改）：常驻徽标替代弹窗（R-H5），计数归零隐藏。
+        self.conflict_badge = InfoBadge.attension("", self)
+        self.conflict_badge.setAccessibleName("本地文件冲突计数")
+        self.conflict_badge.hide()
         self.selection_badge = InfoBadge.attension("", self)
         self.selection_badge.setAccessibleName("已勾选数量")
         self.selection_badge.hide()
-        self.refresh_btn = ToolButton(FIF.SYNC, self)
-        self.refresh_btn.setToolTip("重新扫描本地书库")
+        self.refresh_btn = PrimaryPushButton(FIF.SYNC, "重新扫描", self)
+        self.refresh_btn.setToolTip("重建本地书库索引")
         self.refresh_btn.setAccessibleName("刷新扫描")
         self.push_btn = PrimaryPushButton(CgsIcon.UPLOAD, "上传选中", self)
         self.retry_btn = PushButton(CgsIcon.MAIN_REPAIR, "重推失败项", self)
         self.history_btn = ToolButton(FIF.HISTORY, self)
         self.history_btn.setAccessibleName("上传历史")
+        self.history_btn.setToolTip("查看已上传批次记录")
+        # 上次失败批次的常驻提醒（R-H8）：挂在按钮上的徽标，打开 flyout 即已读清除，不弹 InfoBar。
+        self.history_badge = InfoBadge.attension("", self.history_btn)
+        self.history_badge.hide()
         self.entry_progress = ProgressBar(self)
         self.progress_row = QWidget(self)
         self._build_ui()
@@ -191,11 +207,14 @@ class WebdavInterface(QWidget):
         self.retry_btn.clicked.connect(self._retry_failed)
         self.history_btn.clicked.connect(self._show_history_flyout)
         manager = self.gui.rv_mgr
+        # 现在是无 IO 的规则解析（capture_cached）：先确立上下文，保证构造期与首显看到同一份。
+        manager.sync_context()
         manager.context_changed.connect(self._context_changed)
         manager.snapshot_changed.connect(self._snapshot_changed)
         manager.busy_changed.connect(self._scan_state_changed)
         manager.scan_failed.connect(self._scan_failed)
-        self._snapshot_changed(manager.snapshot)
+        # 构造期唯一一次投影：首显 showEvent 见到同一 context 就跳过（R-5）。
+        self._snapshot = manager.snapshot
         self._scan_state_changed()
 
     def _build_ui(self):
@@ -223,6 +242,7 @@ class WebdavInterface(QWidget):
         head_row.setSpacing(8)
         head_row.addWidget(StrongBodyLabel("本地书库", library_card))
         head_row.addWidget(self.total_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        head_row.addWidget(self.conflict_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         head_row.addWidget(self.selection_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         head_row.addStretch(1)
         # 扫描范围靠右，与刷新按钮成组；计数留在左侧紧跟标题。
@@ -272,6 +292,11 @@ class WebdavInterface(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self.gui.rv_mgr.sync_context()
+        if not self._first_show_done:
+            # 构造期已按同一上下文投影过（R-5）：首显不再重复读库。
+            self._first_show_done = True
+            if self._projected_context == self.gui.rv_mgr.context:
+                return
         self._scan_state_changed()
 
     def _refresh(self):
@@ -296,8 +321,25 @@ class WebdavInterface(QWidget):
         self.mode_widget.setCurrentItem(self._mode)
 
     def _apply_mode(self):
-        """只重投影缓存的扫描结果：不调用 start_scan / sync_context，不起线程。"""
-        self.library.set_snapshot(self._snapshot, self.resolved_mode())
+        """按 `episodes` 表重投影书库（R-4）：纯 sqlite，不调用 start_scan，不碰文件系统。
+
+        扫描降级为后台索引刷新：新快照到达时本函数被再次调用，树随索引内容更新。
+        """
+        mode = self.resolved_mode()
+        root = conf.sv_path
+        try:
+            rows = Handler(SCAN_MODE_OF[mode]).read_library()
+        except (sqlite3.Error, OSError) as exc:
+            self._library_ready = False
+            self.gui.log.error(f"书库索引读取失败: {exc}")
+            InfoBar.error(title='', content="书库索引读取失败，请查看日志", position=InfoBarPosition.TOP,
+                          duration=8000, parent=self.window())
+            self.library.set_entries((), mode)
+            return
+        self._library_ready = True
+        # 令牌 = 数据版本：换库 / 新扫描结果 / 换模式才让逐条 stat 重做（R-7）。
+        token = (str(root), mode, id(self.gui.rv_mgr.snapshot))
+        self.library.set_entries(map_episodes(str(root), rows, mode), mode, fs_token=token)
 
     def _on_mode_changed(self, mode: str):
         if self.pinned() or mode == self._mode:
@@ -311,6 +353,8 @@ class WebdavInterface(QWidget):
         self.history.close()
         self.library.set_snapshot(None, self.resolved_mode())
         self._failed = []
+        # 构造期那次投影不再代表当前上下文：首显必须重投影。
+        self._projected_context = None
         InfoBar.warning(title='', content="扫描范围已改变，旧选择已清空", position=InfoBarPosition.TOP,
                         duration=4000, parent=self.window())
         self._update_actions()
@@ -323,22 +367,23 @@ class WebdavInterface(QWidget):
         manager = self.gui.rv_mgr
         self._sync_mode_ui()
         self._apply_mode()
-        ready = manager.snapshot is not None
-        root = str(manager.snapshot.root) if ready else ""
+        self._projected_context = manager.context
+        root = str(conf.sv_path)
+        ready = self._library_ready
         self.total_badge.setText(f"{len(self.library.entries)} 项" if ready else "—")
         self.total_badge.adjustSize()
         self.root_label.setText(f"{root or '—'}")
         self.root_label.setToolTip(root)
         self.refresh_btn.setEnabled(not manager.busy)
-        self.refresh_btn.setToolTip("扫描中" if manager.busy else "重新扫描本地书库")
-        # 启动反馈（R-H8）：本会话首次投影（快照到达）时触发一次；切 tab / 切模式 / 重扫不重发。
+        self.refresh_btn.setToolTip("扫描中" if manager.busy else "重建本地书库索引")
+        # 启动反馈（R-H8）：本会话首次投影时触发一次；切 tab / 切模式 / 重扫不重发。
         if ready and not self._history_notified:
             self._history_notified = True
             self._notify_last_batch()
         self._update_actions()
 
     def _notify_last_batch(self):
-        """最新 done 批次有失败 ⇒ 恰好一条 warning InfoBar（带批次号/失败数，指向 flyout）。"""
+        """最新 done 批次有失败 ⇒ history 按钮挂常驻徽标（打开 flyout 清除）；持久状态不弹 InfoBar。"""
         try:
             batch = self.history.latest_done_batch()
         except (sqlite3.Error, OSError) as exc:
@@ -347,9 +392,21 @@ class WebdavInterface(QWidget):
                           duration=8000, parent=self.window())
             return
         if batch is not None and batch.failed:
-            InfoBar.warning(title='',
-                            content=f"上次上传 batch.{batch.id} · 失败 {batch.failed} 项 · 详情见上传历史",
-                            position=InfoBarPosition.TOP, duration=8000, parent=self.window())
+            self.history_badge.setText(f"⚠️{batch.failed}")
+            self.history_btn.setToolTip(f"上次上传 batch.{batch.id} · 失败 {batch.failed} 项 · 点击查看")
+            self.history_badge.show()
+            # 延迟一拍定位：本方法可能在窗口 layout 完成前被调用（构造期首次投影）。
+            QTimer.singleShot(0, self._place_history_badge)
+
+    def _place_history_badge(self):
+        if self.history_badge.isHidden():
+            return
+        self.history_badge.adjustSize()
+        self.history_badge.move(self.history_btn.width() - self.history_badge.width() - 2, 2)
+
+    def _clear_history_badge(self):
+        self.history_badge.hide()
+        self.history_btn.setToolTip("查看已上传批次记录")
 
     def _show_history_flyout(self):
         try:
@@ -360,10 +417,23 @@ class WebdavInterface(QWidget):
                           duration=5000, parent=self.window())
             return
         CustomFlyout.make(WebdavHistoryFlyout(batches), target=self.history_btn, parent=self.window())
+        self._clear_history_badge()
 
     def _on_history_failed(self, message):
         """树投影读库失败：日志可见（InfoBar.error 由树当场给出），不静默降级。"""
         self.gui.log.error(f"上传历史读取失败: {message}")
+
+    def _on_conflicts(self, missing: int, modified: int):
+        """冲突预演汇总 → 标题行常驻徽标（R-H5）：计数归零隐藏，明细进 tooltip，不弹 InfoBar。"""
+        if missing or modified:
+            self.conflict_badge.setText(f"⚠️{missing + modified}")
+            self.conflict_badge.adjustSize()
+            self.conflict_badge.setToolTip(
+                f"{missing} 项本地文件已删除 · {modified} 项本地已修改（与上传记录不符）\n"
+                "如为外部改动，可点右上角刷新重新扫描")
+            self.conflict_badge.show()
+        else:
+            self.conflict_badge.hide()
 
     def _scan_failed(self, message):
         InfoBar.error(title='', content="扫描失败，请查看日志", position=InfoBarPosition.TOP,
@@ -406,7 +476,7 @@ class WebdavInterface(QWidget):
         manager = self.gui.rv_mgr
         if manager.busy:
             return PushState.SCANNING
-        if manager.error or manager.snapshot is None:
+        if not self._library_ready:
             return PushState.NO_SNAPSHOT
         return PushState.READY
 

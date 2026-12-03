@@ -208,6 +208,28 @@ class WebDavClient:
         self._raise_for("PROPFIND", url, resp, (207,))
         return parse_multistatus(resp.text)
 
+    def list_collection(self, path: str) -> dict[str, dict]:
+        """PROPFIND depth=1，返回 `{子项名: 节点}`（不含集合自身）；不存在返回 {}。
+
+        RFC 4918 只保证「响应里的 href 是真实资源」，不保证「你 PUT 的名字就是服务端
+        存的名字」。部分服务端会按自己的规则改写段名（实测 OpenList 把 `[` `]` `(`
+        `)` 与空格统一换成 `_`），因此**列举结果才是可靠读取面**——调用方应以此处
+        上报的名字为准，而不是回读自己请求的路径。
+        """
+        url = self._url(path)
+        try:
+            nodes = self._propfind(url, 1)
+        except WebDavNotFoundError:
+            return {}
+        own = httpx.URL(url).path.rstrip("/")
+        children: dict[str, dict] = {}
+        for node in nodes:
+            name = node.get("name")
+            if not name or (node.get("href") or "").rstrip("/") == own:
+                continue
+            children[name] = node
+        return children
+
     def exists(self, path: str) -> bool:
         return self._exists_url(self._url(path))
 
