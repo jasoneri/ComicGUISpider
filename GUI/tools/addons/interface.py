@@ -2,16 +2,15 @@
 """addonsInterface：cell 网格页（挂 ToolWorkspaceWindow pivot）。
 
 cell 尺寸恒定、不随窗口伸缩：窗口变宽只增加列数（FlowLayout reflow，行数向下延伸，
-溢出走纵向滚动）。所有 cell 共用一套比例——正方形包裹（边长 = 2×按钮行高 + 行间距）、
-背景图 cover 铺满、按钮高 = 行高；排布只能改放置，不得改比例。
+溢出走纵向滚动）。所有 cell 共用同一套比例——正方形格（边长 ``CELL_SIZE``）、
+背景图 cover 铺满；排布只能改放置，不得改比例。
 
-cell 家族：``RvCell``（redViewer 部署/清理/运行）与 ``CustomCell``（用户新增，定义
-持久化在 ``cgs_cfg.addonsCells``）为多按钮结构，卡片底 + 闭合边框；``BuiltinLogicCell``
+cell 家族：``RvCell``（redViewer 部署/运行/清理）、``ACGGRCell``（acggr 占位格）与
+``CustomCell``（用户新增，定义持久化在 ``cgs_cfg.addonsCells``）为多按钮结构：卡片底 +
+闭合边框，右上角方形双钮组（dlBtn / clearBtn）+ 整格点击 run；``BuiltinLogicCell``
 是内置 icon-only 单按钮逻辑 cell 父类——只承载结构（正方形几何 / 背景 cover / 整格
-点击 / 取景框边角），业务由子类的 ``activate`` 钩子提供；其格面全透明、格界由四角
-L 型包边给出（QSS 画不出断开的边框，故走 ``_ReticleOverlay`` 的 QPainter 绘制）。
-``SauceCell``（saucenao 以图搜源，按站点是否 R18 条件可见）与 ``acggrCell``
-（acggr 占位格）即该父类下的兄弟子类。另有常驻末位的 ``MgrCell``
+点击），业务由子类的 ``activate`` 钩子提供。``SauceCell``（saucenao 以图搜源，按站点
+是否 R18 条件可见）即该父类下的子类。另有常驻末位的 ``MgrCell``
 （新增 / 清理管理开关）。
 
 全部 cell 于本页首次 show 才构造：页面壳本身不碰 DB、不做扫描，不吃启动路径。
@@ -24,14 +23,13 @@ import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QUrl, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
     QGraphicsBlurEffect,
     QGraphicsEffect,
     QGraphicsOpacityEffect,
-    QHBoxLayout,
     QLabel,
     QSizePolicy,
     QWidget,
@@ -43,32 +41,30 @@ from qfluentwidgets import (
     ImageLabel,
     InfoBar,
     InfoBarPosition,
-    PrimaryPushButton,
     PrimaryToolButton,
     SingleDirectionScrollArea,
     ToggleToolButton,
+    ToolButton,
     ToolTipFilter,
     TransparentToolButton,
     VBoxLayout,
 )
 
 from assets import res as ori_res
-from GUI.core.theme import theme_mgr
 from GUI.core.theme.button_variant import apply_button_variant
-from GUI.core.theme.qss_template import read_templated_qss_tokens
 from GUI.uic.qfluent import CustomInfoBar, MonkeyPatch as FluentMonkeyPatch
-from utils import conf, curr_os, ori_path
+from utils import conf, curr_os
 from utils.config.qc import cgs_cfg
 from .dialog import MODE_BIN, CommandEditDialog, CustomCellDialog
 
 tools_res = ori_res.GUI.Tools
-_QSS_PATH = ori_path.joinpath("GUI/core/theme/subscribe.qss")
 
 # —— cell 设计系统：所有排布只改放置、不改比例 ——
-CELL_ROW_H = 71                                 # 按钮行高：按钮高 = 行高
-CELL_BTN_GAP = 5                                # 行间距
-CELL_SIZE = 2 * CELL_ROW_H + CELL_BTN_GAP       # 147：正方形边长 = 2×行高 + 行间距
+CELL_SIZE = 147                                 # 正方形边长（恒定）
+CELL_BTN_GAP = 5                                # 钮组行间距
 GRID_GAP = 12                                   # 网格横纵间距；列数 = floor((宽+间距)/(边长+间距))
+CELL_SQ_BTN = 36                                # 右上角方形三钮组边长
+CELL_SQ_INSET = 6                               # 三钮组距格顶/右缘
 # 清理模式抖动：burst 0.75s + rest 1.35s 循环。burst 后必须 rest——持续 motion 会被动
 # 抢占注意力，反而成为干扰；包络取 sin² 使边缘小、中间大、首末严格归零。
 WOBBLE_ANGLE = 2.5                              # 抖动峰值幅度（度）
@@ -78,22 +74,6 @@ WOBBLE_FREQ_HZ = 3.0                            # 振荡频率
 MASK_BTN_SIZE = int(CELL_SIZE * math.sqrt(0.75)) + 1  # rmBtn 边长：占格面积 ≥75%
 MASK_BLUR_RADIUS = 16                           # 遮罩冰冻玻璃模糊半径
 LOGIC_CELL_BG_OPACITY = 0.85                    # 内置逻辑 cell 背景透明度：无按钮层遮挡，背景即格面本体
-# 取景框边角（Viewfinder Reticle）：四角 L 型圆角包边、四边中段留空。QSS 的 border 只能画
-# 闭合矩形，故走 QPainter 原生绘制（见 _ReticleOverlay）；线色与衬边色取自 subscribe.qss
-# 的 LOGIC_CELL_RETICLE / LOGIC_CELL_RETICLE_HALO token。
-RETICLE_STROKE = 3                              # 线宽
-RETICLE_INSET = 5                               # 描边中心距格边
-RETICLE_ARM = 32                                # 自角点沿两边延伸的长度（含圆角段）
-RETICLE_RADIUS = 14                             # 拐角圆角半径
-RETICLE_HALO_PAD = 2                            # 衬边单侧外扩：线要压在任意背景图上，靠反差衬边保可辨
-
-# (scale_x, scale_y, translate_x, translate_y)：左上为基准路径，其余三角镜像复用
-_RETICLE_MIRRORS = (
-    (1, 1, 0, 0),
-    (-1, 1, CELL_SIZE, 0),
-    (1, -1, 0, CELL_SIZE),
-    (-1, -1, CELL_SIZE, CELL_SIZE),
-)
 
 
 class _WobbleEffect(QGraphicsEffect):
@@ -165,8 +145,13 @@ def _set_cell_background(bg: ImageLabel, icon: str) -> None:
     bg.setGeometry(1, 1, CELL_SIZE - 2, CELL_SIZE - 2)
 
 
-class RvCell(QFrame):
-    """redViewer 格：部署 / 清理 / 运行，比例锁定。"""
+class ToolCell(QFrame):
+    """多按钮卡片 cell 基类：卡片底 + 闭合边框（AddonsCell 规则）+ 右上角双钮组。
+
+    双钮命名固定 dlBtn / clearBtn（PrimaryToolButton / TransparentToolButton），
+    边长 CELL_SQ_BTN、整组固定于右上角（inset CELL_SQ_INSET）；点格面触发子类
+    ``run``（背景层对鼠标透明，点击才落到本格）；子类只补背景、图标与提示。
+    """
 
     def __init__(self, host_window, parent=None):
         super().__init__(parent)
@@ -177,61 +162,67 @@ class RvCell(QFrame):
         self.bg = ImageLabel(self)
         self.bg.setScaledContents(True)
         self.bg.setBorderRadius(9, 9, 9, 9)
-        _set_cell_background(self.bg, ":/tools/rv.png")
-        bg_opacity = QGraphicsOpacityEffect(self.bg)
-        bg_opacity.setOpacity(0.3)
-        self.bg.setGraphicsEffect(bg_opacity)
-        self.bg.lower()
+        # 背景对鼠标透明：整格点击（run）必须落到本格，不被背景层吃掉
+        self.bg.setAttribute(Qt.WA_TransparentForMouseEvents, True)
 
-        col = VBoxLayout(self)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(CELL_BTN_GAP)
-        self.deployBtn = PrimaryPushButton(FIF.DOWNLOAD, tools_res.rv_deploy_desc)
-        deploy_opacity = QGraphicsOpacityEffect(self.deployBtn)
-        deploy_opacity.setOpacity(0.8)
-        self.deployBtn.setGraphicsEffect(deploy_opacity)
-        btn_row = QHBoxLayout()
-        btn_row.setContentsMargins(0, 0, 0, 0)
-        btn_row.setSpacing(CELL_BTN_GAP)
-        self.broomBtn = TransparentToolButton(FIF.BROOM, self)
-        self.broomBtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self.broomBtn.setToolTip(tools_res.rv_tip_broom)
-        self.broomBtn.setAccessibleName(tools_res.rv_tip_broom)
-        self.broomBtn.installEventFilter(ToolTipFilter(self.broomBtn))
-        self._sync_broom_state()
-        self.runBtn = PrimaryToolButton(FIF.PLAY)
-        self.runBtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self.runBtn.setToolTip(tools_res.rv_tip_run)
-        self.runBtn.setAccessibleName(tools_res.rv_tip_run)
-        self.runBtn.installEventFilter(ToolTipFilter(self.runBtn))
-        run_opacity = QGraphicsOpacityEffect(self.runBtn)
-        run_opacity.setOpacity(0.8)
-        self.runBtn.setGraphicsEffect(run_opacity)
-        btn_row.addWidget(self.broomBtn)
-        btn_row.addWidget(self.runBtn)
-        for btn in (self.deployBtn, self.broomBtn, self.runBtn):
-            btn.setFixedHeight(CELL_ROW_H)
-        col.addWidget(self.deployBtn)
-        col.addLayout(btn_row)
-
-        self.deployBtn.clicked.connect(self.deploy)
-        self.broomBtn.clicked.connect(self.broom)
-        self.runBtn.clicked.connect(self.run)
+        self.dlBtn = PrimaryToolButton(self)
+        self.clearBtn = ToolButton(self)
+        group_w = 2 * CELL_SQ_BTN + CELL_BTN_GAP
+        x0 = CELL_SIZE - CELL_SQ_INSET - group_w
+        for i, btn in enumerate((self.dlBtn, self.clearBtn)):
+            btn.setFixedSize(CELL_SQ_BTN, CELL_SQ_BTN)
+            btn.move(x0 + i * (CELL_SQ_BTN + CELL_BTN_GAP), CELL_SQ_INSET)
+            btn.raise_()
+            btn.installEventFilter(ToolTipFilter(btn))
+        self.setCursor(Qt.PointingHandCursor)
 
     def sizeHint(self):
         # FlowLayout 以 item.sizeHint() 做 reflow 排布：固定尺寸必须由 sizeHint 如实上报。
         return QSize(CELL_SIZE, CELL_SIZE)
 
-    def _sync_broom_state(self):
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.run()
+        super().mousePressEvent(event)
+
+    def run(self):
+        """整格点击的业务动作（子类实现）。"""
+        raise NotImplementedError
+
+
+class RvCell(ToolCell):
+    """redViewer 格：部署 / 运行 / 清理，比例锁定。
+
+    dlBtn = 部署（open releases 页）；clearBtn = 清 rv_script；点格面 = 运行 rV 脚本。
+    """
+
+    def __init__(self, host_window, parent=None):
+        super().__init__(host_window, parent)
+        _set_cell_background(self.bg, ":/tools/rv.png")
+        self.bg.lower()
+
+        self.dlBtn.setIcon(FIF.DOWNLOAD)
+        self.dlBtn.setToolTip(tools_res.rv_deploy_desc)
+        self.dlBtn.setAccessibleName(tools_res.rv_deploy_desc)
+        self.clearBtn.setIcon(FIF.BROOM)
+        self.clearBtn.setToolTip(tools_res.rv_tip_broom)
+        self.clearBtn.setAccessibleName(tools_res.rv_tip_broom)
+        self.setToolTip(tools_res.rv_tip_run)
+        self._sync_clear_state()
+
+        self.dlBtn.clicked.connect(self.deploy)
+        self.clearBtn.clicked.connect(self.broom)
+
+    def _sync_clear_state(self):
         rv = conf.rv_script
-        self.broomBtn.setEnabled(bool(rv and str(rv) != "."))
+        self.clearBtn.setEnabled(bool(rv and str(rv) != "."))
 
     def deploy(self):
         QDesktopServices.openUrl(QUrl("https://github.com/jasoneri/redViewer/releases"))
 
     def broom(self):
         conf.update(rv_script="")
-        self._sync_broom_state()
+        self._sync_clear_state()
 
     def run(self):
         if _TmpCurrOs is not _WinOS:
@@ -251,70 +242,11 @@ class RvCell(QFrame):
                 return
             conf.update(rv_script=file)
             rv_script = conf.rv_script
-            self._sync_broom_state()
+            self._sync_clear_state()
 
         cmd = _TmpCurrOs.run_cmd + [str(rv_script)]
         subprocess.Popen(cmd, cwd=str(rv_script.parent), **_TmpCurrOs.run_cmd_kw)
         self.host_window.close()
-
-
-def _reticle_corner_path() -> QPainterPath:
-    """左上角 L 型圆角包边路径；其余三角由 ``_RETICLE_MIRRORS`` 镜像复用。"""
-    path = QPainterPath()
-    path.moveTo(RETICLE_INSET, RETICLE_INSET + RETICLE_ARM)
-    path.lineTo(RETICLE_INSET, RETICLE_INSET + RETICLE_RADIUS)
-    path.quadTo(RETICLE_INSET, RETICLE_INSET, RETICLE_INSET + RETICLE_RADIUS, RETICLE_INSET)
-    path.lineTo(RETICLE_INSET + RETICLE_ARM, RETICLE_INSET)
-    return path
-
-
-def _reticle_colors() -> tuple[QColor, QColor]:
-    """(线色, 衬边色)：色板集中在 subscribe.qss，按当前主题取 token。"""
-    tokens = read_templated_qss_tokens(_QSS_PATH, theme_mgr.get_theme().value)
-    return QColor(tokens["LOGIC_CELL_RETICLE"]), QColor(tokens["LOGIC_CELL_RETICLE_HALO"])
-
-
-class _ReticleOverlay(QWidget):
-    """取景框边角绘制层：叠在背景图之上，鼠标穿透。
-
-    父格 paintEvent 先于子控件执行，直接画在父格会被背景图盖住，故独立成层。
-    先宽衬边后细线：线要压在任意背景图上（saucenao 是暗图、acggr 是透明底），
-    单色线在某一侧必然糊掉，反差衬边保证两种底都读得出来。
-    线色随主题切换重取并重绘（订阅 theme_mgr）。
-    """
-
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setGeometry(0, 0, CELL_SIZE, CELL_SIZE)
-        self._line_color, self._halo_color = _reticle_colors()
-        self._theme_callback = self._on_theme_changed
-        theme_mgr.subscribe(self._theme_callback)
-        self.destroyed.connect(self._unsubscribe_theme)
-
-    def _on_theme_changed(self, _theme=None):
-        self._line_color, self._halo_color = _reticle_colors()
-        self.update()
-
-    def _unsubscribe_theme(self, _obj=None):
-        theme_mgr.unsubscribe(self._theme_callback)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        corner = _reticle_corner_path()
-        for color, width in ((self._halo_color, RETICLE_STROKE + 2 * RETICLE_HALO_PAD),
-                             (self._line_color, RETICLE_STROKE)):
-            pen = QPen(color, width)
-            pen.setCapStyle(Qt.FlatCap)
-            pen.setJoinStyle(Qt.RoundJoin)
-            painter.setPen(pen)
-            for scale_x, scale_y, offset_x, offset_y in _RETICLE_MIRRORS:
-                painter.save()
-                painter.translate(offset_x, offset_y)
-                painter.scale(scale_x, scale_y)
-                painter.drawPath(corner)
-                painter.restore()
 
 
 class BuiltinLogicCell(QFrame):
@@ -345,10 +277,6 @@ class BuiltinLogicCell(QFrame):
         bg_opacity.setOpacity(LOGIC_CELL_BG_OPACITY)
         self.bg.setGraphicsEffect(bg_opacity)
         self.bg.lower()
-
-        # 格界由取景框边角给出（无卡片底/边框），叠在背景图之上
-        self.reticle = _ReticleOverlay(self)
-        self.reticle.raise_()
 
         # 只留铺满的背景图这一层：不叠同图 icon 按钮，也不挂底部文字说明
         self.setCursor(Qt.PointingHandCursor)
@@ -389,14 +317,41 @@ class SauceCell(BuiltinLogicCell):
         self.gui.open_url_by_browser("https://saucenao.com/", callback)
 
 
-class acggrCell(BuiltinLogicCell):
-    """acggr 占位格：scriptWin 已拆分为独立项目 acggr，本格暂以占位提示保留。"""
+class ACGGRCell(ToolCell):
+    """acggr 格：与 ``RvCell`` 同构，exe 与 url 尚未定，先以占位符接入。
 
-    bg_resource = ":/tools/acggr.png"
-    tool_tip = "acggr"
+    dlBtn = 部署（占位 URL，暂挂 acggr 仓库页）；clearBtn = 清占位 exe 配置（暂未接，置灰）；
+    点格面 = 运行（占位，exe 定下来后只改本类 run 一处）。
+    """
 
-    def activate(self):
-        self.gui.open_url_by_browser("https://github.com/jasoneri/ACGGR")
+    def __init__(self, host_window, parent=None):
+        super().__init__(host_window, parent)
+        _set_cell_background(self.bg, ":/tools/acggr.png")
+        self.bg.lower()
+
+        self.dlBtn.setIcon(FIF.DOWNLOAD)
+        self.dlBtn.setToolTip("acggr 部署（占位）")
+        self.dlBtn.setAccessibleName("acggr 部署")
+        self.clearBtn.setIcon(FIF.BROOM)
+        self.clearBtn.setToolTip("清除 acggr 配置（占位）")
+        self.clearBtn.setAccessibleName("清除 acggr")
+        self.setToolTip("运行 acggr（占位）")
+        self.clearBtn.setEnabled(False)
+
+        self.dlBtn.clicked.connect(self.deploy)
+        self.clearBtn.clicked.connect(self.clear_exe)
+
+    def deploy(self):
+        # 占位：acggr 发布页定了之后替换
+        QDesktopServices.openUrl(QUrl("https://github.com/jasoneri/ACGGR"))
+
+    def clear_exe(self):
+        # 占位：exe 配置落地后接 conf
+        pass
+
+    def run(self):
+        # 占位：acggr exe 定下来后按 _TmpCurrOs 同款脱离参数 Popen
+        pass
 
 
 class _CellMask(QWidget):
@@ -443,68 +398,41 @@ class _CellMask(QWidget):
         self.backdrop.setPixmap(QPixmap.fromImage(image))
 
 
-class CustomCell(QFrame):
+class CustomCell(ToolCell):
     """用户自定义格：选/换执行文件或命令行，再运行。
 
-    比例与 ``RvCell`` 一致（只改放置、不改比例）。配置改动经 ``changed`` 交页面即时
-    落盘；删除由 ``MgrCell`` 的清理管理模式触发。
+    与 ``RvCell`` 同构（``ToolCell`` 基类 + 右上角方形双钮组）：dlBtn = 选/换执行
+    指定，clearBtn = 清执行指定，点格面 = 运行；格面下方挂文件名/命令行标签。
+    配置改动经 ``changed`` 交页面即时落盘；删除由 ``MgrCell`` 的清理管理模式触发。
     """
 
     changed = Signal(object)        # (更新后的 cell data dict)
     close_requested = Signal()      # 清理模式点 CLOSE：页面删格并落盘
 
     def __init__(self, host_window, data: dict, parent=None):
-        super().__init__(parent)
-        self.host_window = host_window
+        super().__init__(host_window, parent)
         self.gui = host_window.gui
         self.data = data
-        self.setObjectName("AddonsCell")
-        self.setFixedSize(CELL_SIZE, CELL_SIZE)
 
         if icon := data.get("icon"):
-            bg = ImageLabel(self)
-            bg.setScaledContents(True)
-            bg.setBorderRadius(9, 9, 9, 9)
-            _set_cell_background(bg, icon)
-            bg_opacity = QGraphicsOpacityEffect(bg)
-            bg_opacity.setOpacity(0.3)
-            bg.setGraphicsEffect(bg_opacity)
-            bg.lower()
+            _set_cell_background(self.bg, icon)
+            self.bg.lower()
 
-        col = VBoxLayout(self)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(CELL_BTN_GAP)
         # bin 模式配文件夹图标、命令行模式配终端图标（qfw 无 FIF.COMMAND）
-        self.executefileBtn = PrimaryPushButton(
-            FIF.FOLDER if self.data.get("mode") == MODE_BIN else FIF.COMMAND_PROMPT,
-            self._execute_label())
-        exec_opacity = QGraphicsOpacityEffect(self.executefileBtn)
-        exec_opacity.setOpacity(0.8)
-        self.executefileBtn.setGraphicsEffect(exec_opacity)
-        btn_row = QHBoxLayout()
-        btn_row.setContentsMargins(0, 0, 0, 0)
-        btn_row.setSpacing(CELL_BTN_GAP)
-        self.broomBtn = TransparentToolButton(FIF.BROOM, self)
-        self.broomBtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self.broomBtn.setToolTip("清除已配置的执行文件/命令行（cell 保留，只清执行指定）")
-        self.broomBtn.installEventFilter(ToolTipFilter(self.broomBtn))
-        self.runBtn = PrimaryToolButton(FIF.PLAY)
-        self.runBtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self.runBtn.setToolTip("运行")
-        self.runBtn.installEventFilter(ToolTipFilter(self.runBtn))
-        run_opacity = QGraphicsOpacityEffect(self.runBtn)
-        run_opacity.setOpacity(0.8)
-        self.runBtn.setGraphicsEffect(run_opacity)
-        btn_row.addWidget(self.broomBtn)
-        btn_row.addWidget(self.runBtn)
-        for btn in (self.executefileBtn, self.broomBtn, self.runBtn):
-            btn.setFixedHeight(CELL_ROW_H)
-        col.addWidget(self.executefileBtn)
-        col.addLayout(btn_row)
+        self.dlBtn.setIcon(FIF.FOLDER if self.data.get("mode") == MODE_BIN else FIF.COMMAND_PROMPT)
+        self.dlBtn.setAccessibleName("选择执行指定")
+        self.clearBtn.setIcon(FIF.BROOM)
+        self.clearBtn.setToolTip("清除已配置的执行文件/命令行（cell 保留，只清执行指定）")
+        self.clearBtn.setAccessibleName("清除")
+        self.setToolTip("运行")
 
-        self.executefileBtn.clicked.connect(self.pick_execute)
-        self.broomBtn.clicked.connect(self.clear_execute)
-        self.runBtn.clicked.connect(self.run)
+        # 底部标签：执行指定（bin 模式文件名含后缀 / cmd 模式全文）
+        self.nameLabel = BodyLabel(self)
+        self.nameLabel.setAlignment(Qt.AlignHCenter | Qt.AlignBottom)
+        self.nameLabel.setGeometry(CELL_SQ_INSET, CELL_SIZE - 42, CELL_SIZE - 2 * CELL_SQ_INSET, 30)
+
+        self.dlBtn.clicked.connect(self.pick_execute)
+        self.clearBtn.clicked.connect(self.clear_execute)
         self._sync_state()
 
         # 清理模式态：遮罩懒建；微旋转 effect 常驻（angle=0 直绘源图，无副作用），动画按需启停
@@ -545,9 +473,8 @@ class CustomCell(QFrame):
     def set_manage_mode(self, active: bool):
         """清理模式：动作钮置灰 + 遮罩 + CLOSE 钮 + 整格微旋转；退出即复原。"""
         self._manage_active = active
-        self.executefileBtn.setEnabled(not active)
-        self.runBtn.setEnabled(not active)
-        self.broomBtn.setEnabled(not active and self._is_configured())
+        self.dlBtn.setEnabled(not active)
+        self.clearBtn.setEnabled(not active and self._is_configured())
         if active:
             if self._mask is None:
                 self._mask = _CellMask(self)
@@ -574,13 +501,15 @@ class CustomCell(QFrame):
         return bool(self.data.get("path") if self.data.get("mode") == MODE_BIN else self.data.get("cmd"))
 
     def _sync_state(self):
-        self.executefileBtn.setText(self._execute_label())
-        # 只展示文件名（含后缀），不展示路径；命令行模式 tooltip 展示全文
+        # dl 钮图标随模式切换；标签与 tooltip 展示执行指定（bin 文件名含后缀 / cmd 全文）
+        self.dlBtn.setIcon(FIF.FOLDER if self.data.get("mode") == MODE_BIN else FIF.COMMAND_PROMPT)
         tip = self._execute_label()
         if self.data.get("cmd"):
             tip = self.data["cmd"]
-        self.executefileBtn.setToolTip(tip)
-        self.broomBtn.setEnabled(self._is_configured())
+        self.nameLabel.setText(self._execute_label())
+        self.nameLabel.setToolTip(tip)
+        self.dlBtn.setToolTip(tip)
+        self.clearBtn.setEnabled(self._is_configured())
 
     def pick_execute(self):
         """bin 模式选/换执行文件；cmd 模式编辑命令行。改动经 changed 落盘。"""
@@ -737,7 +666,7 @@ class AddonsInterface(QWidget):
         self._cells_built = True
         self.rvCell = RvCell(self.host_window, self.grid_host)
         self.grid_flow.addWidget(self.rvCell)
-        self.acggrCell = acggrCell(self.gui, self.grid_host)
+        self.acggrCell = ACGGRCell(self.host_window, self.grid_host)
         self.grid_flow.addWidget(self.acggrCell)
         self.sauceCell = SauceCell(self.gui, self.grid_host)
         self.sauceCell.setVisible(self._sauce_visible)

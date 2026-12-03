@@ -19,7 +19,7 @@ from qfluentwidgets import InfoBar, InfoBarPosition, StateToolTip
 def resolve_infobar_host(fallback: QWidget) -> QWidget:
     """提示落点 = 前台窗自报的承载面；无前台窗、或前台非宿主窗（弹层）时回落 fallback。
 
-    触发方在哪扇窗，用户就正看着哪扇窗：acggrCell 在 ToolWorkspaceWindow 内、该窗挡在
+    触发方在哪扇窗，用户就正看着哪扇窗：cell 在 ToolWorkspaceWindow 内、该窗挡在
     SpiderGUI 前，提示若仍打 SpiderGUI，点 cell 的用户全程看不见。承载面由窗自己声明
     （``infobar_surface``），本模块不认窗类型。落点必须是窗内子 frame 而非窗本身——
     InfoBar 按 parent 的 rect 定位、按 parent().width() 定换行，挂窗上会压住窗头。
@@ -259,7 +259,7 @@ class TaskTooltipStack:
             if entry is not None:
                 self._rearrange_parent(entry.parent)
         except RuntimeError:
-            # 宿主窗已销毁（WA_DeleteOnClose：如开 scriptWin 前关掉工作区窗），tooltip 作为
+            # 宿主窗已销毁（WA_DeleteOnClose：如开别的窗前关掉工作区窗），tooltip 作为
             # 其子对象一并被删；延迟 close 打到已释放对象时静默收尾。
             pass
 
