@@ -31,6 +31,11 @@ class BrowserDownloadController(QObject):
             self._forget_download(download_item)
 
     def _on_download_requested(self, download_item: QWebEngineDownloadRequest) -> None:
+        # 持久 profile 进程内多窗口共享（主预览窗 + timeline-tip 等）：只处理归属本窗口 page 的下载请求。
+        item_page = download_item.page()
+        window_view = getattr(self._window, "view", None)
+        if item_page is not None and window_view is not None and item_page is not window_view.page():
+            return
         suggested_name = str(download_item.suggestedFileName() or "").strip() or "download"
         default_path = self._default_directory().joinpath(suggested_name)
         selected_path, _selected_filter = QFileDialog.getSaveFileName(

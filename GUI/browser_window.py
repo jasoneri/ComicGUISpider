@@ -4,8 +4,9 @@ import os
 import sys
 import re
 import json
+import shiboken6
 from PySide6 import QtNetwork
-from PySide6.QtCore import Qt, QUrl, QEvent, QSize, Signal, QLoggingCategory
+from PySide6.QtCore import QCoreApplication, Qt, QUrl, QEvent, QSize, Signal, QLoggingCategory
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from qfluentwidgets import InfoBar, InfoBarPosition, FluentIcon as FIF, IndeterminateProgressBar, ToolTipFilter, ToolTipPosition
@@ -33,10 +34,30 @@ from variables import CGS_DOC
 
 _SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
+def _teardown_window_webengine(page, dev_tools_holder: list, *, delete_page: bool = False) -> None:
+    """释放窗口级 WebEngine 引用（拦截器解绑 + 关闭无父 DevTools + 退出期先于共享 profile 销毁 page）。
+
+    模块级函数：`destroyed` 回调闭包捕获引用后直接调用，绝不触碰半销毁的窗口。
+    """
+    dev_tools = dev_tools_holder[0]
+    dev_tools_holder[0] = None
+    if dev_tools is not None and shiboken6.isValid(dev_tools):
+        dev_tools.close()
+    if page is not None and shiboken6.isValid(page):
+        page.setUrlRequestInterceptor(None)
+        if delete_page:
+            shiboken6.delete(page)
+
 
 class CustomWebEnginePage(QWebEnginePage):
+    def __init__(self, profile, parent=None, *, interceptor=None):
+        super().__init__(profile, parent)
+        self._interceptor = interceptor
+        if interceptor is not None:
+            self.setUrlRequestInterceptor(interceptor)
+
     def createWindow(self, _type):
-        new_page = CustomWebEnginePage(self.profile(), self.parent())
+        new_page = CustomWebEnginePage(self.profile(), self.parent(), interceptor=self._interceptor)
         new_page.urlChanged.connect(lambda url: self.setUrl(url) if url.isValid() else None)
         return new_page
 
@@ -111,6 +132,7 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self._first_show = True
         self.gui = gui
         self.dev_tools = None
+        self._dev_tools_holder = [None]
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.interceptor = BrowserRequestInterceptor(self)
         self.interceptor.configure_monitor_vote_header(
@@ -122,7 +144,9 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         # Qt6 drops downloadRequested unless accepted; station pages (μsPalace etc.) need the save dialog.
         self.download_controller = BrowserDownloadController(self, self.profile)
         self.view = FramelessWebEngineView(self)
-        self.view.setPage(CustomWebEnginePage(self.profile, self.view))
+        # 拦截器按窗口绑在专属 CustomWebEnginePage 上而非共享 profile 上，多窗口共存互不顶替。
+        self._web_page = CustomWebEnginePage(self.profile, self.view, interceptor=self.interceptor)
+        self.view.setPage(self._web_page)
         self.page_runtime = BrowserPageRuntime(self)
         settings = self.view.settings()
         settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
@@ -137,7 +161,6 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         settings.setAttribute(QWebEngineSettings.WebAttribute.AllowRunningInsecureContent, True)
         # self.profile.setHttpUserAgent(
         #     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.141 Safari/537.36")
-        self.profile.setUrlRequestInterceptor(self.interceptor)
         self.window_mode = BrowserWindowModeController(self, self.interceptor, doh_proxy_bootstrap=doh_proxy_bootstrap)
         self.login_controller = BrowserLoginController(self)
         preview_file = getattr(self.gui, "tf", None)
@@ -148,6 +171,16 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self.setupUi(self)
         self.zoom_mgr = ZoomManager(self)
         self.subscription = PreviewSubscriptionController(self)
+        # 兜底清理：不走 closeEvent 的直接析构与进程退出期（先于共享 profile 销毁 page）。
+        web_page = self._web_page
+        dev_tools_holder = self._dev_tools_holder
+        self.destroyed.connect(
+            lambda *_args, _page=web_page, _holder=dev_tools_holder:
+                _teardown_window_webengine(_page, _holder)
+        )
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._on_app_about_to_quit)
 
     def updateFrameless(self):
         runtime = getattr(self, "page_runtime", None)
@@ -167,10 +200,21 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
 
     def _set_dev_tools(self):
         from PySide6.QtWebEngineWidgets import QWebEngineView
-        self.dev_tools = QWebEngineView()
-        self.dev_tools.setWindowTitle("DevTools")
-        self.dev_tools.page().setInspectedPage(self.view.page())
-        self.dev_tools.show()
+        self._close_dev_tools()
+        dev_tools = QWebEngineView()
+        dev_tools.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        dev_tools.setWindowTitle("DevTools")
+        dev_tools.page().setInspectedPage(self.view.page())
+        self.dev_tools = dev_tools
+        self._dev_tools_holder[0] = dev_tools
+        dev_tools.destroyed.connect(lambda *_args: self._clear_dev_tools_ref(dev_tools))
+        dev_tools.show()
+
+    def _clear_dev_tools_ref(self, dev_tools):
+        if self._dev_tools_holder[0] is dev_tools:
+            self._dev_tools_holder[0] = None
+        if self.dev_tools is dev_tools:
+            self.dev_tools = None
 
     def showEvent(self, event):
         super(BrowserWindow, self).showEvent(event)
@@ -297,9 +341,8 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
             FluentMonkeyPatch.rbutton_menu_PulishPage(self)
         else:
             FluentMonkeyPatch.rbutton_menu_WebEngine(self)
+        self._bind_page_interceptor()
         self.view.load(self.home_url)
-        if self._set_referer_nterceptor:
-            self.profile.setUrlRequestInterceptor(self.interceptor)
 
     def reload_current_view(self):
         current_url = self.view.url()
@@ -439,6 +482,26 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
             self.loadingBar.stop()
         self.loadingBar.hide()
 
+    def _bind_page_interceptor(self):
+        """确保本窗口专属 page 持有本窗口 interceptor（不污染共享 profile）。"""
+        if shiboken6.isValid(self._web_page):
+            self._web_page.setUrlRequestInterceptor(self.interceptor)
+
+    def _release_page_interceptor(self):
+        """窗口关闭前摘掉 page 上的 interceptor。"""
+        if shiboken6.isValid(self._web_page):
+            self._web_page.setUrlRequestInterceptor(None)
+
+    def _close_dev_tools(self):
+        dev_tools = self.dev_tools
+        self.dev_tools = None
+        self._dev_tools_holder[0] = None
+        if dev_tools is not None and shiboken6.isValid(dev_tools):
+            dev_tools.close()
+
+    def _on_app_about_to_quit(self):
+        _teardown_window_webengine(self._web_page, self._dev_tools_holder, delete_page=True)
+
     def closeEvent(self, event):
         self.page_runtime.shutdown()
         self.window_mode.shutdown()
@@ -449,6 +512,8 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self.window_mode.invoke_close_handler(event)
         if not event.isAccepted():
             return
+        self._release_page_interceptor()
+        self._close_dev_tools()
         if getattr(self.gui, "BrowserWindow", None) is self:
             self.gui.BrowserWindow = None
         super().closeEvent(event)

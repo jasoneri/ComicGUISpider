@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from enum import Enum
 
+import shiboken6
 from PySide6.QtCore import QObject, QTimer, QUrl
 from qfluentwidgets import InfoBarPosition
 
@@ -81,6 +82,7 @@ class BrowserLoginController(QObject):
         self._required_cookies: tuple[str, ...] = ()
         self._collected_cookies: dict[str, str] = {}
         self._cookie_store = None
+        self._pending_save_disconnect = None
         self._post_trigger_cookies: tuple[str, ...] = ()
         self._post_navigate_url = ""
         self._post_navigated = False
@@ -128,6 +130,7 @@ class BrowserLoginController(QObject):
     def exit(self) -> None:
         """Clear browser capture only. Host session is released by shutdown/finish_session."""
         self._unwire_capture()
+        self._disconnect_pending_save_listener()
         self._provider_name = ""
         self._provider_domains = ()
         self._required_cookies = ()
@@ -167,14 +170,21 @@ class BrowserLoginController(QObject):
             if name and matches_domain(str(cookie.domain() or "")):
                 cookies[name] = value
 
-        def finalize() -> None:
+        def disconnect_save_listener() -> None:
             nonlocal load_all_connected
+            if not load_all_connected:
+                return
+            load_all_connected = False
+            if self._pending_save_disconnect is disconnect_save_listener:
+                self._pending_save_disconnect = None
+            if shiboken6.isValid(cookie_store):
+                cookie_store.cookieAdded.disconnect(on_cookie_added)
+
+        def finalize() -> None:
             if self._save_finalized:
                 return
             self._save_finalized = True
-            if load_all_connected:
-                cookie_store.cookieAdded.disconnect(on_cookie_added)
-                load_all_connected = False
+            disconnect_save_listener()
             # Window may have shut down while waiting for loadAllCookies.
             if self._phase is not LoginPhase.Saving:
                 return
@@ -187,8 +197,15 @@ class BrowserLoginController(QObject):
             return
         cookie_store.cookieAdded.connect(on_cookie_added)
         load_all_connected = True
+        self._pending_save_disconnect = disconnect_save_listener
         cookie_store.loadAllCookies()
         QTimer.singleShot(self._SAVE_FALLBACK_MS, finalize)
+
+    def _disconnect_pending_save_listener(self) -> None:
+        disconnect = self._pending_save_disconnect
+        self._pending_save_disconnect = None
+        if disconnect is not None:
+            disconnect()
 
     def shutdown(self) -> None:
         """Window teardown: drop capture and release host session if still open."""

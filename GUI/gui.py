@@ -66,7 +66,6 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.log = conf.cLog(name="GUI")
         self.log.debug(f"{conf.settings=}")
         self.log.debug(f"{cgs_cfg.doh.get_url()=}")
-        self._preview_warmup_pending = False
         self._post_first_paint_setup_requested = False
         self._post_first_paint_setup_started = False
         self._early_shell_prepared = False
@@ -133,7 +132,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.task_mgr.init_native_panel()
         self.rv_tools = rVtools()
         self.rv_mgr = RVManager(self)
-        # CGS016: 不在启动关键路径上同步扫描 —— 与导入风暴重叠会因 GIL 争用拖出秒级卡顿
+        # 不在启动关键路径上同步扫描 —— 与导入风暴重叠会因 GIL 争用拖出秒级卡顿
         self.rv_mgr.schedule_startup_scan()
         self.browser_zoom_factor = 1.0  # WebEngine 用户缩放率，生命周期同 SpiderGUI
         self.textBrowser.clear()
@@ -176,6 +175,10 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         past = time.time() - self.st
         delay_ms = int((0 if past >= self.splashWait else self.splashWait - past) * 1000)
         safe_single_shot(delay_ms, self.splashScreen.finish)
+        if os.environ.get("CGS_STARTUP_PROBE") != "1":
+            # 错峰到 4.5s，避开启动前 4 秒的 import / RV 扫库窗口；
+            # 只排队一次后台页缓存顺序预读，不导入 QtWebEngine、不阻塞主线程。
+            safe_single_shot(4500, self.schedule_webengine_pread)
 
     def _start_import_warmup(self):
         """Background-import what startup deferred (providers + scrapy stack)."""
@@ -389,6 +392,8 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.set_completer()
         self.flow_stage = GUIFlowStage.IDLE
         self.preprocess_mgr.handle_choosebox_changed(index, self.gui_site_runtime)
+        # 趁预处理 / 用户输入空档，把 Qt6WebEngineCore.dll 顺序扫进系统页缓存。
+        self.schedule_webengine_pread()
         self.refresh_lifecycle_state()
 
     def chooseBox_changed_tips(self, index):
@@ -670,29 +675,15 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.BrowserWindow.move(self.BrowserWindow.x(), max(0,self.BrowserWindow.y() - 20))
         self.refresh_lifecycle_state()
 
-    def schedule_preview_warmup(self):
-        if self._preview_warmup_pending or self.BrowserWindow:
-            return
-        if self.chooseBox.currentIndex() not in SPIDERS:
-            return
-        self._preview_warmup_pending = True
+    def schedule_webengine_pread(self) -> bool:
+        """把 Qt6WebEngineCore.dll 顺序预读进系统页缓存（非阻塞、只接线）。
 
-        def _warmup():
-            self._preview_warmup_pending = False
-            if self.BrowserWindow or self.chooseBox.currentIndex() not in SPIDERS:
-                return
-            gui_site_runtime = self.gui_site_runtime
-            skip_env_mode = not bool(
-                gui_site_runtime and (
-                    gui_site_runtime.peek_cached_domain()
-                    or getattr(gui_site_runtime.provider_cls, "domain", None)
-                )
-            )
-            self.log.debug(f"[preview.perf] warmup BrowserWindow start skip_env_mode={skip_env_mode}")
-            self.set_preview(skip_env_mode=skip_env_mode)
-            self.log.debug("[preview.perf] warmup BrowserWindow done")
+        真正的读盘/扫页缓存跑在 utils.cold_pread 的后台线程里；本方法绝不在主线程做 IO，
+        也绝不导入 QtWebEngine（避免重置/选站时误拉起 195MB WebEngine）。
+        """
+        from utils.cold_pread import pread_webengine_async
 
-        safe_single_shot(0, _warmup)
+        return pread_webengine_async()
 
     def present_browser(
         self, *,
