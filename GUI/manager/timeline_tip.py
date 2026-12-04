@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from __future__ import annotations
+
 import json
 from dataclasses import dataclass
 
@@ -8,7 +10,6 @@ from PySide6.QtCore import QEvent, QObject, QRect, QUrl
 from PySide6.QtGui import QGuiApplication
 from qfluentwidgets import InfoBarPosition, ToolButton, TransparentPushButton
 
-from GUI.browser_window import BrowserWindow
 from GUI.core.anim import PopupAnimator
 from GUI.uic.qfluent.components import CustomInfoBar
 from GUI.uic.qfluent.components.icons import CgsIcon
@@ -174,6 +175,9 @@ class TimelineTipManager:
 
     def open_timeline(self, timeline_url: str) -> None:
         if self._browser_window is None:
+            # 局部 import：BrowserWindow 拉 PySide6.QtWebEngineCore（195MB DLL 冷读）
+            from GUI.browser_window import BrowserWindow
+
             self._browser_window = BrowserWindow(self.gui, skip_env_mode=True, persistent_profile=True)
             self._browser_window.destroyed.connect(lambda *_args: setattr(self, "_browser_window", None))
         browser = self._browser_window

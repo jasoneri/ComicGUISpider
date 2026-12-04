@@ -53,6 +53,8 @@ class CgsConfig(QConfig):
     rvFilterHistory = ConfigItem("Search", "RvFilterHistory", [], restart=False)
     # rv web 基址（如 http://127.0.0.1:12345），空 = 不显示「在 rv 中打开」深链动作。
     rvWebUrl = ConfigItem("Search", "RvWebUrl", "", restart=False)
+    # 主窗上次的 [x, y, w, h]：启动按此恢复，避免每次固定回默认宽高。
+    mainWindowRect = ConfigItem("MainWindow", "Rect", [], restart=False)
     toolWorkspaceWinRect = ConfigItem("ToolWorkspaceWindow", "Rect", [], restart=False)
     # deprecated 旧键：仅保留供一次性迁移读取（新键为空时继承并落盘到 toolWorkspaceWinRect），不再写入。
     subscribeWinRect = ConfigItem("SubscribeWindow", "Rect", [], restart=False)

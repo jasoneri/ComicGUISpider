@@ -9,7 +9,6 @@ import shutil
 import subprocess
 from datetime import date
 
-import httpx
 from tqdm import tqdm
 from colorama import init, Fore
 from packaging.version import parse
@@ -65,6 +64,10 @@ class GitHandler:
     api_prefix = "https://api.github.com"
 
     def __init__(self, owner, proj_name, branch):
+        # 局部 import：deploy.update 被 GUI.manager 顶层拉入，模块级 httpx 会把
+        # rich/click/pygments/attr/brotli 等 118 个顶层包压在启动路径上。
+        import httpx
+
         self.sess = httpx.Client(verify=get_httpx_verify())
         self.tags_api = f"{self.api_prefix}/repos/{owner}/{proj_name}/tags"
         self.releases_api = f"{self.api_prefix}/repos/{owner}/{proj_name}/releases"
@@ -277,6 +280,8 @@ class InstallerAssetUpdater:
                 downloaded.unlink(missing_ok=True)
                 backup.unlink(missing_ok=True)
         def _download() -> pathlib.Path:
+            import httpx
+
             temp_destination = self.installer_path.with_suffix(self.installer_path.suffix + ".tmp")
             with httpx.Client(verify=self.verify) as client:
                 with client.stream("GET", INSTALLER_ASSET_URL, follow_redirects=True, headers=self.request_headers) as resp:

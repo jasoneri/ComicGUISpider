@@ -14,6 +14,10 @@ WARMUP_MODULES = (
     "scrapy.utils.log",
     "scrapy.utils.project",
     "twisted.internet.reactor",
+    # 工作区窗及两个懒页：rvBtn 点击前导入完成，点击时增量导入为 0（R-6）。
+    "GUI.tools.workspace",
+    "GUI.tools.webdav.interface",
+    "GUI.tools.subscribe.interface",
 )
 
 

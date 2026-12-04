@@ -5,7 +5,6 @@ import typing as t
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-import httpx
 from loguru import logger
 
 from variables import ASSETS_FALLBACK, GITHUB_PRESET_BASE
@@ -51,6 +50,10 @@ def preset_manifest_map(force_refresh: bool = False) -> t.Dict[str, str]:
         return {str(key): str(value) for key, value in payload.items() if isinstance(value, str)}
 
     def _fetch_preset_manifest() -> t.Dict[str, str]:
+        # httpx 故意不在模块顶层导入：`from utils.core import *` 会把它连同 rich/click/
+        # pygments/attr/brotli（实测 118 个顶层包）一起压进启动关键路径，冷启动多付秒级磁盘读。
+        import httpx
+
         def _request_kwargs() -> dict:
             from utils import conf, get_httpx_verify
             proxies = [item for item in (getattr(conf, "proxies", None) or []) if item]

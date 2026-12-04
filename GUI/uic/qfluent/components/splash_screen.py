@@ -5,7 +5,6 @@ from PySide6.QtGui import QIcon, QMovie, QPixmap
 from qfluentwidgets import (
     ImageLabel, SplashScreen
 )
-from PIL import Image, ImageFilter, ImageDraw
 from utils import ori_path, conf
 
 cus_p = ori_path.joinpath(r"custom")
@@ -13,19 +12,36 @@ cus_p = ori_path.joinpath(r"custom")
 
 class BgMgr:
     def __init__(self):
-        self.bg_fs = []
+        self._bg_fs: list[tuple[str, str]] | None = None
+        self._bg_f: str | None = None
+        self.ext: str | None = None
         self.start_bg_f, self.start_ext = self._find_start_bg()
-        self.bg_f, self.ext = self._find_bg()
         self.movie = None
+
+    def _ensure_bg_loaded(self) -> None:
+        if self._bg_fs is not None:
+            return
+        self._bg_fs = []
+        self._bg_f, self.ext = self._find_bg()
+
+    @property
+    def bg_fs(self) -> list[tuple[str, str]]:
+        self._ensure_bg_loaded()
+        return self._bg_fs
+
+    @property
+    def bg_f(self) -> str | None:
+        self._ensure_bg_loaded()
+        return self._bg_f
 
     def _find_bg(self):
         target_dir = conf.bg_path
         if not target_dir or str(target_dir) == "." or not target_dir.is_dir():
             return None, None
         for file in target_dir.rglob('*.png'):
-            self.bg_fs.append((file.as_posix(), file.suffix))
-        if self.bg_fs:
-            return random.choice(self.bg_fs)
+            self._bg_fs.append((file.as_posix(), file.suffix))
+        if self._bg_fs:
+            return random.choice(self._bg_fs)
         return None, None
 
     def _find_start_bg(self, kind: str = "start"):
@@ -40,6 +56,9 @@ class BgMgr:
 
     def create_edge_blur_image(self, pil_image, fade_distance=50, blur_radius=10):
         """创建边界模糊效果的PIL图片"""
+        # CGS 冷启动：PIL 只在真的要对 PNG 启动图做模糊时才导入（默认无自定义启动图/GIF 时
+        # 完全不碰 PIL 那 50+ 个模块文件，机械盘上能省几十毫秒到上百毫秒的冷读）。
+        from PIL import Image, ImageDraw, ImageFilter
         try:
             img = pil_image.convert('RGBA')
             width, height = img.size
@@ -65,12 +84,15 @@ class BgMgr:
 
     def apply_full_blur(self, pil_image, blur_radius=15):
         """在PIL图片基础上应用整体模糊"""
+        from PIL import ImageFilter
         return pil_image.filter(ImageFilter.GaussianBlur(blur_radius))
 
     def create_splash_pil_image(self, fade_distance=80, blur_radius=25):
         """为启动画面创建PIL图片"""
         if not self.start_bg_f or self.start_ext == '.gif':
             return None
+
+        from PIL import Image
 
         # 打开图像文件并应用边界模糊效果
         pil_image = Image.open(self.start_bg_f)
@@ -99,9 +121,6 @@ class CustomSplashScreen(SplashScreen):
         else:
             height = self.gui.height()
             self.setIconSize(QSize(height, height))
-        
-        if self.gui.bg_mgr.bg_f:
-            self.gui.bg_f = self.gui.bg_mgr.bg_f
 
     @staticmethod
     def pil_to_qpixmap(pil_image):

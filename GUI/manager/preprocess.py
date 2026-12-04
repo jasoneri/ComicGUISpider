@@ -1,7 +1,6 @@
 from PySide6.QtCore import Qt, QObject
 from qfluentwidgets import InfoBar, InfoBarPosition
 
-from GUI.browser_window import BrowserWindow
 from GUI.manager import _UpdateLauncher
 from GUI.manager.async_task import AsyncTaskManager
 from GUI.uic.qfluent.components import CustomInfoBar
@@ -180,6 +179,10 @@ class PreprocessManager(QObject):
         if action_type == "open_publish_flow":
             return self.gui.do_publish()
         if action_type == "attach_ehentai_runtime":
+            # 局部 import：browser_window 会拉入 PySide6.QtWebEngineCore，
+            # 那是 Qt6WebEngineCore.dll（195MB）的冷读，不能挂在启动关键路径上。
+            from GUI.browser_window import BrowserWindow
+
             runtime = action["runtime"]
             self.gui.sut = runtime
             BrowserWindow.eh_kits = runtime

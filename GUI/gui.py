@@ -9,7 +9,7 @@ import warnings
 from PySide6.QtGui import QKeySequence, QGuiApplication, QShortcut, QTextCursor
 from PySide6.QtCore import (
     QThread, Qt, QCoreApplication, QUrl, QRect, QTimer,
-    Signal,
+    QEventLoop, Signal,
 )
 from GUI.core.timer import safe_single_shot
 from PySide6.QtWidgets import QApplication, QMainWindow, QCompleter
@@ -21,7 +21,7 @@ from GUI.uic.qfluent import (
 )
 from GUI.mainwindow import MitmMainWindow
 from GUI.core.font import font_color
-from GUI.core.theme import setupTheme
+from GUI.core.theme import setupTheme, theme_mgr
 from GUI.core.anim import PopupAnimator
 from GUI.types import GUIFlowStage, PreviewRequestState, SearchLifecycleState, SearchUiState
 from utils.config.qc import cgs_cfg
@@ -69,6 +69,8 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self._preview_warmup_pending = False
         self._post_first_paint_setup_requested = False
         self._post_first_paint_setup_started = False
+        self._early_shell_prepared = False
+        self._shell_geometry_locked = False
         self._server_mode_switch_requested = False
         self._closing = False
         self.timeline_tip_mgr = None
@@ -85,15 +87,32 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             return random.choice(self.bg_mgr.bg_fs)[0]
         return self.bg_mgr.bg_f
 
+    def resize(self, *args):
+        if self._shell_geometry_locked:
+            return
+        return super().resize(*args)
+
+    def setMaximumSize(self, *args):
+        if self._shell_geometry_locked:
+            return
+        return super().setMaximumSize(*args)
+
     def setupUi(self, MainWindow):
         conf.sv_path.mkdir(parents=True, exist_ok=True)
-        super(SpiderGUI, self).setupUi(MainWindow)
+        # 单主窗同壳早显：先激活主题与记忆几何，挂原生 CustomSplashScreen 直接在最终位置上屏首绘；
+        # 再在遮罩背后装配整棵 Ui_MainWindow、扫描壁纸目录、加载翻译与样式，全程单窗口零跳变。
+        theme_mgr._ensure_bootstrapped()
+        self.prepare_early_shell()
         self.splashScreen = CustomSplashScreen(self)
-        self.setup_sleep_widget(self._pick_sleep_widget_image(allow_random=False))
+        self.splashScreen.resize(self.size())
         self.show()
+        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        super(SpiderGUI, self).setupUi(MainWindow)
+        self.setup_sleep_widget(self._pick_sleep_widget_image(allow_random=False))
         res.set_language(conf.lang)
         self.apply_translations()
         setupTheme(self)
+        self.splashScreen.raise_()
 
     def start_post_first_paint_setup(self):
         if self._post_first_paint_setup_requested or self._post_first_paint_setup_started:
@@ -255,9 +274,10 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
 
     def open_subscribe_window(self) -> None:
         window = self.ensure_toolWorkspaceWindow()
-        was_visible = window.isVisible()
+        # 页已构造才是「重开」：首次进页由 showEvent 自行 hydrate，再刷一遍是白付一遍。
+        was_open = window.subscribe_interface is not None
         window.show_page("subscribeInterface")
-        if was_visible:
+        if was_open:
             window.refresh_library()
 
     def open_subscribe_with_books(self, books) -> None:
@@ -766,8 +786,11 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.timeline_tip_mgr.close()
         self.clean_temp_file()
         self._destroy_browser_window()
-        from GUI.browser_window import BrowserWindow as BrowserWindowCls
-        BrowserWindowCls.clear_proxies()
+        # 只有本次会话真加载过 BrowserWindow 才去清代理；否则一次 reset 会硬导入
+        # Qt6WebEngineCore.dll（195MB），而用户根本没开过浏览器窗口。
+        if "GUI.browser_window" in sys.modules:
+            from GUI.browser_window import BrowserWindow as BrowserWindowCls
+            BrowserWindowCls.clear_proxies()
         self.clip_mgr.reset()
         self.ags_mgr.reset()
         # self.tf = None

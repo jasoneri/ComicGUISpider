@@ -1,6 +1,6 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt, QEvent, QObject
 from PySide6.QtWidgets import QStackedLayout, QWidget, QVBoxLayout, QSizePolicy
 from qfluentwidgets import (
@@ -31,15 +31,67 @@ class _SleepWidgetResizeFilter(QObject):
         return False
 
 
+class _MainWindowGeometryFilter(QObject):
+    """主窗 resize/move 的几何落盘触发。
+
+    ``SpiderGUI(QMainWindow, MitmMainWindow)`` 的 MRO 里 QWidget 排在 MitmMainWindow 之前，
+    在混入类上覆盖 ``resizeEvent`` / ``moveEvent`` 不会被 Qt 派发（实测
+    ``type(window).resizeEvent`` 解析到 ``QWidget.resizeEvent``），所以改由事件过滤器接收。
+    """
+
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.owner = owner
+
+    def eventFilter(self, obj, event):
+        if obj is self.owner and event.type() in (QEvent.Resize, QEvent.Move):
+            self.owner._schedule_geometry_persist()
+        return False
+
+
 class MitmMainWindow(Ui_MainWindow):
+    # 几何落盘：与 ToolWorkspaceWindow 同款做法——拖拽/缩放停止后延时写入，避免每帧写盘。
+    _geometry_persist_timer = None
+    _persist_ready = False
+    _restored_geometry = False
+    _early_shell_prepared = False
+    _shell_geometry_locked = False
+
+    def prepare_early_shell(self):
+        """单主窗同壳早显：在装配重控件树前先设好标题、图标与记忆几何，让原生 CustomSplashScreen 直接在最终窗口位置落屏。"""
+        if self._early_shell_prepared:
+            return
+        self._early_shell_prepared = True
+        if not self.objectName():
+            self.setObjectName("MainWindow")
+        self.setMinimumSize(QtCore.QSize(800, 350))
+        self.setMaximumSize(QtCore.QSize(16777215, 16777215))
+        self.resize(800, 350)
+        icon = QtGui.QIcon()
+        icon.addFile(":/CGS-logo.png", QtCore.QSize(), QtGui.QIcon.Mode.Normal, QtGui.QIcon.State.Off)
+        self.setWindowIcon(icon)
+        self.setWindowTitle(QtCore.QCoreApplication.translate("MainWindow", f"ComicGUISpider {VER}"))
+        self._restore_main_window_geometry()
+
     def setupUi(self, _mainWindow):
         _translate = QtCore.QCoreApplication.translate
-        super(MitmMainWindow, self).setupUi(_mainWindow)
+        self.prepare_early_shell()
+        # ui_mainwindow.py 生成码首行会硬调 resize(800, 350) 与 setMaximumSize(1200, 655)；
+        # 主窗已按记忆尺寸同壳上屏时必须锁住几何，避免窗口闪缩跳变。
+        self._shell_geometry_locked = True
+        try:
+            super(MitmMainWindow, self).setupUi(_mainWindow)
+        finally:
+            self._shell_geometry_locked = False
         _mainWindow.setWindowTitle(_translate("MainWindow", f"ComicGUISpider {VER}"))
         self.site_choice_combo = SiteChoiceComboController(self.chooseBox)
         self.preset()
         self._sleep_widget_resize_filter = _SleepWidgetResizeFilter(self)
         self.sleepWidget.installEventFilter(self._sleep_widget_resize_filter)
+        self.setMaximumSize(QtCore.QSize(16777215, 16777215))
+        # MRO 让 resizeEvent/moveEvent 覆盖失效，几何落盘改走事件过滤器。
+        self._main_window_geometry_filter = _MainWindowGeometryFilter(self)
+        self.installEventFilter(self._main_window_geometry_filter)
 
     def apply_translations(self):
         """依赖 res 翻译的文案设置，延迟到 set_language 之后调用"""
@@ -139,10 +191,85 @@ class MitmMainWindow(Ui_MainWindow):
         QtWidgets.QMainWindow.resizeEvent(self, event)
         self.refresh_sleep_label_size()
 
+    # === main window geometry persistence
+
+    def _restore_main_window_geometry(self):
+        """按上次落盘的宽高恢复主窗；无记录时保留 .ui 里的默认尺寸。"""
+        from utils.config.qc import cgs_cfg
+
+        saved_rect = list(cgs_cfg.mainWindowRect.value or [])
+        if len(saved_rect) < 4:
+            self._persist_ready = True
+            return
+        x, y, width, height = (int(value) for value in saved_rect[:4])
+        fitted = self._normalized_main_window_rect(x, y, width, height)
+        self.setGeometry(fitted)
+        self._restored_geometry = True
+        self._persist_ready = True
+
+    @staticmethod
+    def _normalized_main_window_rect(x: int, y: int, width: int, height: int) -> QtCore.QRect:
+        """显示器变化后仍要落在可见区域内：保留最小可用宽高，离屏则回主屏居中。"""
+        from PySide6.QtGui import QGuiApplication
+
+        min_width, min_height = 800, 350
+        width = max(min_width, int(width))
+        height = max(min_height, int(height))
+        proposed = QtCore.QRect(int(x), int(y), width, height)
+
+        screens = QGuiApplication.screens()
+        if not screens:
+            return proposed
+
+        def _visible_enough(rect: QtCore.QRect) -> bool:
+            return any(
+                screen.availableGeometry().intersected(rect).width() >= 120
+                and screen.availableGeometry().intersected(rect).height() >= 48
+                for screen in screens
+            )
+
+        if _visible_enough(proposed):
+            return proposed
+
+        available = (QGuiApplication.primaryScreen() or screens[0]).availableGeometry()
+        fitted_width = min(width, available.width())
+        fitted_height = min(height, available.height())
+        return QtCore.QRect(
+            available.x() + max(0, (available.width() - fitted_width) // 2),
+            available.y() + max(0, (available.height() - fitted_height) // 2),
+            fitted_width,
+            fitted_height,
+        )
+
+    def _persist_main_window_geometry(self):
+        from utils.config.qc import cgs_cfg
+
+        if not self._persist_ready or self.isMinimized() or self.isMaximized():
+            return
+        # 存原始尺寸，不做屏幕收敛：用户在大屏上的尺寸要原样记住，
+        # 换到小屏时的可见性修正放在 _restore_main_window_geometry。
+        cgs_cfg.mainWindowRect.value = [self.x(), self.y(), self.width(), self.height()]
+        cgs_cfg.save()
+
+    def _schedule_geometry_persist(self):
+        """拖拽/缩放停止 600ms 后落盘：托盘退出等路径不触发 closeEvent，只在关窗落盘会丢。"""
+        if not self._persist_ready:
+            return
+        if self._geometry_persist_timer is None:
+            self._geometry_persist_timer = QtCore.QTimer(self)
+            self._geometry_persist_timer.setSingleShot(True)
+            self._geometry_persist_timer.timeout.connect(self._persist_main_window_geometry)
+        self._geometry_persist_timer.start(600)
+
+    _DEFAULT_HEIGHT_CAP = 0  # 默认用 minHeight
+
     def _sync_sleep_widget_geometry(self):
         self.refresh_sleep_label_size()
+        if self._restored_geometry:
+            # 已有 qconfig 记录：尺寸以记录为准，别再按背景图比例改用户设过的窗口。
+            return
         h = self.height() + self.sleepLabel.height() - self.sleepWidget.height()
-        self.resize(self.width(), min(h, self.maximumHeight()))
+        self.resize(self.width(), min(h, self._DEFAULT_HEIGHT_CAP))
 
     def refresh_sleep_label_size(self):
         if not getattr(self, "sleepLabel", None) or not getattr(self, "sleepBasePixmap", None):
