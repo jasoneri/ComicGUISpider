@@ -89,24 +89,13 @@ _meta_author_split_regex = re.compile(r'[,，、|&/／]')
 
 
 def _first_author(raw: str) -> str:
-    """DB 作者字段 → 首作者。
-
-    metainfos.artist 由各站落库：nhentai/ehentai/jm 本就是单个作者，manga 站可能
-    空格拼多作者。这里只按显式分隔符切，不臆造空格分割（会劈坏 "Fate/Grand" 类名）。
-    """
+    """DB 作者取首作者，只按显式分隔符切。"""
     return _meta_author_split_regex.split(raw.strip())[0].strip()
 
 
 def resolveAnchor(book_name: str, point: str, meta: "BookMeta | None",
                   series_hint: str | None = None) -> str:
-    """按「DB → 挖掘词表 → 文件名」优先级解析检索锚点（utils 侧唯一实现）。
-
-    GUI 只负责选中行与发搜索，锚点取值的优先级决策全部在这里，避免每个调用点
-    各写一遍 ``db or regex``。``meta`` 为该书的 metainfos 行（无则 None）：
-      - artist → DB artist 首作者；空则退回 extractPoint
-      - series → DB tags 首条；无则挖掘出的系列词表 ``series_hint``；再无则书名去编号
-      - group  → 仅文件名（汉化组不在 metainfos 里）
-    """
+    """按 DB → 挖掘词表 → 文件名 解析检索锚点。"""
     if meta is not None and point == 'artist' and meta.artist:
         return _first_author(meta.artist)
     if point == 'series':
@@ -375,10 +364,7 @@ class Handler:
             return sql.get_library_entries()
 
     def show_max(self, meta_index: dict[str, BookMeta] | None = None) -> t.Dict[str, BookShow]:
-        """从 episodes 表读取已读和已下载的最大章节信息。
-
-        ``meta_index`` 可外部传入（build_show_index 已为锚点解析读过一次），省略则自读。
-        """
+        """读 episodes 的最大章节；meta_index 可外部传入以复用一次读库。"""
         sec_regex = re.compile(r'.*?(\d+\.?\d*)')
 
         with self.sql() as sql:
@@ -443,7 +429,7 @@ class Handler:
         )
 
     def sql_meta_index(self) -> dict[str, BookMeta]:
-        """一次读出 metainfos 的检索字段；库不存在时返回空表（不为读而建库）。"""
+        """一次读出 metainfos 检索字段；库不存在返回空表且不建库。"""
         database = self.sql()
         if not database.db.exists():
             return {}

@@ -75,10 +75,7 @@ def _batch_select_md5s(cursor, table: str, wanted: list[str]) -> set[str]:
 
 @dataclass(frozen=True)
 class BookMeta:
-    """metainfos 一行的检索相关字段。
-
-    ``tags`` 落库时是逗号串，这里还原成元组，让检索锚点解析不必再各自 split。
-    """
+    """metainfos 的检索相关字段（tags 已还原为元组）。"""
     artist: str = ""
     tags: tuple[str, ...] = ()
     btype: str = ""
@@ -303,11 +300,7 @@ class SqlrV:
         return dict(self.cursor.fetchall())
 
     def get_meta_index(self) -> dict[str, BookMeta]:
-        """全表 {book: BookMeta}：检索锚点解析的 DB 来源。
-
-        只回有内容的行（artist / tags / btype 至少一项非空），空行不参与优先级链。
-        ``book`` 是 set_author_ahead 改写形式，调用方需按变体匹配（同 get_meta）。
-        """
+        """全表 {book: BookMeta}，已剔除三项全空的行。"""
         self.cursor.execute(
             f'SELECT book, artist, tags, btype FROM `{self.meta_tb}`;'
         )

@@ -631,7 +631,20 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         _safe_disconnect(self.mpreviewBtn.clicked)
         self.mpreviewBtn.clicked.connect(self.show_preview)
 
+        # 搜索框回车 = 点「搜索并预览」。补全菜单展开时回车归菜单选中，不抢它的键。
+        _safe_disconnect(self.searchinput.returnPressed)
+        self.searchinput.returnPressed.connect(self._on_search_enter)
+
         self.page_turn_frame()
+
+    def _on_search_enter(self):
+        completer = self.searchinput.completer()
+        completer_menu = getattr(self.searchinput, "_completerMenu", None)
+        if completer_menu is not None and completer_menu.isVisible():
+            return
+        if completer is not None and completer.popup() is not None and completer.popup().isVisible():
+            return
+        self.mpreviewBtn.click()
 
     def _sync_share_btn_visible(self):
         self.shareBtn.setVisible(not self.shares.is_empty())

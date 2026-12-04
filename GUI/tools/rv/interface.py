@@ -167,27 +167,19 @@ class RvShowMaxTable(QWidget):
         model.removeRow(row)
 
     def _resolve_anchor(self, book_name: str, point: str) -> str:
-        """解析检索锚点：DB 优先、文件名兜底——优先级由 utils ``resolveAnchor`` 决定。
-
-        锚点取值策略只此一处；本类只负责提供该书当前的 metainfos 行与系列词表提示。
-        """
+        """解析检索锚点；优先级由 utils ``resolveAnchor`` 拥有。"""
         from utils.redViewer_tools import resolveAnchor
         series_hint = self._series_map.get(book_name) if point == 'series' else None
         return resolveAnchor(book_name, point, self._lookup_meta(book_name), series_hint)
 
     def _lookup_meta(self, book_name: str):
-        """取该书 metainfos 行：先查后台已产出的快照，快照没有该书再按当前库直读一次。
-
-        表懒构造，建表后库仍可能因新下载而变化；快照优先省掉每次点击的全表读，
-        直读兜底保证新书也能立刻解析出锚点。
-        """
+        """取该书 metainfos 行：快照优先，缺失再直读当前库。"""
         from utils.chore import set_author_ahead
         meta = self._meta_map.get(book_name) or self._meta_map.get(set_author_ahead(book_name))
         if meta is not None:
             return meta
         database = self.gui.rv_tools.sql()
         if not database.db.exists():
-            # 库不存在就不查：SqlrV.__enter__ 会顺手建库，点个锚点不该凭空造出 rV.db。
             return None
         with database as sql:
             meta_index = sql.get_meta_index()
