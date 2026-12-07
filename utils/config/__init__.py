@@ -13,23 +13,14 @@ from PySide6.QtCore import QStandardPaths
 from assets import res
 from variables import DEFAULT_COMPLETER, COOKIES_SUPPORT
 from deploy import curr_os
+from utils.uv_tools import resolve_uv_runtime
 
-exc_p = ori_path = p.Path(__file__).parent.parent.parent
-env = os.environ.copy()
-uv_exc = "uv"
-
-code_env = "git"
-if ori_path.name == "site-packages":
-    code_env = "uv"
-try:
-    if ori_path.parent.parent.parent.joinpath("_pystand_static.int").exists():
-        code_env = "portable"   # REMARK[20250802] 需要区分绿色包的原因为绿色包的 uv 非系统级 uv,仅限 win 
-        exc_p = ori_path.parent.parent.parent
-        env['UV_TOOL_DIR'] = str(exc_p)
-        env['UV_TOOL_BIN_DIR'] = str(exc_p.joinpath("bin"))
-        uv_exc = str(exc_p.joinpath("runtime/uv.exe"))
-except (OSError, ValueError):
-    pass
+ori_path = p.Path(__file__).parent.parent.parent
+_uv_runtime = resolve_uv_runtime(ori_path)
+code_env = _uv_runtime.code_env
+exc_p = _uv_runtime.exc_p
+uv_exc = _uv_runtime.uv_exc
+env = _uv_runtime.env
 conf_dir = p.Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)).joinpath("CGS")
 conf_dir.mkdir(parents=True, exist_ok=True)
 qconfig_dir = conf_dir.joinpath("qconfig")

@@ -5,7 +5,7 @@ cell 尺寸恒定、不随窗口伸缩：窗口变宽只增加列数（FlowLayou
 溢出走纵向滚动）。所有 cell 共用同一套比例——正方形格（边长 ``CELL_SIZE``）、
 背景图 cover 铺满；排布只能改放置，不得改比例。
 
-cell 家族：``RvCell``（redViewer 部署/运行/清理）、``ACGGRCell``（acggr 占位格）与
+cell 家族：``RvCell``（redViewer 部署/运行/清理）、``ACGGRCell``（acggr 安装/运行/卸载）与
 ``CustomCell``（用户新增，定义持久化在 ``cgs_cfg.addonsCells``）为多按钮结构：卡片底 +
 闭合边框，右上角方形双钮组（dlBtn / clearBtn）+ 整格点击 run；``BuiltinLogicCell``
 是内置 icon-only 单按钮逻辑 cell 父类——只承载结构（正方形几何 / 背景 cover / 整格
@@ -55,6 +55,8 @@ from GUI.core.theme.button_variant import apply_button_variant
 from GUI.uic.qfluent import CustomInfoBar, MonkeyPatch as FluentMonkeyPatch
 from utils import conf, curr_os
 from utils.config.qc import cgs_cfg
+from utils.uv_tools import AcggrUvRuntime
+from variables import PYPI_SOURCE
 from .dialog import MODE_BIN, CommandEditDialog, CustomCellDialog
 
 tools_res = ori_res.GUI.Tools
@@ -148,7 +150,7 @@ def _set_cell_background(bg: ImageLabel, icon: str) -> None:
 class ToolCell(QFrame):
     """多按钮卡片 cell 基类：卡片底 + 闭合边框（AddonsCell 规则）+ 右上角双钮组。
 
-    双钮命名固定 dlBtn / clearBtn（PrimaryToolButton / TransparentToolButton），
+    双钮命名固定 dlBtn / clearBtn（PrimaryToolButton / ToolButton），
     边长 CELL_SQ_BTN、整组固定于右上角（inset CELL_SQ_INSET）；点格面触发子类
     ``run``（背景层对鼠标透明，点击才落到本格）；子类只补背景、图标与提示。
     """
@@ -188,6 +190,12 @@ class ToolCell(QFrame):
     def run(self):
         """整格点击的业务动作（子类实现）。"""
         raise NotImplementedError
+
+    def _infobar_host(self) -> QWidget:
+        parent = self.parentWidget()
+        if isinstance(parent, _GridHost):
+            return parent._page
+        return self
 
 
 class RvCell(ToolCell):
@@ -318,40 +326,94 @@ class SauceCell(BuiltinLogicCell):
 
 
 class ACGGRCell(ToolCell):
-    """acggr 格：与 ``RvCell`` 同构，exe 与 url 尚未定，先以占位符接入。
+    """acggr 格：基于跨平台 ``uv_exc`` 安装、脱离侧启动与卸载 ``acggr-py``。
 
-    dlBtn = 部署（占位 URL，暂挂 acggr 仓库页）；clearBtn = 清占位 exe 配置（暂未接，置灰）；
-    点格面 = 运行（占位，exe 定下来后只改本类 run 一处）。
+    dlBtn = 独立终端执行 ``uv tool install acggr-py --upgrade --force``；
+    clearBtn = ``uv tool uninstall acggr-py``（按已安装态启禁）；
+    点格面 = 无窗脱离 CGS 启动 ``uv tool run --from acggr-py acggr``。
     """
 
-    def __init__(self, host_window, parent=None):
+    def __init__(self, host_window, parent=None, *, runtime: AcggrUvRuntime | None = None):
         super().__init__(host_window, parent)
+        self._runtime = runtime or AcggrUvRuntime()
         _set_cell_background(self.bg, ":/tools/acggr.png")
         self.bg.lower()
 
         self.dlBtn.setIcon(FIF.DOWNLOAD)
-        self.dlBtn.setToolTip("acggr 部署（占位）")
-        self.dlBtn.setAccessibleName("acggr 部署")
+        self.dlBtn.setToolTip("安装 / 更新 acggr")
+        self.dlBtn.setAccessibleName("安装 acggr")
         self.clearBtn.setIcon(FIF.BROOM)
-        self.clearBtn.setToolTip("清除 acggr 配置（占位）")
-        self.clearBtn.setAccessibleName("清除 acggr")
-        self.setToolTip("运行 acggr（占位）")
-        self.clearBtn.setEnabled(False)
+        self.clearBtn.setToolTip("卸载 acggr")
+        self.clearBtn.setAccessibleName("卸载 acggr")
+        self.setToolTip("运行 acggr")
+        self.setAccessibleName("运行 acggr")
+        self._sync_clear_state()
 
         self.dlBtn.clicked.connect(self.deploy)
         self.clearBtn.clicked.connect(self.clear_exe)
 
+    def _sync_clear_state(self):
+        self.clearBtn.setEnabled(self._runtime.is_installed())
+
     def deploy(self):
-        # 占位：acggr 发布页定了之后替换
-        QDesktopServices.openUrl(QUrl("https://github.com/jasoneri/ACGGR"))
+        index_url = PYPI_SOURCE.get(conf.pypi_source, PYPI_SOURCE[0])
+        try:
+            self._runtime.deploy(index_url)
+        except OSError as exc:
+            InfoBar.error(
+                title="",
+                content=f"无法启动 uv 安装：{exc}",
+                parent=self._infobar_host(),
+                position=InfoBarPosition.TOP,
+                duration=4500,
+            )
 
     def clear_exe(self):
-        # 占位：exe 配置落地后接 conf
-        pass
+        try:
+            self._runtime.uninstall()
+        except (OSError, RuntimeError) as exc:
+            self._sync_clear_state()
+            InfoBar.warning(
+                title="",
+                content=f"卸载 acggr 失败：{exc}",
+                parent=self._infobar_host(),
+                position=InfoBarPosition.TOP,
+                duration=4500,
+            )
+            return
+        self._sync_clear_state()
+        InfoBar.success(
+            title="",
+            content="已卸载 acggr",
+            parent=self._infobar_host(),
+            position=InfoBarPosition.TOP,
+            duration=2500,
+        )
 
     def run(self):
-        # 占位：acggr exe 定下来后按 _TmpCurrOs 同款脱离参数 Popen
-        pass
+        if not self._runtime.is_installed():
+            self._sync_clear_state()
+            InfoBar.warning(
+                title="",
+                content="尚未安装 acggr，请先点击右上角下载按钮安装",
+                parent=self._infobar_host(),
+                position=InfoBarPosition.TOP,
+                duration=3500,
+            )
+            return
+        self._sync_clear_state()
+        try:
+            self._runtime.launch()
+        except OSError as exc:
+            InfoBar.error(
+                title="",
+                content=f"启动 acggr 失败：{exc}",
+                parent=self._infobar_host(),
+                position=InfoBarPosition.TOP,
+                duration=4500,
+            )
+            return
+        self.host_window.close()
 
 
 class _CellMask(QWidget):
@@ -650,6 +712,7 @@ class AddonsInterface(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._ensure_cells()
+        self.acggrCell._sync_clear_state()
         self._sync_grid_height()
 
     def set_sauce_visible(self, visible: bool):
