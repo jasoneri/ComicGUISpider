@@ -138,6 +138,23 @@ GUI:
     confDia_show_adv_settings: "click show other settings"
     confDia_hide_adv_settings: "click hide other settings"
     confDia_cleared_site_status: "Site preprocess state cleared. Next site selection will re-run detection"
+  Shortcuts:
+    dialog_title: "Shortcuts & Quick Tips"
+    footer_hint: "Press ? · Ctrl+/ · Esc or click outside to close"
+    group_main: "Main & Search"
+    group_preview: "Preview & Global"
+    key_right_click: "Right-click"
+    key_left_drag: "Drag"
+    main_search_enter: "Search & open preview"
+    main_search_menu: "Presets, history & favs"
+    main_turn_page: "Previous / next result page"
+    main_log_add_preset: "Add selected log to presets"
+    main_share_code: "Download by share code"
+    preview_drag_select: "Marquee-select books or eps"
+    preview_context_menu: "Page turn, subscribe & cookies"
+    preview_devtools: "Built-in browser DevTools"
+    global_close_modal: "Close episode modal or sheet"
+    global_cheatsheet: "Toggle this cheatsheet"
 
 EHentai:
   COOKIES_NOT_SET: "`eh-cookies` must be set for exhentai access"

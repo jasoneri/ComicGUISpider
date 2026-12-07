@@ -580,13 +580,33 @@ class CustomCell(ToolCell):
             if not file:
                 return
             self.data["path"] = file
-        else:
-            dialog = CommandEditDialog(self.data.get("cmd") or "", self.host_window)
-            if not (dialog.exec() and dialog.command):
+            self._sync_state()
+            self.changed.emit(self.data)
+            return
+        from shiboken6 import isValid
+
+        prev = getattr(self, "_cmd_dialog", None)
+        if prev is not None and isValid(prev):
+            prev.reject()
+        dialog = CommandEditDialog(self.data.get("cmd") or "", self.host_window)
+        self._cmd_dialog = dialog
+
+        def _on_accepted(dlg=dialog):
+            if not dlg.command:
                 return
-            self.data["cmd"] = dialog.command
-        self._sync_state()
-        self.changed.emit(self.data)
+            self.data["cmd"] = dlg.command
+            self._sync_state()
+            self.changed.emit(self.data)
+
+        def _on_finished(_code=0, dlg=dialog):
+            if getattr(self, "_cmd_dialog", None) is dlg:
+                self._cmd_dialog = None
+            if isValid(dlg):
+                dlg.deleteLater()
+
+        dialog.accepted.connect(_on_accepted)
+        dialog.finished.connect(_on_finished)
+        dialog.open()
 
     def clear_execute(self):
         if self.data.get("mode") == MODE_BIN:
@@ -780,16 +800,34 @@ class AddonsInterface(QWidget):
         cgs_cfg.save()
 
     def _on_add_cell(self):
+        from shiboken6 import isValid
+
+        prev = getattr(self, "_add_dialog", None)
+        if prev is not None and isValid(prev):
+            prev.reject()
         dialog = CustomCellDialog([c.data.get("name") for c in self.customCells], self.host_window)
-        if not (dialog.exec() and dialog.cell_data):
-            return
-        data = dialog.cell_data
-        cells = list(cgs_cfg.addonsCells.value)
-        cells.append(data)
-        cgs_cfg.addonsCells.value = cells
-        cgs_cfg.save()
-        self._insert_custom_cell(data)
-        self._sync_grid_height()
+        self._add_dialog = dialog
+
+        def _on_accepted(dlg=dialog):
+            data = dlg.cell_data
+            if not data:
+                return
+            cells = list(cgs_cfg.addonsCells.value)
+            cells.append(data)
+            cgs_cfg.addonsCells.value = cells
+            cgs_cfg.save()
+            self._insert_custom_cell(data)
+            self._sync_grid_height()
+
+        def _on_finished(_code=0, dlg=dialog):
+            if getattr(self, "_add_dialog", None) is dlg:
+                self._add_dialog = None
+            if isValid(dlg):
+                dlg.deleteLater()
+
+        dialog.accepted.connect(_on_accepted)
+        dialog.finished.connect(_on_finished)
+        dialog.open()
 
     def _sync_grid_height(self):
         self.grid_host.setMinimumHeight(self.grid_flow.heightForWidth(max(1, self.grid_host.width())))

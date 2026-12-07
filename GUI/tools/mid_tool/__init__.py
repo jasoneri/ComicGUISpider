@@ -9,12 +9,14 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import (
     SwitchButton, PrimaryToolButton, TransparentToolButton, PrimaryPushButton,
     FluentIcon as FIF, TeachingTipTailPosition,
-    SubtitleLabel, EditableComboBox, InfoBar, InfoBarPosition, VBoxLayout, MessageBox
+    SubtitleLabel, EditableComboBox, InfoBar, InfoBarPosition, VBoxLayout
 )
+from shiboken6 import isValid
 
 from GUI.core.theme import theme_mgr, CustTheme
 from GUI.manager.mid import WorkflowState
 from GUI.uic.qfluent.components import CustomTeachingTip
+from GUI.uic.qfluent.components.in_window_dialog import InWindowMessageBox
 from utils.middleware import (
     WorkflowDefinition, MiddlewareDefinition,
     TimelineStage, LaneStage
@@ -458,27 +460,53 @@ class MidToolInterface(QWidget):
         self.workflow_combo.setCurrentText(self.workflow.workflow_name)
         self.workflow_combo.blockSignals(False)
 
+    def _restore_workflow_combo(self):
+        self.workflow_combo.blockSignals(True)
+        self.workflow_combo.setCurrentText(self.workflow.workflow_name)
+        self.workflow_combo.blockSignals(False)
+
+    def _cleanup_confirm_dialog(self, dialog) -> None:
+        if getattr(self, "_confirm_dialog", None) is dialog:
+            self._confirm_dialog = None
+        if isValid(dialog):
+            dialog.deleteLater()
+
+    def _apply_workflow_switch(self, name: str) -> None:
+        self._load_workflow(name)
+        conf.update(active_workflow=sanitize_filename(name))
+
     def _on_workflow_index_changed(self, index: int):
         if index < 0:
             return
         name = self.workflow_combo.itemText(index)
         if name and name != sanitize_filename(self.workflow.workflow_name):
             if self._is_dirty:
-                w = MessageBox("未保存更改", "当前工作流有未保存的修改，是否放弃？", self)
-                if not w.exec():
-                    self.workflow_combo.blockSignals(True)
-                    self.workflow_combo.setCurrentText(self.workflow.workflow_name)
-                    self.workflow_combo.blockSignals(False)
-                    return
-            self._load_workflow(name)
-            conf.update(active_workflow=sanitize_filename(name))
+                prev = getattr(self, "_confirm_dialog", None)
+                if prev is not None and isValid(prev):
+                    prev.reject()
+                w = InWindowMessageBox("未保存更改", "当前工作流有未保存的修改，是否放弃？", self)
+                self._confirm_dialog = w
+                w.accepted.connect(lambda target=name: self._apply_workflow_switch(target))
+                w.rejected.connect(self._restore_workflow_combo)
+                w.finished.connect(lambda _code=0, dlg=w: self._cleanup_confirm_dialog(dlg))
+                w.open()
+                return
+            self._apply_workflow_switch(name)
 
     def _on_delete_workflow(self):
         if self._is_dirty:
-            w = MessageBox("未保存更改", "当前工作流有未保存的修改，删除前将丢失，是否继续？", self)
-            if not w.exec():
-                return
+            prev = getattr(self, "_confirm_dialog", None)
+            if prev is not None and isValid(prev):
+                prev.reject()
+            w = InWindowMessageBox("未保存更改", "当前工作流有未保存的修改，删除前将丢失，是否继续？", self)
+            self._confirm_dialog = w
+            w.accepted.connect(self._perform_delete_workflow)
+            w.finished.connect(lambda _code=0, dlg=w: self._cleanup_confirm_dialog(dlg))
+            w.open()
+            return
+        self._perform_delete_workflow()
 
+    def _perform_delete_workflow(self):
         index = self.workflow_combo.currentIndex()
         if index < 0:
             return

@@ -19,12 +19,12 @@ from qfluentwidgets import (
     InfoBar,
     InfoBarPosition,
     LineEdit,
-    MessageBoxBase,
     PushSettingCard,
     SegmentedWidget,
 )
 
 from assets import res as ori_res
+from GUI.uic.qfluent.components.in_window_dialog import InWindowModalLayer
 
 uic_res = ori_res.GUI.Uic
 
@@ -44,7 +44,7 @@ ICON_OPTIONS = (
 )
 
 
-class CustomCellDialog(MessageBoxBase):
+class CustomCellDialog(InWindowModalLayer):
     """创建模式②（用户自定义组合）cell。"""
 
     def __init__(self, taken_names=(), parent=None):
@@ -92,6 +92,7 @@ class CustomCellDialog(MessageBoxBase):
         box.addWidget(self.binCard)
 
         self.viewLayout.addLayout(box)
+        self.set_initial_focus_target(self.nameEdit)
         self._sync_mode()
 
     @staticmethod
@@ -167,7 +168,7 @@ class CustomCellDialog(MessageBoxBase):
         return False
 
 
-class CommandEditDialog(MessageBoxBase):
+class CommandEditDialog(InWindowModalLayer):
     """编辑自定义 cell 的命令行（cell 内 executefileBtn 在 cmd 模式下触发）。"""
 
     def __init__(self, command: str, parent=None):
@@ -182,6 +183,7 @@ class CommandEditDialog(MessageBoxBase):
         self.edit.setText(command)
         self.edit.setPlaceholderText("e.g. komga serve D:/komga/library")
         self.viewLayout.addWidget(self.edit)
+        self.set_initial_focus_target(self.edit)
 
     def validate(self) -> bool:
         text = self.edit.text().strip()

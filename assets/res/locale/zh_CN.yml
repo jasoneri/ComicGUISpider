@@ -138,6 +138,23 @@ GUI:
     confDia_show_adv_settings: "点击展开其他设置"
     confDia_hide_adv_settings: "点击隐藏其他设置"
     confDia_cleared_site_status: "已清除站点预处理状态，下次选择站点将重新检测"
+  Shortcuts:
+    dialog_title: "快捷键与交互速查"
+    footer_hint: "按 ? · Ctrl+/ · Esc 或点击遮罩关闭"
+    group_main: "主界面与搜索"
+    group_preview: "预览窗与全局"
+    key_right_click: "右键"
+    key_left_drag: "左键拖选"
+    main_search_enter: "搜索框直接搜索并预览"
+    main_search_menu: "展开预设 / 历史 / 线上收藏"
+    main_turn_page: "预览结果上一页 / 下一页"
+    main_log_add_preset: "选中日志文本加进当前站预设"
+    main_share_code: "搜索框输入分享码直下"
+    preview_drag_select: "预览页书本 / 章节框选多选"
+    preview_context_menu: "翻页 / 订阅选择 / 保存登录"
+    preview_devtools: "内置浏览器打开开发者工具"
+    global_close_modal: "关闭章节弹窗或本速查面板"
+    global_cheatsheet: "打开或关闭本快捷键速查"
 
 EHentai:
   COOKIES_NOT_SET: "访问 exhentai 必须设置`cookies-eh`"

@@ -184,6 +184,7 @@ def _run_gui_app(SpiderGUI) -> bool:
     from utils import conf
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
     app = QApplication(sys.argv)
     from GUI.core.spinbox_compat import install_spinbox_compat
     install_spinbox_compat(app)

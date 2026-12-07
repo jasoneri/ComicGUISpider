@@ -62,6 +62,8 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
 
     def __init__(self, parent=None):
         self.st = time.time()
+        if (app := QApplication.instance()) is not None:
+            app.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings, True)
         super(SpiderGUI, self).__init__(parent)
         self.log = conf.cLog(name="GUI")
         self.log.debug(f"{conf.settings=}")
@@ -72,6 +74,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self._shell_geometry_locked = False
         self._server_mode_switch_requested = False
         self._closing = False
+        self._shortcut_cheatsheet = None
         self.timeline_tip_mgr = None
         self._pending_rv_sauce_visible = False  # CGS006: 工作区窗建窗时应用（addonsInterface.sauceCell）
         self._pending_tool_pages: set[str] = set()
@@ -429,6 +432,120 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             else:
                 _safe_disconnect(shortcut.activated)
             shortcut.activated.connect(slot)
+        self._install_shortcut_cheatsheet_hotkeys()
+
+    def _install_shortcut_cheatsheet_hotkeys(self) -> None:
+        """Bind ``?`` and ``Ctrl+/`` via C++-side ``QShortcut`` (zero eventFilter)."""
+        shortcut_specs = (
+            ("cheatsheetSingleKeyShort", "?", True),
+            ("cheatsheetCtrlSlashShort", "Ctrl+/", False),
+        )
+        self._cheatsheet_shortcuts = []
+        for attr_name, key, from_single_key in shortcut_specs:
+            shortcut = getattr(self, attr_name, None)
+            if shortcut is None:
+                shortcut = QShortcut(QKeySequence(key), self)
+                shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
+                setattr(self, attr_name, shortcut)
+            else:
+                _safe_disconnect(shortcut.activated)
+            shortcut.activated.connect(
+                lambda single=from_single_key: self.toggle_shortcut_cheatsheet(from_single_key=single)
+            )
+            self._cheatsheet_shortcuts.append(shortcut)
+
+    def _any_tour_running(self) -> bool:
+        for owner in (self, getattr(self, "BrowserWindow", None), getattr(self, "toolWorkspaceWindow", None)):
+            overlay = getattr(owner, "_tour_overlay", None) if owner is not None else None
+            if overlay is not None and overlay.isVisible():
+                return True
+        return False
+
+    def _resolve_cheatsheet_host(self):
+        from PySide6.QtWidgets import QDialog
+        from shiboken6 import isValid
+        from GUI.uic.qfluent.components.in_window_dialog import InWindowModalLayer
+
+        existing = getattr(self, "_shortcut_cheatsheet", None)
+        active_modal = QApplication.activeModalWidget()
+        if active_modal is not None and active_modal is not existing:
+            return None
+        active_win = QApplication.activeWindow()
+        host = self if self.isVisible() else None
+        for candidate in (
+            getattr(self, "conf_dia", None),
+            getattr(self, "BrowserWindow", None),
+            getattr(self, "toolWorkspaceWindow", None),
+        ):
+            if candidate is not None and candidate is active_win and candidate.isVisible():
+                host = candidate
+                break
+        if host is None:
+            return None
+        direct_layers = (
+            *host.findChildren(InWindowModalLayer, options=Qt.FindChildOption.FindDirectChildrenOnly),
+            *(
+                d
+                for d in host.findChildren(QDialog, options=Qt.FindChildOption.FindDirectChildrenOnly)
+                if isValid(d) and d.isModal()
+            ),
+        )
+        if any(d is not existing and isValid(d) and d.isVisible() for d in direct_layers):
+            return None
+        return host
+
+    def toggle_shortcut_cheatsheet(self, *, from_single_key: bool = False) -> bool:
+        """Open or close the read-only keyboard shortcut cheatsheet overlay."""
+        from shiboken6 import isValid
+        from GUI.uic.qfluent.components.shortcut_cheatsheet import (
+            ShortcutCheatsheetDialog,
+            is_editable_focus_widget,
+        )
+
+        existing = getattr(self, "_shortcut_cheatsheet", None)
+        if existing is not None:
+            if isValid(existing):
+                if existing.isVisible() and not getattr(existing, "_closing", False):
+                    existing.accept()
+                    return False
+                if getattr(existing, "_closing", False):
+                    self._shortcut_cheatsheet = None
+            else:
+                self._shortcut_cheatsheet = None
+        if from_single_key and is_editable_focus_widget(QApplication.focusWidget()):
+            return False
+        if self._any_tour_running():
+            return False
+        host = self._resolve_cheatsheet_host()
+        if host is None:
+            return False
+        prev_focus = QApplication.focusWidget()
+        dialog = ShortcutCheatsheetDialog(host)
+        self._shortcut_cheatsheet = dialog
+        shortcuts = tuple(getattr(self, "_cheatsheet_shortcuts", ()))
+        for sc in shortcuts:
+            if isValid(sc):
+                sc.setEnabled(False)
+
+        def _on_closed(_code: int = 0, dlg=dialog, prev=prev_focus) -> None:
+            for sc in shortcuts:
+                if isValid(sc):
+                    sc.setEnabled(True)
+            self._forget_shortcut_cheatsheet(dlg)
+            if prev is not None and isValid(prev) and prev.isVisible():
+                prev.setFocus(Qt.FocusReason.OtherFocusReason)
+
+        dialog.finished.connect(_on_closed)
+        dialog.open()
+        return True
+
+    def _forget_shortcut_cheatsheet(self, dialog) -> None:
+        from shiboken6 import isValid
+
+        if getattr(self, "_shortcut_cheatsheet", None) is dialog:
+            self._shortcut_cheatsheet = None
+        if isValid(dialog):
+            dialog.deleteLater()
 
     @property
     def server_mode_switch_requested(self) -> bool:

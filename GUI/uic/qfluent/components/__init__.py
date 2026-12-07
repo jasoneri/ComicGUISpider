@@ -32,6 +32,8 @@ _lazy = {
     # busy_ring.py → qfluentwidgets ProgressRing，只有 webdav/工具页要
     'BusyRingHost': '.busy_ring',
     'DualBusyRingHost': '.busy_ring',
+    # shortcut_cheatsheet.py → 仅在用户按 ? / Ctrl+/ 时按需加载
+    'ShortcutCheatsheetDialog': '.shortcut_cheatsheet',
 }
 
 

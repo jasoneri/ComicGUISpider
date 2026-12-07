@@ -6,11 +6,12 @@ from qfluentwidgets import (
     InfoBar,
     InfoBarPosition,
     ListWidget,
-    MessageBoxBase,
     PushButton,
     SubtitleLabel,
 )
+from shiboken6 import isValid
 
+from GUI.uic.qfluent.components.in_window_dialog import InWindowModalLayer
 from utils.subscription import (
     FEATURE_KIND_ARTIST,
     FEATURE_KIND_TAG,
@@ -21,13 +22,13 @@ from utils.subscription.check_state import BookCheckState, CheckStateStore, reca
 from utils.subscription.library import LocalLibraryStore
 
 
-class FollowFeatureDialog(MessageBoxBase):
+class FollowFeatureDialog(InWindowModalLayer):
 
     def __init__(self, seeds, parent):
         super().__init__(parent)
-        self.title_label = SubtitleLabel("追踪作者 / 标签", self)
+        self.title_label = SubtitleLabel("追踪作者 / 标签", self.widget)
         self.viewLayout.addWidget(self.title_label)
-        self.seed_list = ListWidget(self)
+        self.seed_list = ListWidget(self.widget)
         for site, kind, value in seeds:
             item = QListWidgetItem(f"{kind}: {value}  ({site})")
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
@@ -57,6 +58,7 @@ class FollowController:
         self.store = store or SubscriptionStore()
         self.check_state_store = check_state_store or CheckStateStore()
         self._pending_first_check = set()
+        self._feature_dialog: FollowFeatureDialog | None = None
 
     def reset(self):
         self._pending_first_check.clear()
@@ -122,10 +124,17 @@ class FollowController:
         seeds = self._single_book_feature_seeds(book)
         if not seeds:
             self._show_info("该书没有可追踪的作者/标签")
-            return
+            return None
+        if self._feature_dialog is not None and isValid(self._feature_dialog):
+            self._feature_dialog.reject()
         dialog = FollowFeatureDialog(seeds, self._toast_parent().window())
-        if not dialog.exec():
-            return
+        self._feature_dialog = dialog
+        dialog.accepted.connect(lambda dlg=dialog: self._apply_feature_dialog(dlg))
+        dialog.finished.connect(lambda _code=0, dlg=dialog: self._cleanup_feature_dialog(dlg))
+        dialog.open()
+        return dialog
+
+    def _apply_feature_dialog(self, dialog: FollowFeatureDialog) -> None:
         checked = dialog.checked_seeds()
         if not checked:
             return
@@ -143,6 +152,12 @@ class FollowController:
         if added:
             self.store.save(cfg)
         self._show_success(f"已追踪 {added} 个作者/标签特征")
+
+    def _cleanup_feature_dialog(self, dialog: FollowFeatureDialog) -> None:
+        if self._feature_dialog is dialog:
+            self._feature_dialog = None
+        if isValid(dialog):
+            dialog.deleteLater()
 
     @staticmethod
     def _single_book_feature_seeds(book) -> list[tuple[str, str, str]]:
