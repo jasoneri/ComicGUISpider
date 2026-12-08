@@ -37,7 +37,7 @@ jobs:
         uv venv .venv-smoke
         source .venv-smoke/bin/activate
         uv pip install dist/*.whl
-        uv run .github/scripts/smoke_wheel.py
+        (cd /tmp && python "$GITHUB_WORKSPACE/.github/scripts/smoke_wheel.py")
 
     - name: Publish to PyPI
       run: uv publish
