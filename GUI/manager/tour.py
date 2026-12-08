@@ -269,7 +269,6 @@ class _AdvExpandMock:
         }
         if hasattr(adv, "set_expanded_immediate"):
             adv.set_expanded_immediate(True)
-            self._conf_dia.advBtn.setChecked(True)
             _activate_widget_layouts(adv, self._conf_dia)
             return
         self._conf_dia.completerEdit.setMaximumHeight(100)
@@ -433,12 +432,9 @@ class _SearchSuggestPreviewMock:
         hist_tab.setObjectName("CgsTourSuggestTabActive")
         preset_tab = QLabel(t("搜索预设"), card)
         preset_tab.setObjectName("CgsTourSuggestTabMuted")
-        syntax_hint = QLabel("Syntax Tips" if is_en else "语法速查", card)
-        syntax_hint.setObjectName("CgsTourSuggestHintBadge")
         pivot_row.addWidget(hist_tab)
         pivot_row.addWidget(preset_tab)
         pivot_row.addStretch(1)
-        pivot_row.addWidget(syntax_hint)
         vbox.addLayout(pivot_row)
 
         divider = QFrame(card)
@@ -449,7 +445,7 @@ class _SearchSuggestPreviewMock:
         samples = (
             ("C108", "wnacg"),
             (t("コタコさん"), "wnacg"),
-            ("tag:full_color", "Hitomi"),
+            (t("单行本合集"), "wnacg"),
         )
         for idx, (term, badge) in enumerate(samples):
             row = QFrame(card)
@@ -458,15 +454,12 @@ class _SearchSuggestPreviewMock:
             hbox = QHBoxLayout(row)
             hbox.setContentsMargins(8, 4, 8, 4)
             hbox.setSpacing(8)
-            ic = IconWidget(FIF.HISTORY if idx < 2 else FIF.TAG, row)
-            ic.setFixedSize(12, 12)
             lbl = BodyLabel(term, row)
             lbl.setObjectName("CgsTourSuggestRowText")
             badge_lbl = CaptionLabel(badge, row)
             badge_lbl.setObjectName("CgsTourSuggestRowBadge")
             close_lbl = QLabel("×", row)
             close_lbl.setObjectName("CgsTourSuggestRowClose")
-            hbox.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
             hbox.addWidget(lbl, 1, Qt.AlignmentFlag.AlignVCenter)
             hbox.addWidget(badge_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
             hbox.addWidget(close_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -551,7 +544,18 @@ class _MockTaskCard(QFrame):
         "border-radius: 3px;"
     )
 
-    def __init__(self, parent, *, title: str, pages: int, percent: int, cover_res: str, show_share: bool):
+    def __init__(
+        self,
+        parent,
+        *,
+        title: str,
+        pages: int,
+        percent: int,
+        cover_res: str,
+        show_share: bool,
+        state_text: str = "",
+        show_menu: bool = False,
+    ):
         super().__init__(parent)
         self.setObjectName("CgsTourMockTaskCard")
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -570,21 +574,31 @@ class _MockTaskCard(QFrame):
 
         self.folder_btn = TransparentToolButton(FIF.FOLDER.icon(Theme.DARK), self.cover_label)
         self.link_btn = TransparentToolButton(FIF.LINK.icon(Theme.DARK), self.cover_label)
-        self.share_btn = TransparentToggleToolButton(CgsIcon.MAIN_ADD, self)
-        for btn in (self.folder_btn, self.link_btn, self.share_btn):
+        self.reader_btn = TransparentToolButton(FIF.LIBRARY.icon(Theme.DARK), self.cover_label)
+        self.menu_btn = TransparentToolButton(FIF.MORE.icon(Theme.DARK), self.cover_label)
+        self.share_btn = TransparentToggleToolButton(CgsIcon.MAIN_ADD, self.cover_label)
+        for btn in (self.folder_btn, self.link_btn, self.reader_btn, self.menu_btn, self.share_btn):
             btn.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
             btn.setFixedSize(self.ACTION_SIZE, self.ACTION_SIZE)
             btn.setIconSize(QSize(12, 12))
         pill_qss = "TransparentToolButton { background: rgba(20, 20, 20, 0.55); border-radius: 3px; }"
-        for btn in (self.folder_btn, self.link_btn):
+        for btn in (self.folder_btn, self.link_btn, self.reader_btn, self.menu_btn):
             setCustomStyleSheet(btn, pill_qss, pill_qss)
         self.share_btn.setVisible(show_share)
+        self.reader_btn.setVisible(show_share)
+        self.menu_btn.setVisible(show_menu)
         if show_share:
             self.share_btn.setChecked(True)
 
         self.page_badge = QLabel(f"{pages}P", self.cover_label)
         self.page_badge.setStyleSheet(self.PAGE_BADGE_STYLE)
         self.page_badge.adjustSize()
+
+        self.state_badge = QLabel(state_text, self.cover_label)
+        self.state_badge.setStyleSheet(self.PAGE_BADGE_STYLE)
+        self.state_badge.setVisible(bool(state_text))
+        if state_text:
+            self.state_badge.adjustSize()
 
         self.progress_bar = ProgressBar(self.cover_label)
         self.progress_bar.setTextVisible(False)
@@ -610,10 +624,21 @@ class _MockTaskCard(QFrame):
         for w in (self.folder_btn, self.link_btn, self.page_badge):
             w.move(curr_x, badge_y)
             curr_x += w.width() + self.BADGE_SPACING
-        self.share_btn.move(self.BADGE_MARGIN + 4, self.BADGE_MARGIN + 4)
+        if state_text:
+            state_y = max(self.BADGE_MARGIN, badge_y - self.state_badge.height() - self.BADGE_SPACING)
+            self.state_badge.move(self.BADGE_MARGIN, state_y)
+        self.share_btn.move(self.BADGE_MARGIN, self.BADGE_MARGIN)
+        reader_x = self.BADGE_MARGIN + (self.ACTION_SIZE + self.BADGE_SPACING if show_share else 0)
+        self.reader_btn.move(reader_x, self.BADGE_MARGIN)
+        self.menu_btn.move(self.COVER_WIDTH - self.ACTION_SIZE - self.BADGE_MARGIN, self.BADGE_MARGIN)
         self.progress_bar.raise_()
         if show_share:
             self.share_btn.raise_()
+            self.reader_btn.raise_()
+        if show_menu:
+            self.menu_btn.raise_()
+        if state_text:
+            self.state_badge.raise_()
 
 
 class _TaskPanelMock:
@@ -661,12 +686,13 @@ class _TaskPanelMock:
         task_mgr = getattr(self._gui, "task_mgr", None)
         has_grouped_sections = bool(getattr(task_mgr, "sections", ()))
         if flow_layout.count() == 0 and not has_grouped_sections:
+            rate_limited = t("限流重试中")
             samples = (
-                (t("示例本子 · 已完成"), 24, 100, ":/teach.png", True),
-                (t("示例连载 · 第 12 话"), 36, 68, ":/ags/guide.png", False),
-                (t("示例画集 · 精选"), 18, 30, ":/CGS-logo.png", False),
+                (t("示例本子 · 已完成"), 24, 100, ":/teach.png", True, "", False),
+                (t("示例连载 · 第 12 话"), 36, 68, ":/ags/guide.png", False, rate_limited, True),
+                (t("示例画集 · 精选"), 18, 30, ":/CGS-logo.png", False, "", False),
             )
-            for title, pages, pct, cover_res, show_share in samples:
+            for title, pages, pct, cover_res, show_share, state_text, show_menu in samples:
                 card = _MockTaskCard(
                     scroll_content,
                     title=title,
@@ -674,6 +700,8 @@ class _TaskPanelMock:
                     percent=pct,
                     cover_res=cover_res,
                     show_share=show_share,
+                    state_text=state_text,
+                    show_menu=show_menu,
                 )
                 flow_layout.addWidget(card)
                 card.show()
@@ -728,12 +756,106 @@ class _TaskPanelMock:
             self._gui._persist_ready = saved["persist_ready"]
 
 
+class _CompactHeaderTourGuard:
+    """Temporarily expand MainWindow height during tour when compactHeader=True."""
+
+    MIN_TOUR_HEIGHT = 360
+
+    def __init__(self, gui: "SpiderGUI"):
+        self._gui = gui
+        self._saved: dict[str, typing.Any] | None = None
+        self._pending_restore = False
+
+    def ensure_expanded(self) -> None:
+        self._pending_restore = False
+        if not isValid(self._gui) or self._gui.height() >= self.MIN_TOUR_HEIGHT:
+            return
+        if self._saved is None:
+            show_area = getattr(self._gui, "showArea", None)
+            self._saved = {
+                "min_size": self._gui.minimumSize(),
+                "height": self._gui.height(),
+                "show_area_visible": None if show_area is None else (not show_area.isHidden()),
+                "persist_ready": getattr(self._gui, "_persist_ready", False),
+            }
+            if hasattr(self._gui, "_persist_ready"):
+                self._gui._persist_ready = False
+            if show_area is not None and show_area.isHidden():
+                show_area.setVisible(True)
+            min_sz = self._gui.minimumSize()
+            target_h = min(self.MIN_TOUR_HEIGHT, self._gui.maximumHeight())
+            if min_sz.height() > target_h:
+                self._gui.setMinimumSize(min_sz.width(), target_h)
+            self._gui.resize(self._gui.width(), target_h)
+            _activate_widget_layouts(
+                getattr(self._gui, "frame", None),
+                getattr(self._gui, "funcGroupBox", None),
+                getattr(self._gui, "centralwidget", None),
+            )
+
+    def _restore_now(self) -> None:
+        if self._saved is None:
+            return
+        saved = self._saved
+        self._saved = None
+        self._pending_restore = False
+        if isValid(self._gui):
+            show_area = getattr(self._gui, "showArea", None)
+            if show_area is not None and saved["show_area_visible"] is not None:
+                show_area.setVisible(saved["show_area_visible"])
+            self._gui.setMinimumSize(saved["min_size"])
+            self._gui.resize(self._gui.width(), saved["height"])
+            _activate_widget_layouts(
+                getattr(self._gui, "frame", None),
+                getattr(self._gui, "funcGroupBox", None),
+                getattr(self._gui, "centralwidget", None),
+            )
+            timer = getattr(self._gui, "_geometry_persist_timer", None)
+            if timer is not None and timer.isActive():
+                timer.stop()
+            if hasattr(self._gui, "_persist_ready"):
+                self._gui._persist_ready = saved["persist_ready"]
+
+    def _flush_deferred_restore(self) -> None:
+        if self._pending_restore:
+            self._restore_now()
+
+    def maybe_restore(self) -> None:
+        if self._saved is None:
+            return
+        overlay = getattr(self._gui, "_tour_overlay", None)
+        if overlay is not None and isValid(overlay):
+            if overlay.is_running:
+                return
+            self._restore_now()
+            return
+        self._pending_restore = True
+        from GUI.core.timer import safe_single_shot
+        safe_single_shot(0, self._flush_deferred_restore)
+
+
 def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
     """Build the 8-step SpiderGUI main-window tour with live mock previews for conditional chrome."""
+    compact_guard = _CompactHeaderTourGuard(gui)
     suggest_mock = _SearchSuggestPreviewMock(gui)
     site_tools_mock = _SiteToolsMock(gui)
     progress_mock = _ProgressBarMock(gui)
     task_panel_mock = _TaskPanelMock(gui)
+
+    def _wrap_enter(fn=None):
+        def _run():
+            compact_guard.ensure_expanded()
+            if fn is not None:
+                fn()
+        return _run
+
+    def _wrap_leave(fn=None):
+        def _run():
+            if fn is not None:
+                fn()
+            compact_guard.maybe_restore()
+        return _run
+
     return [
         TourStep(
             step_id="main_site",
@@ -741,10 +863,12 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
             title=t("选择漫画站点与测速胶囊"),
             body=t(
                 "+ 先在这里选择目标漫画站，选定后会自动检测网络环境并在右侧亮出延迟胶囊\n"
-                "+ 点测速胶囊可切换直连 / 代理并重测，底部状态栏会提示当前站点的专属搜索语法\n"
-                "+ 换站前需先点右侧重置按钮解锁，常用站点可在配置里精简显隐"
+                "+ 点测速胶囊弹出测速卡片，可一键切换直连 / 代理或重测；悬停搜索框时底部状态栏会提示该站搜索语法\n"
+                "+ 换站前需先点最右工具栏底部重置按钮解锁，常用站点可在配置「选站显隐」精简"
             ),
             preferred_placement="top",
+            on_enter=_wrap_enter(),
+            on_leave=_wrap_leave(),
             target_resolver=lambda: _main_site_target(gui),
         ),
         TourStep(
@@ -752,13 +876,13 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
             icon=FIF.SEARCH,
             title=t("搜索、实时联想与右键收藏"),
             body=t(
-                "+ 聚焦或输入时弹出统一联想面板，支持在「搜索历史」与「搜索预设」标签间切换并速查站点语法\n"
-                "+ 输入关键词后直接按回车，或点右侧「搜索并预览」打开结果页\n"
-                "+ 在搜索框内右键，可快速拉取当前站点线上收藏"
+                "+ 选站后左键点击或输入即弹出联想面板，可在「搜索历史」与「搜索预设（含语法速查）」间切换\n"
+                "+ 输入后按回车，或点右侧出现的「搜索并预览」按钮打开结果页\n"
+                "+ 选站后在搜索框内右键，可选择「拉取线上收藏」"
             ),
             preferred_placement="top",
-            on_enter=suggest_mock.enter,
-            on_leave=suggest_mock.leave,
+            on_enter=_wrap_enter(suggest_mock.enter),
+            on_leave=_wrap_leave(suggest_mock.leave),
             on_theme_changed=suggest_mock.apply_theme,
             target_resolver=lambda: _main_search_target(gui, suggest_mock),
         ),
@@ -772,8 +896,8 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
                 "+ 绿「聚合搜」/ 橙「剪贴板」/ 紫「Hitomi」：选中对应支持站点时自动亮出"
             ),
             preferred_placement="top",
-            on_enter=site_tools_mock.enter,
-            on_leave=site_tools_mock.leave,
+            on_enter=_wrap_enter(site_tools_mock.enter),
+            on_leave=_wrap_leave(site_tools_mock.leave),
             target_resolver=lambda: _main_site_tools_target(gui),
         ),
         TourStep(
@@ -786,6 +910,8 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
                 "+ 在内置预览页右键，还能切换「订阅选择模式」批量追更"
             ),
             preferred_placement="top",
+            on_enter=_wrap_enter(),
+            on_leave=_wrap_leave(),
             target_resolver=lambda: gui.pageFrame,
         ),
         TourStep(
@@ -794,10 +920,12 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
             title=t("扩展工具工作区"),
             body=t(
                 "+ 点这里打开工具工作区，集中管理 recordTool、订阅追更与 WebDAV 推送\n"
-                "+ 切到 addons 页可一键联动 redViewer、以图搜漫或添加自定义工具\n"
+                "+ 切到 addons 页可一键联动 redViewer、acggr、以图搜源（R18 站点）或添加自定义工具\n"
                 "+ 聚合搜索、Hitomi 标签筛选等进阶工具会按所选站点自动挂载"
             ),
             preferred_placement="top",
+            on_enter=_wrap_enter(),
+            on_leave=_wrap_leave(),
             target_resolver=lambda: gui.rvBtn,
         ),
         TourStep(
@@ -810,19 +938,21 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
                 "+ 改完配置或换站前，点最下方重置按钮即可重新开始"
             ),
             preferred_placement="left",
+            on_enter=_wrap_enter(),
+            on_leave=_wrap_leave(),
             target_resolver=lambda: gui.toolWidget,
         ),
         TourStep(
             step_id="main_progress",
             icon=FIF.DOWNLOAD,
-            title=t("下载进度与快捷按钮（下载时出现）"),
+            title=t("下载进度与快捷操作"),
             body=t(
-                "+ 开始下载后进度条实时推进，左侧箭头可展开下方任务板\n"
-                "+ 右侧依次为：分享（完结勾选后出现）、创可贴「补漏页」、扫帚「清空」"
+                "+ 开始下载后进度条实时推进，左侧展开图标（⤢）可展开下方任务板\n"
+                "+ 右侧依次为：分享（勾选已完成卡片「+」后出现）、创可贴「补漏页」、扫帚「清空」"
             ),
             preferred_placement="top",
-            on_enter=progress_mock.enter,
-            on_leave=progress_mock.leave,
+            on_enter=_wrap_enter(progress_mock.enter),
+            on_leave=_wrap_leave(progress_mock.leave),
             target_resolver=lambda: _main_progress_target(gui),
         ),
         TourStep(
@@ -831,12 +961,12 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
             title=t("任务板与卡片快捷操作"),
             body=t(
                 "+ 展开任务板后每张卡片独立显示封面、页数、限流/重试状态徽标与实时进度（绿条即完成）\n"
-                "+ 悬停封面可呼出本地目录、源站、阅读器直达与队列菜单，完成后左上「+」可勾选分享\n"
+                "+ 封面左下常驻本地目录与源站按钮，完成后左上可现「+」分享与阅读器直达，悬停右上「…」开队列菜单\n"
                 "+ 配置窗支持切换「任务面板按站点分组」，随时可在「使用手册」下拉菜单回放指引"
             ),
             preferred_placement="top",
-            on_enter=task_panel_mock.enter,
-            on_leave=task_panel_mock.leave,
+            on_enter=_wrap_enter(task_panel_mock.enter),
+            on_leave=_wrap_leave(task_panel_mock.leave),
             target_resolver=lambda: gui.scroll_area,
         ),
     ]
@@ -871,7 +1001,7 @@ class _DescFlyoutPreviewMock:
             f"QFrame#CgsTourDescFlyoutRow {{"
             f"  background: {hover_bg}; border-radius: 5px;"
             f"}}"
-            f"QLabel#CgsTourDescFlyoutLabel {{ color: {text_color}; font-size: 12px; }}"
+            f"QLabel#CgsTourDescFlyoutLabel {{ color: {text_color}; font-size: 11px; }}"
         )
         card.update()
 
@@ -883,8 +1013,8 @@ class _DescFlyoutPreviewMock:
         card.setObjectName("CgsTourDescFlyoutPreview")
         card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         vbox = QVBoxLayout(card)
-        vbox.setContentsMargins(4, 5, 4, 5)
-        vbox.setSpacing(3)
+        vbox.setContentsMargins(3, 4, 3, 4)
+        vbox.setSpacing(2)
         for idx, (ico, text) in enumerate((
             (FIF.HOME, t("回放指引 · 主界面")),
             (FIF.SETTING, t("回放指引 · 配置窗")),
@@ -895,10 +1025,10 @@ class _DescFlyoutPreviewMock:
             if idx == 0:
                 row.setObjectName("CgsTourDescFlyoutRow")
             hbox = QHBoxLayout(row)
-            hbox.setContentsMargins(6, 4, 6, 4)
-            hbox.setSpacing(6)
+            hbox.setContentsMargins(4, 3, 5, 3)
+            hbox.setSpacing(4)
             ic = IconWidget(ico, row)
-            ic.setFixedSize(13, 13)
+            ic.setFixedSize(11, 11)
             lbl = BodyLabel(text, row)
             lbl.setObjectName("CgsTourDescFlyoutLabel")
             hbox.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -970,15 +1100,20 @@ def build_conf_tour_steps(conf_dia: "ConfDialog") -> list[TourStep]:
                 "+ 绑定 Ditto / Maccy 剪贴板库后，可把复制的车号或链接批量读入"
             ),
             preferred_placement="bottom",
-            target_resolver=lambda: (conf_dia.dledHandleBox, conf_dia.clipDbBtn),
+            target_resolver=lambda: (
+                conf_dia.dledHandleLabel,
+                conf_dia.dledHandleBox,
+                conf_dia.clipDbBtn,
+                conf_dia.clip_read_numEdit,
+            ),
         ),
         TourStep(
             step_id="conf_adv",
             icon=FIF.MORE,
-            title=t("高级设置（Cookies / 后处理 / 交互偏好）"),
+            title=t("其他设置（Cookies / 格式转换 / 偏好开关）"),
             body=t(
-                "+ 上两栏支持 Cookies 诊断弹窗、自定义映射与标题重映射规则，中间行设语言与 PyPI 源\n"
-                "+ 下方提供图片压缩转 WebP/AVIF、坏图跳过、ComicInfo.xml 生成，以及紧凑悬浮舱与按站点分组"
+                "+ 上两栏支持 Cookies 诊断弹窗、映射与标题重映射规则；中间行设语言、PyPI 源与图片压缩（WebP/AVIF）\n"
+                "+ 底部 6 宫格可切：跳过开发版、展示拷贝单行本、坏图跳过、生成 ComicInfo.xml、紧凑悬浮舱与按站点分组"
             ),
             preferred_placement="top",
             on_enter=adv_mock.enter,
@@ -1049,11 +1184,26 @@ def _build_domain_rclick_demo_html(dark: bool) -> str:
         badge_fg = "#4338ca"
         hint_fg = "#64748b"
 
+    html_lang = get_language().replace("_", "-")
+    doc_title = t("发布页域名演示")
+    badge_text = t("发布页演示 · 内地域名列表")
+    heading_text = t("最新可用内地域名")
+    sub_text = t(
+        "以下为演示用的发布页内容，实际请按当前站点的发布页为准："
+    )
+    line1_tag = t("线路 1")
+    line2_tag = t("线路 2")
+    backup_tag = t("备用线路")
+    hint_text = t(
+        "鼠标拖选蓝色区域中的 1 个或多个域名，"
+        "再点鼠标右键触发批量测速。"
+    )
+
     return f"""<!doctype html>
-<html lang="zh-CN">
+<html lang="{html_lang}">
 <head>
 <meta charset="utf-8">
-<title>发布页域名演示</title>
+<title>{doc_title}</title>
 <style>
 *{{margin:0;padding:0;box-sizing:border-box}}
 body{{
@@ -1089,15 +1239,15 @@ body{{
 </head>
 <body>
   <section class="pub-card">
-    <span class="pub-badge">发布页演示 · 内地域名列表</span>
-    <h2 class="pub-title">最新可用内地域名</h2>
-    <p class="pub-sub">以下为演示用的发布页内容，实际请按当前站点的发布页为准：</p>
+    <span class="pub-badge">{badge_text}</span>
+    <h2 class="pub-title">{heading_text}</h2>
+    <p class="pub-sub">{sub_text}</p>
     <div class="domain-list">
-      <div class="domain-row"><span class="selected-text">jm-cn1.example.com</span><span class="domain-tag">线路 1</span></div>
-      <div class="domain-row"><span class="selected-text">jm-cn2.example.com</span><span class="domain-tag">线路 2</span></div>
-      <div class="domain-row"><span>jm-cn3.example.com</span><span class="domain-tag">备用线路</span></div>
+      <div class="domain-row"><span class="selected-text">jm-cn1.example.com</span><span class="domain-tag">{line1_tag}</span></div>
+      <div class="domain-row"><span class="selected-text">jm-cn2.example.com</span><span class="domain-tag">{line2_tag}</span></div>
+      <div class="domain-row"><span>jm-cn3.example.com</span><span class="domain-tag">{backup_tag}</span></div>
     </div>
-    <p class="pub-hint">鼠标拖选蓝色区域中的 1 个或多个域名，再点鼠标右键触发批量测速。</p>
+    <p class="pub-hint">{hint_text}</p>
   </section>
 </body>
 </html>"""
@@ -1207,6 +1357,18 @@ class _BrowserTourMockSession:
                 "#tour-u2",
                 pages="42P",
                 lang=t("中文"),
+            ).replace(
+                'class="card-favorite-btn ui-bookmark"',
+                'class="card-favorite-btn ui-bookmark is-favorited"',
+                1,
+            ).replace(
+                'aria-pressed="false"',
+                'aria-pressed="true"',
+                1,
+            ).replace(
+                '<input class="card-favorite-input" type="checkbox"',
+                '<input class="card-favorite-input" type="checkbox" checked',
+                1,
             )
             manga1 = El("manga").create(
                 "tour_l1",
@@ -1286,14 +1448,16 @@ class _BrowserTourMockSession:
         self.hide_card_rclick_preview()
         self._set_floating_preview_mode(False)
         dark = isDarkTheme()
-        if self._rclick_path is None or not self._rclick_path.exists() or self._cached_theme.get("rclick") != dark:
+        lang = get_language()
+        cache_key = (dark, lang)
+        if self._rclick_path is None or not self._rclick_path.exists() or self._cached_theme.get("rclick") != cache_key:
             temp_p.mkdir(exist_ok=True)
             with tempfile.NamedTemporaryFile(
                 prefix="tourRclick", suffix=".html", delete=False, dir=temp_p
             ) as fp:
                 fp.write(_build_domain_rclick_demo_html(dark).encode("utf-8"))
                 self._rclick_path = self._register_temp_file(pathlib.Path(fp.name))
-            self._cached_theme["rclick"] = dark
+            self._cached_theme["rclick"] = cache_key
         self._load_local_html(self._rclick_path, "rclick")
         self._show_rclick_preview()
 
@@ -1363,12 +1527,18 @@ class _BrowserTourMockSession:
     def _show_card_rclick_preview(self) -> None:
         if not isValid(self._browser):
             return
-        if self.card_rclick_menu is not None and self.card_rclick_submenu is not None:
+        lang = get_language()
+        if (
+            self.card_rclick_menu is not None
+            and self.card_rclick_submenu is not None
+            and getattr(self, "_card_rclick_lang", None) == lang
+        ):
             self._apply_card_rclick_theme()
             self._position_card_rclick_preview()
             self.card_rclick_menu.show()
             self.card_rclick_submenu.show()
             return
+        self.hide_card_rclick_preview()
 
         preset_menu_title = t("加入搜索预设")
 
@@ -1422,6 +1592,7 @@ class _BrowserTourMockSession:
         self._card_rclick_menu = menu
         self._card_rclick_submenu = submenu
         self._card_rclick_preset_row = preset_row
+        self._card_rclick_lang = lang
         self._apply_card_rclick_theme()
         menu.adjustSize()
         submenu.adjustSize()
@@ -1482,11 +1653,17 @@ class _BrowserTourMockSession:
     def _show_rclick_preview(self) -> None:
         if not isValid(self._browser):
             return
-        if self._rclick_preview is not None and isValid(self._rclick_preview):
+        lang = get_language()
+        if (
+            self._rclick_preview is not None
+            and isValid(self._rclick_preview)
+            and getattr(self, "_rclick_preview_lang", None) == lang
+        ):
             self._apply_rclick_preview_theme()
             self._position_rclick_preview(self._rclick_preview)
             self._rclick_preview.show()
             return
+        self.hide_rclick_preview()
         card = QFrame(self._browser)
         card.setObjectName("CgsTourPublishRClickPreview")
         card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -1513,6 +1690,7 @@ class _BrowserTourMockSession:
         vbox.addWidget(row)
 
         self._rclick_preview = card
+        self._rclick_preview_lang = lang
         self._apply_rclick_preview_theme()
         card.adjustSize()
         self._position_rclick_preview(card)
@@ -1646,9 +1824,9 @@ def build_browser_tour_steps(
             icon=FIF.TILES,
             title=t("两种预览卡片选择（单本 / 章节）"),
             body=t(
-                "+ 上方「无章节选择区域」为单本直下卡，勾选即可加入下载队列\n"
+                "+ 上方「无章节选择区域」为单本直下卡，勾选后点右上蓝色下载按钮入队\n"
                 "+ 下方「章节选择区域」为连载漫画卡，点开按话勾选并直观标出缺话断档\n"
-                "+ 卡片右上书签可一键加入本地收藏"
+                "+ 悬停卡片右上书签可一键加入本地收藏（金色表示已收藏）"
             ),
             preferred_placement="right",
             on_enter=sess.show_fix_cards,
@@ -1674,7 +1852,7 @@ def build_browser_tour_steps(
             icon=FIF.DOWNLOAD,
             title=t("确认下载、批量防误触与登录保存条"),
             body=t(
-                "+ 勾选好单本或章节后点蓝色下载图标入队（超过阈值会弹批量确认防误触）\n"
+                "+ 勾选好单本或章节后点蓝色下载图标入队（勾选超 100 话会弹批量确认防误触）\n"
                 "+ 左侧复制按钮可批量复制未完成链接；登录模式下顶部会出现保存 Cookies 横幅"
             ),
             preferred_placement="bottom",
@@ -1720,7 +1898,7 @@ def build_browser_tour_steps(
             body=t(
                 "+ 在发布页用鼠标拖选一个或多个内地线路域名（如图中蓝色高亮）\n"
                 "+ 在选中文本上点右键 → 点击「选中内地域名进行检测」\n"
-                "+ 程序会自动并发测速，弹出绿/红徽章并把最快域名写入本地缓存"
+                "+ 程序会并发检测可用性，弹出绿/红徽章并将可用域名写入本地缓存"
             ),
             preferred_placement="right",
             on_enter=sess.show_domain_rclick,
@@ -2254,14 +2432,14 @@ def _tool_sub_side_target(win: "ToolWorkspaceWindow"):
     sr = _widget_rect_in(win, sub.side_panel)
     if sr is None:
         return sub.header_shell
-    slice_h = min(380, max(240, int(win.height() * 0.50)))
+    slice_h = min(320, max(220, int(win.height() * 0.42)))
     return QRect(sr.left(), sr.top(), sr.width(), min(slice_h, sr.height()))
 
 
 def _tool_addons_builtin_target(win: "ToolWorkspaceWindow"):
     addons = win.addons_interface
     targets = [
-        w for w in (addons.rvCell, addons.acggrCell, addons.sauceCell)
+        w for w in (addons.toolbar_shell, addons.rvCell, addons.acggrCell, addons.sauceCell)
         if w is not None and isValid(w) and w.isVisible()
     ]
     return tuple(targets) if targets else addons
@@ -2330,7 +2508,7 @@ def build_tool_tour_steps(
             icon=FIF.PLAY,
             title=t("aggrSearch · 繁简筛选与核对运行"),
             body=t(
-                "+ 上方筛选框支持繁简互通实时过滤待搜条目，右侧可逐条勾选、微调或点 × 重置原文本\n"
+                "+ 左下分隔线下的筛选框支持繁简互通实时过滤待搜条目，右侧可逐条勾选、微调或点 ↩ 还原原文本\n"
                 "+ 核对无误后点底部「运行」，一次性并行跑完所有搜索"
             ),
             preferred_placement="bottom",
@@ -2342,8 +2520,8 @@ def build_tool_tour_steps(
             icon=FIF.TAG,
             title=t("hitomiTool · 分类语言与标签标记"),
             body=t(
-                "+ 依次挑分类、首字母、语言与标签行，支持为标签打关注/屏蔽/配色标记\n"
-                "+ 可一键同步关注预设、启用屏蔽过滤或重置筛选，点选标签实时同步到底部路径栏"
+                "+ 挑分类、首字母、语言并在表格挑标签，点击「标记」列或双击行可设关注/屏蔽/配色\n"
+                "+ 支持一键「关注词写入预设」、勾选「应用屏蔽词 (-tag)」或「重置筛选」，结果实时同步到底部（当前为演示数据）"
             ),
             preferred_placement="bottom",
             on_enter=sess.prepare_hitomi,
@@ -2354,9 +2532,9 @@ def build_tool_tour_steps(
             icon=FIF.SCROLL,
             title=t("hitomiTool · 隐藏排序与全站排行"),
             body=t(
-                "+ 点右侧卷轴图标展开隐藏排序：按时间 date 或热度 popular（日/周/月/年）\n"
-                "+ 点左侧移除图标（−）可隐藏标签表并强制排序，直接刷全站热榜\n"
-                "+ 排序条件会实时拼进下方检索路径，不选标签也能直接搜"
+                "+ 点最右排序箭头图标（⇅）展开隐藏排序：按时间 date 或热度 popular（today/week/month/year）\n"
+                "+ 点其左侧减号图标（⊖）可隐藏标签表并强制排序，不选标签也能直接刷全站热榜\n"
+                "+ 排序条件会实时拼进下方检索路径"
             ),
             preferred_placement="bottom",
             on_enter=sess.show_hitomi_orderby,
@@ -2368,8 +2546,8 @@ def build_tool_tour_steps(
             icon=FIF.SEND,
             title=t("hitomiTool · 路径组装与发送"),
             body=t(
-                "+ 左侧实时拼出检索路径与作品数，右侧可复制或存进补全预设\n"
-                "+ 搜索下拉直查萌娘/Danbooru 等外站，最右蓝色按钮回主窗开搜"
+                "+ 左侧实时拼出检索路径、右上显示作品数；右下「标记」可给选中标签标星/屏蔽/配色，右侧按钮支持复制或存进补全预设\n"
+                "+ 搜索下拉可直查萌娘/Danbooru 等外站，最右蓝色发送按钮填入主窗搜索框"
             ),
             preferred_placement="top",
             on_enter=sess.prepare_hitomi,
@@ -2382,9 +2560,9 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_sub_header",
             icon=FIF.HEART,
-            title=t("订阅 · 筛选、立刻检查与批量编辑"),
+            title=t("订阅 · 筛选、立即巡检与批量编辑"),
             body=t(
-                "+ 支持按站点或关键词实时筛选追更书库，可随时重置筛选、立刻检查或批量编辑多本书目\n"
+                "+ 支持按站点或关键词实时筛选追更书库，可随时「重置筛选」、「立即巡检」或「批量编辑」多本书目\n"
                 "+ 顶栏右侧提供预览导入、刷新书库与折叠/展开右侧配置栏"
             ),
             preferred_placement="bottom",
@@ -2400,8 +2578,8 @@ def build_tool_tour_steps(
             icon=FIF.DATE_TIME,
             title=t("订阅 · 调度周期、标签与子目录配置"),
             body=t(
-                "+ 选中卡片后可快捷切换上下本，单独调整该书的检查周期、时区、标签与专属子目录\n"
-                "+ 下方配置全局定时更新与分享卡片，供托盘后台自动追更"
+                "+ 选中卡片后可切换上下部，单独调整该书的调度周期、时区、标签与子目录\n"
+                "+ 下方「绑定档案」区可配站点代理、展开「默认调度周期」、发布分享链、添加订阅源并点底端「保存配置」"
             ),
             preferred_placement="bottom",
             on_enter=lambda: sess.prepare_subscribe(ensure_side_panel=True),
@@ -2413,7 +2591,7 @@ def build_tool_tour_steps(
             title=t("WebDAV · 连接配置与测速"),
             body=t(
                 "+ 填写 WebDAV 地址与账号密码，可按需开启代理开关\n"
-                "+ 改完先点测试图标验证读写，再点保存图标落盘生效"
+                "+ 改完先点「测试读写」验证读写，再点右侧保存图标落盘生效"
             ),
             preferred_placement="bottom",
             on_enter=sess.prepare_webdav,
@@ -2428,8 +2606,8 @@ def build_tool_tour_steps(
             icon=FIF.HISTORY,
             title=t("WebDAV · 书库勾选与推送历史"),
             body=t(
-                "+ 上方书库树勾选漫画或章节（支持按漫画/本子切换与重新扫描）\n"
-                "+ 底部一键上传选中、重推失败项，右侧历史图标查看批次记录"
+                "+ 上方书库树勾选漫画或章节（未选站点时支持切换漫画/本子，可随时重新扫描）\n"
+                "+ 底部点「上传选中」推送（失败时出现「重推失败项」），右侧历史图标查看批次记录"
             ),
             preferred_placement="top",
             on_enter=sess.prepare_webdav,
@@ -2444,7 +2622,7 @@ def build_tool_tour_steps(
             icon=FIF.TILES,
             title=t("addons · 内置联动工具格"),
             body=t(
-                "+ redViewer 与 acggr 点整格直接运行，右上双钮负责安装与清理\n"
+                "+ 顶部「映射规则」可管理标题重映射规则，redViewer 与 acggr 点整格直接运行（右上双钮负责安装与清理）\n"
                 "+ 选到 R18 站点时自动亮出 saucenao 格，一键以图搜源"
             ),
             preferred_placement="bottom",
