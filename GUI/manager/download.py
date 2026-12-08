@@ -6,10 +6,12 @@ from collections import deque
 from copy import deepcopy
 # from uuid import uuid4
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import Qt, QObject, Signal
 
 from ComicSpider.runtime import SpiderRuntimeThread
 from GUI.thread import WorkThread
+from GUI.manager.async_task import resolve_infobar_host
+from qfluentwidgets import InfoBar, InfoBarPosition
 from utils import conf
 from utils.protocol import SpiderDownloadJob
 from variables import SPIDERS, Spider
@@ -37,6 +39,31 @@ class DownloadRuntimeManager(QObject):
         self._submitted_task_infos: dict[str, tuple[int, object]] = {}
         self._batch_had_failures = False
         self._worker_signal_bindings: list[tuple[object, object]] = []
+        self._failure_notice: InfoBar | None = None
+
+    def show_failure_notice(self, error: str):
+        """US-001 direct-2026-12-05t182237: 下载失败提示不收起。
+
+        失败提示用常驻可手关的 InfoBar.error（duration=-1），直至用户手动关闭
+        或重新发起有效下载任务时撤下；同时保留 textBrowser 的 [DownloadFailed] 文本。
+        """
+        self.dismiss_failure_notice()
+        host = resolve_infobar_host(self.gui.infobar_surface())
+        self._failure_notice = InfoBar.error(
+            title="",
+            content=f"[DownloadFailed] {error}",
+            orient=Qt.Horizontal,
+            isClosable=True,
+            position=InfoBarPosition.TOP,
+            duration=-1,
+            parent=host,
+        )
+
+    def dismiss_failure_notice(self):
+        notice, self._failure_notice = self._failure_notice, None
+        if notice is not None:
+            with contextlib.suppress(RuntimeError):
+                notice.close()
 
     def start_runtime(self, site_index: int):
         if self.spider_runtime and self.spider_runtime.is_alive():
@@ -60,6 +87,8 @@ class DownloadRuntimeManager(QObject):
         effective_site_index = self.gui.chooseBox.currentIndex() if site_index is None else site_index
         if not self.has_active_download():
             self._batch_had_failures = False
+            # US-001: 重新发起有效下载任务时撤下上一轮的常驻失败提示。
+            self.dismiss_failure_notice()
         if not self.spider_runtime:
             self.start_runtime(effective_site_index)
 
@@ -224,6 +253,7 @@ class DownloadRuntimeManager(QObject):
             self._batch_had_failures = True
             if error:
                 self.gui.say(f"[DownloadFailed] {error}")
+                self.show_failure_notice(error)
         self.finish_job(job_id)
         if success and not self._batch_had_failures and not self.has_active_download():
             self.gui.crawl_end(imgs_path)

@@ -13,11 +13,13 @@ from itemadapter import ItemAdapter
 from scrapy import signals
 from scrapy.http import Request, Response
 from scrapy.http.request import NO_CALLBACK
+from scrapy.pipelines.files import FileException
 from scrapy.pipelines.images import ImagesPipeline, ImageException
 from scrapy.utils.defer import deferred_from_coro
 from twisted.internet.defer import DeferredSemaphore, maybeDeferred
 from twisted.internet.task import deferLater
 from twisted.internet.threads import deferToThread
+from twisted.python.failure import Failure
 
 from utils import conf, TaskObj, TasksObj
 from utils.core import sanitize_for_path
@@ -54,7 +56,26 @@ class ComicPipeline(ImagesPipeline):
     def from_crawler(cls, crawler):
         pipe = super(ComicPipeline, cls).from_crawler(crawler)
         pipe.page_naming = PageNamingMgr()
+        pipe.missing_pages = {}
+        pipe.err_flag = 0
         return pipe
+
+    def media_failed(self, failure, request, info):
+        try:
+            super().media_failed(failure, request, info)
+        except FileException as exc:
+            if str(exc) or failure.value is None:
+                raise
+            raise FileException(f"{type(failure.value).__name__}: {failure.value}") from failure.value
+
+    async def _check_media_to_download(self, request, info, item):
+        try:
+            return await super()._check_media_to_download(request, info, item)
+        except FileException:
+            # Expected media download/validation failure already logged by media_failed / media_downloaded.
+            # Parent MediaPipeline._process_request accepts FileInfo | Failure and caches/errbacks it
+            # without emitting redundant ERROR tracebacks via logger.exception().
+            return Failure()
 
     def get_media_requests(self, item, info):
         urls = ItemAdapter(item).get(self.images_urls_field, [])
@@ -134,7 +155,95 @@ class ComicPipeline(ImagesPipeline):
         percent = int((processed / total) * 100) if total else 0
         spider.emit(BarProgressEvent(job_id=getattr(spider, '_job_id', None), percent=percent))
         task_obj = TaskObj(item.get('uuid_md5'), item.get('page'), item['image_urls'][0])
+        self._clear_missing_page(spider, task_obj.taskid, task_obj.page)
         self._record_task_progress(spider, task_obj)
+
+    @staticmethod
+    def _format_failure_reason(results) -> str:
+        reasons = []
+        for ok, file_info in results:
+            if ok:
+                continue
+            if isinstance(file_info, Failure):
+                exc = file_info.value
+                if isinstance(exc, BaseException):
+                    text = str(exc).strip()
+                    if text:
+                        reason = text
+                    else:
+                        cause = exc.__cause__ or exc.__context__
+                        reason = f"{type(cause).__name__}: {cause}" if cause is not None else type(exc).__name__
+                else:
+                    reason = str(file_info.getErrorMessage() or file_info)
+            else:
+                reason = str(file_info)
+            if reason and reason not in reasons:
+                reasons.append(reason)
+        return "; ".join(reasons) if reasons else "no-media-request"
+
+    def _register_missing_page(self, spider, item, results) -> dict:
+        adapter = ItemAdapter(item)
+        taskid = adapter.get('uuid_md5')
+        page = adapter.get('page')
+        urls = adapter.get(self.images_urls_field, []) or []
+        url = urls[0] if urls else None
+        reason = self._format_failure_reason(results)
+        record = {
+            'taskid': taskid,
+            'page': page,
+            'url': url,
+            'reason': reason,
+        }
+
+        bucket_key = taskid if taskid is not None else '__unknown__'
+        bucket = self.missing_pages.setdefault(bucket_key, [])
+        if not any(
+            entry['page'] == page and entry['url'] == url
+            for entry in bucket
+        ):
+            bucket.append(record)
+
+        if taskid is not None and taskid in spider.tasks:
+            tasks_obj = spider.tasks[taskid]
+            task_missing = tasks_obj.__dict__.setdefault('missing_pages', [])
+            failed_obj = TaskObj(taskid, page, url)
+            failed_obj.success = False
+            failed_obj.error = reason
+            if not any(
+                existing.page == page and existing.url == url
+                for existing in task_missing
+            ):
+                task_missing.append(failed_obj)
+
+        self.err_flag += 1
+        spider.crawler.stats.inc_value('file_status_count/failed')
+        spider.logger.warning(
+            "[pipeline] missing page registered | taskid=%s | page=%s | url=%s | reason=%s",
+            taskid or "-",
+            page if page is not None else "-",
+            url or "-",
+            reason,
+        )
+        return record
+
+    def _clear_missing_page(self, spider, taskid, page) -> None:
+        if taskid is None or page is None:
+            return
+        page_key = str(page)
+        if taskid in self.missing_pages:
+            remaining = [
+                entry for entry in self.missing_pages[taskid]
+                if str(entry['page']) != page_key
+            ]
+            if remaining:
+                self.missing_pages[taskid] = remaining
+            else:
+                del self.missing_pages[taskid]
+        if taskid in spider.tasks and 'missing_pages' in spider.tasks[taskid].__dict__:
+            spider.tasks[taskid].missing_pages = [
+                entry for entry in spider.tasks[taskid].missing_pages
+                if str(entry.page) != page_key
+            ]
 
     @staticmethod
     def _record_task_progress(spider, task_obj):
@@ -157,6 +266,7 @@ class ComicPipeline(ImagesPipeline):
             ok and isinstance(file_info, dict) and file_info.get('status') in {'downloaded', 'uptodate'}
             for ok, file_info in results
         ):
+            self._register_missing_page(info.spider, item, results)
             return completed_item
         self._sync_item_progress(info.spider, info.spider.crawler.stats, item)
         return completed_item
@@ -327,9 +437,12 @@ class EHentaiComicPipeline(ComicPipeline):
 
     async def _attempt_once(self, request, info, item, timeout):
         try:
-            return await super()._check_media_to_download(self._retimed(request, timeout), info, item), None
+            result = await super()._check_media_to_download(self._retimed(request, timeout), info, item)
         except Exception as exc:
             return None, exc
+        if isinstance(result, Failure):
+            return None, result.value
+        return result, None
 
     @classmethod
     def _failure_chain(cls, failure):
@@ -636,12 +749,14 @@ class CurlComicPipeline(ComicPipeline):
                         retryable = self._is_retryable_curl_error(spider, exc)
                         if (not retryable) or attempt >= attempts:
                             status_code = self._extract_http_status(exc)
-                            raise RuntimeError(
+                            error_msg = (
                                 f"{self._curl_image_label} image curl failed | url={image_url} | "
                                 f"status={status_code if status_code is not None else '-'} | "
                                 f"proxy_policy={getattr(spider, 'curl_image_proxy_policy', self.curl_image_proxy_policy)} | "
                                 f"error={type(exc).__name__}: {exc}"
-                            ) from exc
+                            )
+                            spider.logger.warning(error_msg)
+                            raise FileException(error_msg) from exc
                         next_delay = self._retry_delay_seconds(spider, attempt)
                         status_code = self._extract_http_status(exc)
                         spider.logger.warning(
@@ -667,12 +782,24 @@ class CurlComicPipeline(ComicPipeline):
                     item=item,
                 )
 
+            def _stash_file_exception(failure):
+                failure.trap(FileException)
+                request.meta["_curl_file_failure"] = failure
+                return None
+
             thread_dfd = deferToThread(_download_via_curl)
             thread_dfd.addCallback(_handle_curl_result)
+            thread_dfd.addErrback(_stash_file_exception)
             return thread_dfd
 
         dfd.addCallback(_fetch_uncached)
         return dfd
+
+    async def _check_media_to_download(self, request, info, item):
+        failure = request.meta.pop("_curl_file_failure", None)
+        if failure is not None:
+            return failure
+        return await super()._check_media_to_download(request, info, item)
 
 
 class WnacgComicPipeline(CurlComicPipeline):
