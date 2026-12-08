@@ -10,9 +10,8 @@ from pathlib import Path
 from utils import conf, conf_dir, md5
 from utils.chore import set_author_ahead
 
-_BATCH_IN_CHUNK = 400
 _POOL_LOCK = threading.Lock()
-# (resolved_db, table) -> {lock, conn, cursor, md5_set}
+# (resolved_db, table) -> {lock, conn, cursor, md5_set, pages_map, data_version}
 _POOL: dict[tuple[str, str], dict] = {}
 
 
@@ -26,6 +25,8 @@ def _pool_entry(db_path: Path, table: str) -> dict:
                 "conn": None,
                 "cursor": None,
                 "md5_set": None,
+                "pages_map": None,
+                "data_version": None,
                 "db": Path(db_path),
                 "table": table,
             }
@@ -52,25 +53,34 @@ def _open_entry(entry: dict) -> None:
         cursor.execute(
             f"""CREATE TABLE IF NOT EXISTS `{table}` (
                 `id` INTEGER PRIMARY KEY AUTOINCREMENT,
-                `identity_md5` TEXT NOT NULL UNIQUE
+                `identity_md5` TEXT NOT NULL UNIQUE,
+                `pages_count` INTEGER NOT NULL DEFAULT 0
             );"""
         )
         conn.commit()
+    else:
+        cursor.execute(f"PRAGMA table_info(`{table}`)")
+        cols = {row[1] for row in cursor.fetchall()}
+        if "pages_count" not in cols:
+            cursor.execute(f"ALTER TABLE `{table}` ADD COLUMN `pages_count` INTEGER NOT NULL DEFAULT 0")
+            conn.commit()
     entry["conn"] = conn
     entry["cursor"] = cursor
+    entry["data_version"] = _read_data_version(cursor)
 
 
-def _batch_select_md5s(cursor, table: str, wanted: list[str]) -> set[str]:
-    found: set[str] = set()
-    for offset in range(0, len(wanted), _BATCH_IN_CHUNK):
-        chunk = wanted[offset : offset + _BATCH_IN_CHUNK]
-        placeholders = ",".join("?" * len(chunk))
-        cursor.execute(
-            f"SELECT identity_md5 FROM `{table}` WHERE identity_md5 IN ({placeholders});",
-            chunk,
-        )
-        found.update(row[0] for row in cursor.fetchall())
-    return found
+def _read_data_version(cursor) -> int:
+    cursor.execute("PRAGMA data_version;")
+    row = cursor.fetchone()
+    return int(row[0]) if row else 0
+
+
+def _sync_entry_cache(entry: dict) -> None:
+    ver = _read_data_version(entry["cursor"])
+    if entry["data_version"] is not None and entry["data_version"] != ver:
+        entry["md5_set"] = None
+        entry["pages_map"] = None
+    entry["data_version"] = ver
 
 
 @dataclass(frozen=True)
@@ -111,23 +121,60 @@ class SqlRecorder:
             self._entry["cursor"].execute(
                 f"""CREATE TABLE IF NOT EXISTS `{self.table}` (
                     `id` INTEGER PRIMARY KEY AUTOINCREMENT,
-                    `identity_md5` TEXT NOT NULL UNIQUE
+                    `identity_md5` TEXT NOT NULL UNIQUE,
+                    `pages_count` INTEGER NOT NULL DEFAULT 0
                 );"""
             )
             self._entry["conn"].commit()
 
-    def add(self, identity_md5):
+    def add(self, identity_md5, pages_count: int | None = None):
         with self._entry["lock"]:
             _open_entry(self._entry)
-            self._entry["cursor"].execute(
-                f"INSERT OR IGNORE INTO `{self.table}` (identity_md5) VALUES (?);",
-                (identity_md5,),
-            )
+            if pages_count is None:
+                self._entry["cursor"].execute(
+                    f"INSERT OR IGNORE INTO `{self.table}` (identity_md5) VALUES (?);",
+                    (identity_md5,),
+                )
+            else:
+                normalized_pages = max(0, int(pages_count))
+                self._entry["cursor"].execute(
+                    f"""INSERT INTO `{self.table}` (identity_md5, pages_count) VALUES (?, ?)
+                        ON CONFLICT(identity_md5) DO UPDATE SET
+                            pages_count = CASE
+                                WHEN excluded.pages_count > COALESCE(pages_count, 0) THEN excluded.pages_count
+                                ELSE COALESCE(pages_count, 0)
+                            END;""",
+                    (identity_md5, normalized_pages),
+                )
             self._entry["conn"].commit()
+            self._entry["data_version"] = _read_data_version(self._entry["cursor"])
             cached = self._entry["md5_set"]
             if cached is not None:
                 cached.add(identity_md5)
+            pages_map = self._entry["pages_map"]
+            if pages_map is not None:
+                prev = int(pages_map.get(identity_md5, 0) or 0)
+                incoming = max(0, int(pages_count)) if pages_count is not None else prev
+                pages_map[identity_md5] = max(prev, incoming)
         return identity_md5
+
+    def batch_get_pages(self, identity_md5s) -> dict[str, int]:
+        if not identity_md5s:
+            return {}
+        wanted = [value for value in dict.fromkeys(identity_md5s) if value]
+        if not wanted:
+            return {}
+        with self._entry["lock"]:
+            _open_entry(self._entry)
+            _sync_entry_cache(self._entry)
+            pages_map = self._entry["pages_map"]
+            if pages_map is None:
+                self._entry["cursor"].execute(
+                    f"SELECT identity_md5, COALESCE(pages_count, 0) FROM `{self.table}`;"
+                )
+                pages_map = {row[0]: int(row[1] or 0) for row in self._entry["cursor"].fetchall()}
+                self._entry["pages_map"] = pages_map
+            return {value: pages_map[value] for value in wanted if value in pages_map}
 
     def batch_check_dupe(self, identity_md5s):
         if not identity_md5s:
@@ -137,13 +184,13 @@ class SqlRecorder:
             return set()
         with self._entry["lock"]:
             _open_entry(self._entry)
+            _sync_entry_cache(self._entry)
             cached = self._entry["md5_set"]
-            if cached is not None:
-                return {value for value in wanted if value in cached}
-            found = _batch_select_md5s(self._entry["cursor"], self.table, wanted)
-            self._entry["cursor"].execute(f"SELECT identity_md5 FROM `{self.table}`;")
-            self._entry["md5_set"] = {row[0] for row in self._entry["cursor"].fetchall()}
-            return found
+            if cached is None:
+                self._entry["cursor"].execute(f"SELECT identity_md5 FROM `{self.table}`;")
+                cached = {row[0] for row in self._entry["cursor"].fetchall()}
+                self._entry["md5_set"] = cached
+            return {value for value in wanted if value in cached}
 
     def check_dupe(self, identity_md5):
         return bool(self.batch_check_dupe([identity_md5]))

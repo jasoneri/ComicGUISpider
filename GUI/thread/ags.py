@@ -72,6 +72,13 @@ class AggrSearchThread(QThread):
                     book.group_idx = group_idx + 1  # 记录属于哪个搜索组
                     group_books[book.idx] = book
                     books_list.append(book)
+                if books_list and self._active:
+                    from GUI.manager.ags import resolve_ags_local_assets
+
+                    assets = await asyncio.to_thread(resolve_ags_local_assets, books_list)
+                    by_key = {str(item.get("bookKey")): item for item in assets if isinstance(item, dict)}
+                    for book in books_list:
+                        book._ags_local_asset = by_key.get(str(book.idx))
                 if self._active:
                     self.group_signal.emit(group_idx + 1, books_list)
                 return group_books

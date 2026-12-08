@@ -11,7 +11,7 @@ from qfluentwidgets import (
     VBoxLayout, PrimaryPushButton, PushButton, PrimaryToolButton,
     SmoothScrollArea,TeachingTip,TeachingTipTailPosition,
     FluentIcon as FIF, InfoBar, InfoBarIcon, InfoBarPosition,
-    LineEdit, TransparentToggleToolButton, TransparentToolButton, ImageLabel,
+    LineEdit, SearchLineEdit, TransparentToggleToolButton, TransparentToolButton, ImageLabel,
     ToolTipFilter, ToolTipPosition, BodyLabel, CompactSpinBox, SplitPushButton,
     RoundMenu, Action
 )
@@ -21,6 +21,7 @@ from assets import res as ori_res
 from utils import conf
 from utils.ags import Extractor, parse, SearchKey
 from utils.processed_class import ClipSqlHandler
+from utils.zh_conv import zh_match
 
 ags_res = ori_res.GUI.Ags
 methods = Extractor.get_available_methods()
@@ -286,6 +287,14 @@ class AggrSearchView(QWidget):
         self.set_inputBtn()
         
         selectLayout = QtWidgets.QVBoxLayout()
+        self.filterEdit = SearchLineEdit(self)
+        self.filterEdit.setObjectName("AgsLiveFilterEdit")
+        self.filterEdit.setPlaceholderText("筛选待搜关键词（支持简繁双向匹配）")
+        self.filterEdit.setClearButtonEnabled(True)
+        self.filterEdit.textChanged.connect(self.filter_selection_keywords)
+        self.filterEdit.searchSignal.connect(self.filter_selection_keywords)
+        self.filterEdit.clearSignal.connect(lambda: self.filter_selection_keywords(""))
+        selectLayout.addWidget(self.filterEdit)
         self.selectScrollingRegion = SmoothScrollArea()
         self.selectScrollingRegion.setWidgetResizable(True)
         # 竖窗：右列撑满高度（expanding + stretch 1），壁纸因此锚定区域左上。
@@ -365,9 +374,13 @@ class AggrSearchView(QWidget):
             resetBtn.installEventFilter(ToolTipFilter(resetBtn, showDelay=300, position=ToolTipPosition.TOP))
             edit = LineEdit(row_widget)
             edit.group_idx = search_key.group_idx
+            edit._row_widget = row_widget
             edit.setText(parse(search_key))
             edit.setClearButtonEnabled(True)
             edit.setMinimumWidth(160)
+            edit.textChanged.connect(
+                lambda _t: self.filter_selection_keywords(self.filterEdit.text()) if self.filterEdit.text().strip() else None
+            )
             resetBtn.clicked.connect(lambda: edit.setText(search_key))
             for _ in (toggleBtn, edit, resetBtn):
                 row.addWidget(_)
@@ -380,6 +393,8 @@ class AggrSearchView(QWidget):
             add_select(_)
 
         self.selectScrollingRegion.setWidget(scroll_content_widget)
+        if self.filterEdit.text().strip():
+            self.filter_selection_keywords(self.filterEdit.text())
         if self.selection_widgets:
             self.pic_mgr.set_success()
             self.runBtn.setEnabled(1)
@@ -392,6 +407,19 @@ class AggrSearchView(QWidget):
             if toggleBtn.isChecked() and edit.text():
                 selected_texts.append(SearchKey(edit.text(), edit.group_idx))
         return selected_texts
+
+    def filter_selection_keywords(self, query: str = "") -> list[str]:
+        """Live-filter aggregated search rows with bidirectional Trad/Simp zh_match."""
+        needle = str(query or "").strip()
+        matched: list[str] = []
+        for _toggle, edit in self.selection_widgets:
+            text = edit.text().strip()
+            is_match = bool(text and zh_match(text, needle)) if needle else True
+            row_widget = edit._row_widget
+            row_widget.setVisible(is_match)
+            if text and zh_match(text, needle):
+                matched.append(text)
+        return matched
 
     def run(self):
         selected_items = self.get_select()
