@@ -9,16 +9,17 @@ import warnings
 from PySide6.QtGui import QKeySequence, QGuiApplication, QShortcut, QTextCursor
 from PySide6.QtCore import (
     QThread, Qt, QCoreApplication, QUrl, QRect, QTimer,
-    QEventLoop, Signal,
+    QEventLoop, QSignalBlocker, Signal,
 )
+from GUI.core import notify
 from GUI.core.timer import safe_single_shot
-from PySide6.QtWidgets import QApplication, QMainWindow, QCompleter
-from qfluentwidgets import Action, FluentIcon as FIF, InfoBar, InfoBarPosition
-from qfluentwidgets.components.widgets.line_edit import CompleterMenu
+from PySide6.QtWidgets import QApplication, QMainWindow
+from qfluentwidgets import Action, FluentIcon as FIF, InfoBarPosition
 
 from GUI.uic.qfluent import (
     MonkeyPatch as FluentMonkeyPatch, CustomSplashScreen
 )
+from GUI.uic.qfluent.components.search_suggest_controller import SearchSuggestController
 from GUI.mainwindow import MitmMainWindow
 from GUI.core.font import font_color
 from GUI.core.theme import setupTheme, theme_mgr
@@ -112,6 +113,10 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.show()
         QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
         super(SpiderGUI, self).setupUi(MainWindow)
+        # C3: single suggest popup owner for the search box; needs searchinput
+        # from the generated setupUi above, and set_completer (chooseBox flow)
+        # routes through it afterwards.
+        self.suggest = SearchSuggestController(self, self.searchinput)
         self.setup_sleep_widget(self._pick_sleep_widget_image(allow_random=False))
         res.set_language(conf.lang)
         self.apply_translations()
@@ -252,18 +257,19 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.conf_dia = ConfDialog(self)
             if not self._conf_accept_bound:
                 self.conf_dia.acceptBtn.clicked.connect(self.set_completer)
+                self.conf_dia.acceptBtn.clicked.connect(self._on_conf_saved_sync)
                 self._conf_accept_bound = True
             update_notifier = getattr(self, "update_notifier", None)
             if update_notifier is not None:
                 update_notifier.refresh_badges()
         return self.conf_dia
 
-    def ensure_toolWorkspaceWindow(self):
+    def ensure_toolWorkspaceWindow(self, initial_tab: str | None = None):
         window = getattr(self, "toolWorkspaceWindow", None)
         if window is not None:
             return window
         from GUI.tools.workspace import ToolWorkspaceWindow
-        self.toolWorkspaceWindow = ToolWorkspaceWindow(self)
+        self.toolWorkspaceWindow = ToolWorkspaceWindow(self, initial_tab=initial_tab)
         # sauce 已改由 addonsInterface 的 sauceCell 承载（按站点 R18 条件可见）。
         self.toolWorkspaceWindow.addons_interface.set_sauce_visible(self._pending_rv_sauce_visible)
         self.toolWorkspaceWindow.ensure_pending_pages(self._pending_tool_pages)
@@ -271,8 +277,10 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         return self.toolWorkspaceWindow
 
     def infobar_surface(self):
-        """本窗的提示承载面：内容区 showArea（见 async_task.resolve_infobar_host）。"""
-        return self.showArea
+        """本窗的提示承载面：常态为 showArea，紧凑折叠态回退 centralwidget。"""
+        if self.showArea.isVisible():
+            return self.showArea
+        return self.centralwidget
 
     def request_tool_page(self, page_key: str) -> None:
         """登记工具页挂载意图：窗已存在则立刻挂页，否则等首次建窗补挂。"""
@@ -282,15 +290,16 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             window.ensure_pending_pages((page_key,))
 
     def open_subscribe_window(self) -> None:
-        window = self.ensure_toolWorkspaceWindow()
+        existing = getattr(self, "toolWorkspaceWindow", None)
         # 页已构造才是「重开」：首次进页由 showEvent 自行 hydrate，再刷一遍是白付一遍。
-        was_open = window.subscribe_interface is not None
+        was_open = existing is not None and existing.subscribe_interface is not None
+        window = self.ensure_toolWorkspaceWindow(initial_tab="subscribeInterface")
         window.show_page("subscribeInterface")
         if was_open:
             window.refresh_library()
 
     def open_subscribe_with_books(self, books) -> None:
-        self.ensure_toolWorkspaceWindow().receive_pushed_books(list(books or []))
+        self.ensure_toolWorkspaceWindow(initial_tab="subscribeInterface").receive_pushed_books(list(books or []))
 
     def update_search_ui(self, *, session=_UNSET, request=_UNSET, controls_blocked=_UNSET):
         if session is not _UNSET:
@@ -360,12 +369,15 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.BrowserWindow = None
 
     def _chooseBox_changed_handle(self, index):
+        self._pending_tool_pages.clear()
         if index <= 0:
             self.search_ui_state = SearchUiState()
             self.web_is_r18 = False
             self.flow_stage = GUIFlowStage.IDLE
             self.login_mgr.on_site_changed(0)
             self.preview_mgr.handle_choosebox_changed(index, None)
+            self.siteLatencyCapsule.clear_site()
+            self.presetChipsBar.set_site_presets(0, [])
             self.refresh_lifecycle_state()
             return
 
@@ -396,6 +408,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.sv_path = conf.sv_path
         self.rv_mgr.sync_context()
         self.set_completer()
+        self.siteLatencyCapsule.probe_site(index, gui_site_runtime=self.gui_site_runtime)
         self.flow_stage = GUIFlowStage.IDLE
         self.preprocess_mgr.handle_choosebox_changed(index, self.gui_site_runtime)
         # 趁预处理 / 用户输入空档，把 Qt6WebEngineCore.dll 顺序扫进系统页缓存。
@@ -557,9 +570,9 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
     def request_server_mode_switch(self, conf_dialog):
         blockers = self.server_mode_switch_blockers()
         if blockers:
-            InfoBar.warning(
-                title="", content=f"请先停止或完成当前任务：{', '.join(blockers)}",
-                isClosable=True, position=InfoBarPosition.TOP, duration=5000, parent=conf_dialog,
+            notify.show(
+                "warning", title="", content=f"请先停止或完成当前任务：{', '.join(blockers)}",
+                position=InfoBarPosition.TOP, duration=5000, parent=conf_dialog,
             )
             return False
         conf_dialog.save_conf(raise_on_invalid=True)
@@ -586,22 +599,10 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
 
     def _set_search_context_menu(self):
         def show_preset_completer():
-            if not self.searchinput.text().strip():
-                self.searchinput.setText(" ")
-            self.searchinput._showCompleterMenu()
+            self.suggest.show_presets()
 
         def show_history_completer():
-            history_terms = cgs_cfg.search.get_history()
-            if not history_terms:
-                return
-            history_menu = CompleterMenu(self.searchinput)
-            history_menu.setItems(history_terms)
-            history_menu.setMaxVisibleItems(max(len(history_terms), 10))
-            history_menu.activated.connect(
-                lambda selected_text: self.searchinput.setCursorPosition(len(selected_text or ""))
-            )
-            self.searchinput.setFocus(Qt.OtherFocusReason)
-            history_menu.popup()
+            self.suggest.show_history()
 
         preset_action = Action(
             FIF.ALIGNMENT,
@@ -724,46 +725,51 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         )
 
     def set_completer(self):
+        """Refresh the suggest popup's preset cache for the selected site.
+
+        Name kept: six call sites across preview managers and the conf dialog
+        treat this as the stable boundary for "presets changed".
+        """
         idx = self.chooseBox.currentIndex()
         if idx == 0:
+            self.suggest.set_presets([])
+            self.presetChipsBar.set_site_presets(0, [])
             return
-        this_completer = conf.completer[idx] if idx in conf.completer else DEFAULT_COMPLETER[idx]
-        completer = QCompleter(list(map(lambda x: f" {x}", this_completer)))
-        completer.setFilterMode(Qt.MatchStartsWith)
-        completer.setCompletionMode(QCompleter.PopupCompletion)
-        self.searchinput.setCompleter(completer)
-        completer.activated.connect(lambda: self.searchinput.setCursorPosition(len(self.searchinput.text())))
+        this_completer = list(conf.completer[idx] if idx in conf.completer else DEFAULT_COMPLETER[idx])
+        self.suggest.set_presets(this_completer)
+        self.presetChipsBar.set_site_presets(idx, this_completer)
 
     def btn_logic_bind(self):
         self.retrybtn.clicked.connect(self.retry_schedule)
         self.confBtn.clicked.connect(lambda: self.ensure_conf_dialog().show_self())
         self.clipBtn.clicked.connect(self.clip_mgr.read_clip)
-        self.rvBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow().show_page("rvInterface"))
-        self.aggrBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow().show_page("asInterface"))
-        self.htBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow().show_page("htInterface"))
+        self.rvBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow().present_workspace())
+        self.aggrBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow(initial_tab="asInterface").show_page("asInterface"))
+        self.htBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow(initial_tab="htInterface").show_page("htInterface"))
         self.openPBtn.clicked.connect(lambda: curr_os.open_folder(self.sv_path))
         self.shareBtn.clicked.connect(self.shares.upload)
         self.shares.changed.connect(self._sync_share_btn_visible)
         self._sync_share_btn_visible()
         self.domainBtn.clicked.connect(self.do_publish)
         self.login_mgr.bind()
+        _safe_disconnect(self.siteLatencyCapsule.proxyModeChanged, self._on_capsule_proxy_mode_changed)
+        self.siteLatencyCapsule.proxyModeChanged.connect(self._on_capsule_proxy_mode_changed)
 
         _safe_disconnect(self.mpreviewBtn.clicked)
         self.mpreviewBtn.clicked.connect(self.show_preview)
 
-        # 搜索框回车 = 点「搜索并预览」。补全菜单展开时回车归菜单选中，不抢它的键。
+        # 搜索框回车 = 点「搜索并预览」；弹层高亮态由 _on_search_enter 归候选填入。
         _safe_disconnect(self.searchinput.returnPressed)
         self.searchinput.returnPressed.connect(self._on_search_enter)
 
         self.page_turn_frame()
 
     def _on_search_enter(self):
-        completer = self.searchinput.completer()
-        completer_menu = getattr(self.searchinput, "_completerMenu", None)
-        if completer_menu is not None and completer_menu.isVisible():
+        # 候选弹层有高亮时回车归候选填入（弹层事件过滤器自处理，不发 returnPressed）；
+        # 无高亮时提交输入框当前文本并写历史（与原行为一致）。
+        if self.suggest.has_highlighted_candidate():
             return
-        if completer is not None and completer.popup() is not None and completer.popup().isVisible():
-            return
+        self.suggest.close_popup()
         self.mpreviewBtn.click()
 
     def _sync_share_btn_visible(self):
@@ -936,6 +942,9 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.chooseBox.blockSignals(True)
         self.chooseBox.setCurrentIndex(0)
         self.chooseBox.blockSignals(False)
+        self.siteLatencyCapsule.clear_site()
+        self.presetChipsBar.set_site_presets(0, [])
+        self._pending_tool_pages.clear()
         self.aggrBtn.setVisible(False)
         self.htBtn.setVisible(False)
         self.clipBtn.setVisible(False)
@@ -960,8 +969,8 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.shares.download(share_id)
             return
         if not kw:
-            return InfoBar.info(
-                title='', content='先输入搜索词吧', isClosable=True,
+            return notify.show(
+                "info", title='', content='先输入搜索词吧',
                 position=InfoBarPosition.BOTTOM, duration=2000, parent=self.textBrowser,
             )
         site = self.chooseBox.currentIndex()
@@ -1001,6 +1010,67 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
 
         self.log.debug(f'book_num remain: {self.sel_mgr.book_num}')
         self.log.info("===--→ crawl finish\n")
+
+    def _on_conf_saved_sync(self):
+        browser = self.BrowserWindow
+        if browser is not None:
+            browser.dedup_status.sync()
+
+    def _on_capsule_proxy_mode_changed(self, enabled: bool):
+        from GUI.browser_window import BrowserWindow as BrowserWindowCls
+
+        surface = self.infobar_surface()
+        notify.close_all(surface)
+        if surface is not self.showArea:
+            notify.close_all(self.showArea)
+        proxies = list(conf.proxies or [])
+        if enabled and proxies:
+            BrowserWindowCls.set_proxies(str(proxies[0]).strip())
+        else:
+            BrowserWindowCls.clear_proxies()
+        idx = self.chooseBox.currentIndex()
+        browser = self.BrowserWindow
+        if idx in SPIDERS:
+            self.gui_site_runtime = self._create_gui_site_runtime(idx)
+            self.siteLatencyCapsule._gui_site_runtime = self.gui_site_runtime
+            if idx in (Spider.JM, Spider.WNACG):
+                self.domainBtn.setVisible(not bool(conf.proxies))
+            need_repreprocess = (
+                bool(self.search_ui_state.controls_blocked)
+                or bool(self.preprocess_mgr.last_failed)
+                or (
+                    self.flow_stage == GUIFlowStage.IDLE
+                    and self.search_ui_state.request != PreviewRequestState.Running
+                )
+            )
+            if need_repreprocess:
+                self.update_search_ui(controls_blocked=False)
+                self.preprocess_mgr.handle_choosebox_changed(idx, self.gui_site_runtime)
+                notify.show(
+                    "info",
+                    title="",
+                    content="已开启代理，正在重新检测站点…" if enabled else "已切换直连，正在重新检测站点…",
+                    position=InfoBarPosition.TOP,
+                    duration=2500,
+                    parent=surface,
+                )
+            else:
+                if getattr(self, "preview_mgr", None) is not None:
+                    self.preview_mgr.gui_site_runtime = self.gui_site_runtime
+                    if self.preview_mgr.worker is not None:
+                        self.preview_mgr.create_worker(self.gui_site_runtime)
+                if browser is not None:
+                    browser.apply_standard_environment()
+                notify.show(
+                    "info",
+                    title="",
+                    content="已开启代理，后续请求生效" if enabled else "已切换直连，后续请求生效",
+                    position=InfoBarPosition.TOP,
+                    duration=2500,
+                    parent=surface,
+                )
+        elif browser is not None:
+            browser.apply_standard_environment()
 
     def crawl_end(self, imgs_path):
         self.refresh_lifecycle_state()

@@ -1,9 +1,9 @@
 from PySide6.QtCore import Qt, QObject
-from qfluentwidgets import InfoBar, InfoBarPosition
+from qfluentwidgets import InfoBarIcon, InfoBarPosition
 
+from GUI.core import notify
 from GUI.manager import _UpdateLauncher
 from GUI.manager.async_task import AsyncTaskManager
-from GUI.uic.qfluent.components import CustomInfoBar
 from utils import conf
 from utils.config.qc import cgs_cfg
 from utils.website.contracts import PreprocessResult
@@ -13,6 +13,9 @@ from variables import SPIDERS, VER, Spider
 
 # ehentai 的成功收尾要挂不可序列化的线程 runtime（attach_ehentai_runtime），不进状态机。
 _VERDICT_EXCLUDED_SITES = {Spider.EHENTAI}
+
+# custom 通道 level → InfoBarIcon 成员名（InfoBarIcon 无 INFO 成员，直接 [level.upper()] 会 KeyError）。
+_ICON_BY_LEVEL = {"success": "SUCCESS", "info": "INFORMATION", "warning": "WARNING", "error": "ERROR"}
 
 
 class PreprocessManager(QObject):
@@ -24,6 +27,7 @@ class PreprocessManager(QObject):
         self._switch_generation = 0
         self._active_preprocess: tuple[int, int] | None = None
         self._infobar_host = self.gui.showArea
+        self.last_failed = False
 
     def _next_generation(self):
         self._switch_generation += 1
@@ -48,6 +52,7 @@ class PreprocessManager(QObject):
         self.gui.preview_mgr.handle_choosebox_changed(index, gui_site_runtime)
 
     def _start_preprocess(self, index: int, generation: int):
+        self.last_failed = False
         cached = self._verdict_hit(index)
         if cached is not None:
             self._replay_verdict(index, generation, cached)
@@ -89,6 +94,7 @@ class PreprocessManager(QObject):
             runtime_ready=bool(cached.get("runtime_ready")), messages=tuple(cached.get("messages") or ()),
             state_flags={"verdict_cache_hit": True},
         )
+        self.last_failed = bool(result.block_search)
         if result.domain and index in SPIDERS:
             self._refresh_runtime_domain(index, result.domain)
         if index == Spider.NHENTAI and result.runtime_ready:
@@ -118,6 +124,7 @@ class PreprocessManager(QObject):
             if not isinstance(result, PreprocessResult):
                 raise TypeError(f"unexpected preprocess result: {type(result)!r}")
 
+            self.last_failed = bool(result.block_search)
             self._apply_site_preprocess_result(index, result)
 
             self._record_verdict(index, result)
@@ -139,6 +146,7 @@ class PreprocessManager(QObject):
         try:
             if not self._is_current_flow(index, generation):
                 return
+            self.last_failed = True
             self._sync_preview_runtime(index, None, runtime_ready=False)
             if index != Spider.HITOMI:
                 self.gui.disable_start()
@@ -158,17 +166,21 @@ class PreprocessManager(QObject):
             self.gui.say(text, ignore_http=bool(message.get("ignore_http", False)))
             return
         if channel == "infobar":
-            factory = {"success": InfoBar.success, "info": InfoBar.info, "warning": InfoBar.warning, "error": InfoBar.error}[level]
-            factory(
+            notify.show(
+                level,
                 title=message.get("title", ""),
-                content=text, orient=Qt.Horizontal, isClosable=True, position=message.get("position", InfoBarPosition.BOTTOM), 
-                duration=message.get("duration", -1 if level == "error" else 2500), parent=message.get("parent", self._infobar_host),
+                content=text, position=message.get("position", InfoBarPosition.BOTTOM),
+                duration=message.get("duration", -1 if level == "error" else 2500),
+                parent=message.get("parent", self.gui.infobar_surface()),
             )
             return
         if channel == "custom":
-            CustomInfoBar.show(
-                title=message.get("title", ""), content=text, parent=message.get("parent", self._infobar_host), url=message["url"], url_name=message["url_name"],
-                _type={"success": "SUCCESS", "info": "INFORMATION", "warning": "WARNING", "error": "ERROR"}[level],
+            notify.show(
+                level,
+                title=message.get("title", ""), content=text,
+                parent=message.get("parent", self.gui.infobar_surface()),
+                url=message["url"], url_name=message["url_name"],
+                icon=InfoBarIcon[_ICON_BY_LEVEL[level]],
                 position=message.get("position", InfoBarPosition.BOTTOM), duration=message.get("duration", -1),
             )
             return

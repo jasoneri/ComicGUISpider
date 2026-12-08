@@ -175,6 +175,10 @@ class MonkeyPatch:
     @staticmethod
     def show_completer_presets(gui):
         """展开当前站点的预设列表（与右键「展开预设」同一份数据）。"""
+        suggest = getattr(gui, "suggest", None)
+        if suggest is not None and callable(getattr(type(suggest), "show_presets", None)):
+            suggest.show_presets()
+            return
         idx = gui.chooseBox.currentIndex()
         if idx == 0:
             return

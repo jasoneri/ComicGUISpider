@@ -14,8 +14,25 @@ from GUI.core.timer import safe_single_shot
 PopupDirection = Literal["right", "left", "up", "down"]
 
 
+class Easing:
+    """Q2 冻结的统一缓动 Token：展开/入场用 OUT，往返/呼吸用 IN_OUT。"""
+
+    OUT = QEasingCurve.OutCubic
+    IN_OUT = QEasingCurve.InOutCubic
+
+
+class Dur:
+    """统一时长 Token（ms）。仅替换各动画器内部默认值，调用点显式实参不受影响。"""
+
+    EXPAND = 250    # 面板展开/收起
+    POPUP = 220     # 弹层滑入
+    CONF_DIA = 500  # ConfDialog 弹出
+    ROTATE = 180    # ProxyRotationController
+    BREATHE = 1500  # BreathingEffect
+
+
 class BreathingEffect(QObject):
-    def __init__(self, widget, duration_ms=1500, min_opacity=0.6, max_opacity=1.0):
+    def __init__(self, widget, duration_ms=Dur.BREATHE, min_opacity=0.6, max_opacity=1.0):
         super().__init__(widget)
         self._widget = widget
         self._duration = duration_ms
@@ -38,7 +55,7 @@ class BreathingEffect(QObject):
             self._anim.setDuration(self._duration)
             self._anim.setStartValue(self._min_opacity)
             self._anim.setEndValue(self._max_opacity)
-            self._anim.setEasingCurve(QEasingCurve.InOutSine)
+            self._anim.setEasingCurve(Easing.IN_OUT)
             self._anim.finished.connect(self._on_finished)
         return True
 
@@ -86,7 +103,7 @@ class BreathingEffect(QObject):
 
 
 class ProxyRotationController(QObject):
-    def __init__(self, proxy, duration_ms=180, easing=QEasingCurve.InOutCubic):
+    def __init__(self, proxy, duration_ms=Dur.ROTATE, easing=Easing.IN_OUT):
         super().__init__(proxy)
         self._proxy = proxy
         self._anim = QPropertyAnimation(proxy, b"rotation", proxy)
@@ -122,7 +139,7 @@ class ProxyRotationController(QObject):
 
 
 class WindowHeightAnimator(QObject):
-    def __init__(self, window, duration_ms: int = 250, easing=QEasingCurve.OutCubic):
+    def __init__(self, window, duration_ms: int = Dur.EXPAND, easing=Easing.OUT):
         super().__init__(window)
         self._window = window
         self._duration_ms = duration_ms
@@ -154,7 +171,7 @@ class WindowHeightAnimator(QObject):
 
 
 class PanelHeightAnimator(QObject):
-    def __init__(self, panel, duration_ms: int = 250, easing=QEasingCurve.OutCubic):
+    def __init__(self, panel, duration_ms: int = Dur.EXPAND, easing=Easing.OUT):
         super().__init__(panel)
         self._panel = panel
         self._duration_ms = duration_ms
@@ -292,8 +309,8 @@ class ExpandCollapseOrchestrator(QObject):
         *,
         window_target=None,
         content_targets: Optional[Sequence[object]] = None,
-        duration_ms: int = 250,
-        easing=QEasingCurve.OutCubic,
+        duration_ms: int = Dur.EXPAND,
+        easing=Easing.OUT,
         window_target_height_getter: Optional[Callable[[int], int]] = None,
         can_expand_window: Optional[Callable[[int], bool]] = None,
         before_expand: Optional[Callable[[], None]] = None,
@@ -471,7 +488,7 @@ class PopupAnimator:
         pos_anim.setDuration(duration_ms)
         pos_anim.setStartValue(start_pos)
         pos_anim.setEndValue(final_rect.topLeft())
-        pos_anim.setEasingCurve(QEasingCurve.Linear)
+        pos_anim.setEasingCurve(Easing.OUT)
 
         group = QParallelAnimationGroup(widget)
         group.addAnimation(pos_anim)
@@ -481,7 +498,7 @@ class PopupAnimator:
             fade_anim.setDuration(duration_ms)
             fade_anim.setStartValue(0.0)
             fade_anim.setEndValue(1.0)
-            fade_anim.setEasingCurve(QEasingCurve.Linear)
+            fade_anim.setEasingCurve(Easing.OUT)
             group.addAnimation(fade_anim)
 
         widget._popup_anim_group = group

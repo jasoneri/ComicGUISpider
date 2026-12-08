@@ -11,11 +11,14 @@ from GUI.uic.ui_mainwindow import Ui_MainWindow
 from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
 from GUI.uic.qfluent.components import TextBrowserLite, FlexImageLabel, ExpandButton
 from GUI.uic.qfluent.components.icons import CgsIcon
+from GUI.uic.qfluent.components.preset_chips import PresetChipsBar
 from GUI.uic.qfluent.components.site_choice_combo import SiteChoiceComboController
+from GUI.uic.qfluent.components.site_latency import SiteLatencyCapsule
 from GUI.core.timer import safe_single_shot
 from assets import res as ori_res
 from variables import SPIDERS_LABELS, VER, Spider
-from utils import ori_path
+from utils import conf, ori_path
+from utils.config.qc import cgs_cfg
 
 res = ori_res.GUI.Uic
 
@@ -56,6 +59,11 @@ class MitmMainWindow(Ui_MainWindow):
     _restored_geometry = False
     _early_shell_prepared = False
     _shell_geometry_locked = False
+    _header_normal_metrics = None
+    _saved_normal_win_h = 350
+    siteLatencyCapsule = None
+    expandBtn = None
+    suggest = None
 
     def prepare_early_shell(self):
         """单主窗同壳早显：在装配重控件树前先设好标题、图标与记忆几何，让原生 CustomSplashScreen 直接在最终窗口位置落屏。"""
@@ -92,6 +100,9 @@ class MitmMainWindow(Ui_MainWindow):
         # MRO 让 resizeEvent/moveEvent 覆盖失效，几何落盘改走事件过滤器。
         self._main_window_geometry_filter = _MainWindowGeometryFilter(self)
         self.installEventFilter(self._main_window_geometry_filter)
+        self._header_normal_metrics = None
+        self.horizontalLayout_input.setSpacing(6)
+        self.apply_compact_header()
 
     def apply_translations(self):
         """依赖 res 翻译的文案设置，延迟到 set_language 之后调用"""
@@ -125,10 +136,123 @@ class MitmMainWindow(Ui_MainWindow):
         self.loginBtn.setStatusTip(_translate("MainWindow", "loginBtnStatusTip"))
         self.horizontalLayout_3.insertWidget(1, self.loginBtn)
         self.searchinput.setPlaceholderText(_translate("MainWindow", res.searchinputPlaceholderText))
+        self.searchinput.setTextMargins(0, 0, 28, 0)
+
+        self.siteLatencyCapsule = SiteLatencyCapsule(self, self.frame)
+        if bool(self.funcGroupBox.property("compactHeader")):
+            self.siteLatencyCapsule.setFixedSize(32, 32)
+        self.horizontalLayout_input.insertWidget(
+            self.horizontalLayout_input.indexOf(self.chooseBox) + 1, self.siteLatencyCapsule,
+        )
+
+        self.presetChipsBar = PresetChipsBar(self.centralwidget, show_pin_button=False)
+        self.presetChipsBar.chipRemoved.connect(self._remove_search_preset_chip)
+        self.presetChipsBar.pinRequested.connect(self._add_search_preset)
+        if self.suggest is not None:
+            self.suggest.bind_preset_panel(self.presetChipsBar, on_add_preset=self._add_search_preset)
+
         self.chooseBox.setToolTip(_translate("MainWindow", res.chooseBoxToolTip))
         self.previewBtn.setStatusTip(_translate("MainWindow", res.previewBtnStatusTip))
         self.progressBar.setStatusTip(_translate("MainWindow", res.progressBarStatusTip))
         self.setup_bubble_widget()
+
+    def _add_search_preset(self):
+        text = self.searchinput.text().strip()
+        if not text:
+            return
+        FluentMonkeyPatch.add_to_completer(text, self.chooseBox.currentIndex(), self)
+
+    def _remove_search_preset_chip(self, term: str):
+        idx = self.chooseBox.currentIndex()
+        if idx <= 0:
+            return
+        PresetChipsBar.remove_site_preset(idx, term)
+        self.set_completer()
+
+    def apply_compact_header(self, compact: bool | None = None):
+        is_compact = bool(cgs_cfg.compactHeader.value) if compact is None else bool(compact)
+        if self._header_normal_metrics is None:
+            self._header_normal_metrics = {
+                "v4_margins": self.verticalLayout_4.contentsMargins(),
+                "v4_spacing": self.verticalLayout_4.spacing(),
+                "func_min": self.funcGroupBox.minimumSize(),
+                "func_max": self.funcGroupBox.maximumSize(),
+                "rv_icon": self.rvBtn.iconSize(),
+                "jump_spacing": self.verticalLayoutPageJump.spacing(),
+                "page_edit_min_h": self.pageEdit.minimumHeight(),
+                "page_edit_max_h": self.pageEdit.maximumHeight(),
+                "page_jump_min_h": self.pageJumpBtn.minimumHeight(),
+                "page_jump_max_h": self.pageJumpBtn.maximumHeight(),
+                "page_jump_icon": self.pageJumpBtn.iconSize(),
+                "preview_min": self.previewBtn.minimumSize(),
+                "preview_max": self.previewBtn.maximumSize(),
+                "preview_icon": self.previewBtn.iconSize(),
+                "preview_style": self.previewBtn.toolButtonStyle(),
+                "mpreview_min": self.mpreviewBtn.minimumSize(),
+                "mpreview_max": self.mpreviewBtn.maximumSize(),
+                "mpreview_icon": self.mpreviewBtn.iconSize(),
+                "mpreview_style": self.mpreviewBtn.toolButtonStyle(),
+                "win_min": self.minimumSize(),
+                "win_h": self.height(),
+            }
+        m = self._header_normal_metrics
+        was_compact = bool(self.funcGroupBox.property("compactHeader"))
+        panel_expanded = bool(self.expandBtn.expanded) if self.expandBtn is not None else False
+        if is_compact:
+            if not was_compact:
+                self._saved_normal_win_h = max(350, self.height())
+            self.showArea.setVisible(False)
+            self.verticalLayout_4.setContentsMargins(6, 4, 6, 4)
+            self.verticalLayout_4.setSpacing(2)
+            self.funcGroupBox.setMinimumSize(QtCore.QSize(670, 84))
+            self.funcGroupBox.setMaximumSize(QtCore.QSize(9999, 88))
+            self.rvBtn.setIconSize(QtCore.QSize(40, 40))
+            self.verticalLayoutPageJump.setSpacing(1)
+            self.pageEdit.setFixedHeight(22)
+            self.pageEdit.compactSpinButton.setFixedSize(26, 22)
+            self.pageJumpBtn.setMinimumHeight(14)
+            self.pageJumpBtn.setMaximumHeight(16)
+            self.pageJumpBtn.setIconSize(QtCore.QSize(14, 14))
+            for pbtn in (self.previewBtn, self.mpreviewBtn):
+                pbtn.setMinimumSize(QtCore.QSize(76, 56))
+                pbtn.setMaximumSize(QtCore.QSize(76, 80))
+                pbtn.setToolButtonStyle(Qt.ToolButtonIconOnly)
+            if self.siteLatencyCapsule is not None:
+                self.siteLatencyCapsule.setFixedSize(32, 32)
+            if not panel_expanded:
+                self.setMinimumSize(QtCore.QSize(800, 128))
+                self.resize(self.width(), 136)
+        else:
+            self.showArea.setVisible(True)
+            self.verticalLayout_4.setContentsMargins(m["v4_margins"])
+            self.verticalLayout_4.setSpacing(m["v4_spacing"])
+            self.funcGroupBox.setMinimumSize(m["func_min"])
+            self.funcGroupBox.setMaximumSize(m["func_max"])
+            self.rvBtn.setIconSize(m["rv_icon"])
+            self.verticalLayoutPageJump.setSpacing(m["jump_spacing"])
+            self.pageEdit.setMinimumHeight(m["page_edit_min_h"])
+            self.pageEdit.setMaximumHeight(m["page_edit_max_h"])
+            self.pageEdit.compactSpinButton.setFixedSize(26, 33)
+            self.pageJumpBtn.setMinimumHeight(m["page_jump_min_h"])
+            self.pageJumpBtn.setMaximumHeight(m["page_jump_max_h"])
+            self.pageJumpBtn.setIconSize(m["page_jump_icon"])
+            self.previewBtn.setMinimumSize(m["preview_min"])
+            self.previewBtn.setMaximumSize(m["preview_max"])
+            self.previewBtn.setIconSize(m["preview_icon"])
+            self.previewBtn.setToolButtonStyle(m["preview_style"])
+            self.mpreviewBtn.setMinimumSize(m["mpreview_min"])
+            self.mpreviewBtn.setMaximumSize(m["mpreview_max"])
+            self.mpreviewBtn.setIconSize(m["mpreview_icon"])
+            self.mpreviewBtn.setToolButtonStyle(m["mpreview_style"])
+            if self.siteLatencyCapsule is not None:
+                self.siteLatencyCapsule.setFixedSize(38, 38)
+            self.setMinimumSize(m["win_min"])
+            target_h = max(350, self._saved_normal_win_h if was_compact else m["win_h"])
+            if panel_expanded:
+                self.resize(self.width(), max(self.height(), target_h))
+            else:
+                self.resize(self.width(), target_h)
+        self.funcGroupBox.setProperty("compactHeader", is_compact)
 
     # === bg and bubble.svg
 
@@ -225,6 +349,7 @@ class MitmMainWindow(Ui_MainWindow):
             return any(
                 screen.availableGeometry().intersected(rect).width() >= 120
                 and screen.availableGeometry().intersected(rect).height() >= 48
+                and rect.top() >= screen.availableGeometry().top()
                 for screen in screens
             )
 
@@ -248,7 +373,13 @@ class MitmMainWindow(Ui_MainWindow):
             return
         # 存原始尺寸，不做屏幕收敛：用户在大屏上的尺寸要原样记住，
         # 换到小屏时的可见性修正放在 _restore_main_window_geometry。
-        cgs_cfg.mainWindowRect.value = [self.x(), self.y(), self.width(), self.height()]
+        geo = self.geometry()
+        height = geo.height()
+        if bool(getattr(self, "funcGroupBox", None) and self.funcGroupBox.property("compactHeader")):
+            prev = list(cgs_cfg.mainWindowRect.value or [])
+            prev_h = int(prev[3]) if len(prev) >= 4 else 0
+            height = max(350, self._saved_normal_win_h, prev_h)
+        cgs_cfg.mainWindowRect.value = [geo.x(), geo.y(), geo.width(), height]
         cgs_cfg.save()
 
     def _schedule_geometry_persist(self):
@@ -265,8 +396,8 @@ class MitmMainWindow(Ui_MainWindow):
 
     def _sync_sleep_widget_geometry(self):
         self.refresh_sleep_label_size()
-        if self._restored_geometry:
-            # 已有 qconfig 记录：尺寸以记录为准，别再按背景图比例改用户设过的窗口。
+        if self._restored_geometry or bool(getattr(self, "funcGroupBox", None) and self.funcGroupBox.property("compactHeader")):
+            # 已有 qconfig 记录或处于紧凑态：别按背景图比例改窗口尺寸。
             return
         h = self.height() + self.sleepLabel.height() - self.sleepWidget.height()
         self.resize(self.width(), min(h, self._DEFAULT_HEIGHT_CAP))
@@ -311,6 +442,12 @@ class MitmMainWindow(Ui_MainWindow):
         self.openPBtn.setObjectName("openPBtn")
         self.openPBtn.setIcon(FIF.FOLDER)
         self.toolVLayout.insertWidget(0, self.openPBtn)
+        for pbtn in (self.previewBtn, self.mpreviewBtn):
+            pbtn.setMinimumSize(QtCore.QSize(76, 60))
+            pbtn.setMaximumSize(QtCore.QSize(76, 110))
+        self.mpreviewBtn.setVisible(False)
+        self.pageEdit.setMaximumWidth(78)
+        self.pageJumpBtn.setMaximumWidth(78)
 
     def task_init(self):
         self.expandBtn = ExpandButton(self)
