@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import typing as t
 
-from PySide6.QtCore import Qt, QEvent, QTimer, QStringListModel, QUrl
+from PySide6.QtCore import Qt, QEvent, QSignalBlocker, QTimer, QStringListModel, QUrl
 from PySide6.QtGui import QDesktopServices, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -35,10 +35,58 @@ from qfluentwidgets.components.widgets.line_edit import CompleterMenu
 
 from GUI.uic.qfluent import MonkeyPatch
 from GUI.uic.qfluent.components.cust import FilterEdit
+from utils.zh_conv import zh_match
+
+
+class _RvUiStateStore:
+    """Persist RvShowMaxTable sort column and order via cgs_cfg.rvUiState."""
+
+    @classmethod
+    def get_sort(cls) -> tuple[int, int] | None:
+        from utils.config.qc import cgs_cfg
+
+        raw = cgs_cfg.rvUiState.value
+        if not isinstance(raw, dict) or "sort_column" not in raw:
+            return None
+        try:
+            col = int(raw["sort_column"])
+            order = int(raw.get("sort_order", 0))
+        except (TypeError, ValueError):
+            return None
+        return (col, 1 if order else 0) if col >= 0 else None
+
+    @classmethod
+    def set_sort(cls, column: int, order: Qt.SortOrder | int) -> None:
+        col = int(column)
+        if col < 0:
+            return
+        from utils.config.qc import cgs_cfg
+
+        order_int = 1 if (order == Qt.SortOrder.DescendingOrder or order == 1) else 0
+        state = dict(cgs_cfg.rvUiState.value) if isinstance(cgs_cfg.rvUiState.value, dict) else {}
+        state["sort_column"] = col
+        state["sort_order"] = order_int
+        cgs_cfg.rvUiState.value = state
+        cgs_cfg.save()
+
 
 # CGS003: keep type-only backend imports out of the first-paint dependency graph.
 if t.TYPE_CHECKING:
     from utils.redViewer_tools import ShowIndex
+
+
+def rv_web_search_url(book_name: str) -> str | None:
+    """rv web 深链：基址未配置返回 None；否则返回首页搜索态 URL。
+
+    清洗沿用 open_in_rv_web 的对账结论：剥 (Cxx) 前缀 + strip。
+    """
+    from utils.config.qc import cgs_cfg
+    url = str(cgs_cfg.rvWebUrl.value or '').strip().rstrip('/')
+    if not url:
+        return None
+    cleaned = re.sub(r'^\((C\d+)\)\s*', '', str(book_name or '').strip())
+    from urllib.parse import quote
+    return f'{url}/?q={quote(cleaned)}&auto=1'
 
 
 class RvShowMaxTable(QWidget):
@@ -90,7 +138,6 @@ class RvShowMaxTable(QWidget):
         self._set_filter_context_menu()
         second_row.addWidget(self.delBtn)
         second_row.addWidget(self.filterEdit, 1)
-        second_row.addStretch(1)
         second_row.addWidget(self.searchBtn)
         layout.addLayout(second_row)
         # 表格 min 同步下调，保证 SHELL_MIN_HEIGHT 内布局不溢出（表内滚动接管收缩）。
@@ -117,6 +164,7 @@ class RvShowMaxTable(QWidget):
             self._table_model = QStandardItemModel(self.tableView)
             self._table_model.setHorizontalHeaderLabels(["漫画", "已阅最新章节", "已下载最新章节"])
             self.tableView.setModel(self._table_model)
+            self.tableView.horizontalHeader().sortIndicatorChanged.connect(self._on_sort_indicator_changed)
         model = self._table_model
         model.setRowCount(0)
         for book in data.books.values():
@@ -125,6 +173,12 @@ class RvShowMaxTable(QWidget):
                 QStandardItem(book.show_max),
                 QStandardItem(book.dl_max),
             ])
+        saved_sort = _RvUiStateStore.get_sort()
+        if saved_sort is not None and 0 <= saved_sort[0] < model.columnCount():
+            col, order_int = saved_sort
+            order_enum = Qt.SortOrder.DescendingOrder if order_int == 1 else Qt.SortOrder.AscendingOrder
+            with QSignalBlocker(self.tableView.horizontalHeader()):
+                self.tableView.sortByColumn(col, order_enum)
         # 挖掘出的系列词表 + metainfos 行随 ShowIndex 一起到达，作为锚点解析的 DB 来源。
         self._series_map = data.series_map
         self._meta_map = data.meta_map
@@ -150,7 +204,11 @@ class RvShowMaxTable(QWidget):
         self.tableView.setColumnWidth(0, int(width * self.COLUMN_RATIOS[0]))
         self.tableView.setColumnWidth(1, int(width * self.COLUMN_RATIOS[1]))
 
-    def delete_selected_record(self):
+    def _on_sort_indicator_changed(self, logical_index: int, order: Qt.SortOrder) -> None:
+        if logical_index >= 0:
+            _RvUiStateStore.set_sort(logical_index, order)
+
+    def delete_selected_record(self) -> bool:
         selection_model = self.tableView.selectionModel()
         if not selection_model.hasSelection():
             InfoBar.warning(
@@ -158,13 +216,15 @@ class RvShowMaxTable(QWidget):
                 orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM_LEFT,
                 duration=5000, parent=self.rvInterface
             )
-            return
+            return False
         selected_indexes = selection_model.selectedRows()
         row = selected_indexes[0].row()
         model = self.tableView.model()
-        book_name = model.item(row, 0).text()
+        item = model.item(row, 0)
+        book_name = item.data(Qt.ItemDataRole.UserRole) or item.text()
         self.gui.rv_tools.delete_record(book_name)
         model.removeRow(row)
+        return True
 
     def _resolve_anchor(self, book_name: str, point: str) -> str:
         """解析检索锚点；优先级由 utils ``resolveAnchor`` 拥有。"""
@@ -204,7 +264,8 @@ class RvShowMaxTable(QWidget):
         selected_indexes = selection_model.selectedRows()
         row = selected_indexes[0].row()
         model = self.tableView.model()
-        book_name = model.item(row, 0).text()
+        item = model.item(row, 0)
+        book_name = item.data(Qt.ItemDataRole.UserRole) or item.text()
         missing_anchor = None
         if point:
             cleaned = self._resolve_anchor(book_name, point)
@@ -271,11 +332,11 @@ class RvShowMaxTable(QWidget):
             )
             return
         row = selection_model.selectedRows()[0].row()
-        raw_name = self.tableView.model().item(row, 0).text()
+        item = self.tableView.model().item(row, 0)
+        raw_name = item.data(Qt.ItemDataRole.UserRole) or item.text()
         cleaned = re.sub(r'^\((C\d+)\)\s*', '', raw_name.strip())
-        from urllib.parse import quote
         self.rvInterface.last_rv_web_query = cleaned
-        QDesktopServices.openUrl(QUrl(f'{url}/?q={quote(cleaned)}&auto=1'))
+        QDesktopServices.openUrl(QUrl(rv_web_search_url(cleaned)))
         InfoBar.info(title='', content=f'已打开 rv web 搜索「{cleaned}」',
             orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
             duration=2000, parent=self.rvInterface.table_fv)
@@ -305,8 +366,9 @@ class RvShowMaxTable(QWidget):
         # 只隐藏不匹配行，保留 model 行号映射，删除/搜索选中记录不受影响。
         model = self.tableView.model()
         for row in range(model.rowCount()):
-            name = model.item(row, 0).text()
-            self.tableView.setRowHidden(row, text.lower() not in name.lower())
+            item = model.item(row, 0)
+            name = item.data(Qt.ItemDataRole.UserRole) or item.text()
+            self.tableView.setRowHidden(row, not zh_match(name, text))
         self._remember_filter(text)
 
     def _clear_filter(self):
@@ -320,9 +382,12 @@ class RvShowMaxTable(QWidget):
         return list(cgs_cfg.rvFilterHistory.value or [])
 
     def _remember_filter(self, text: str):
+        cleaned = str(text or "").strip()
+        if not cleaned:
+            return
         from utils.config.qc import cgs_cfg
-        history = [h for h in self._filter_history.stringList() if h != text]
-        history.insert(0, text)
+        history = [h for h in self._filter_history.stringList() if h and h != cleaned]
+        history.insert(0, cleaned)
         self._filter_history.setStringList(history[:10])
         cgs_cfg.rvFilterHistory.value = history[:10]
         cgs_cfg.save()
@@ -426,12 +491,17 @@ class RvInterface(QWidget):
     def _rebuild_table(self, index):
         if index is self._table_source:
             return
-        self._table_source = index
+        prev_filter = ""
         old = self.table_fv
         if old is not None:
+            prev_filter = old.filterEdit.text().strip()
             self.table_host.layout().removeWidget(old)
             old.hide()
             old.setParent(None)
             old.deleteLater()
+        self._table_source = index
         self.table_fv = RvShowMaxTable(index, self)
         self.table_host.layout().addWidget(self.table_fv, 1, Qt.Alignment())
+        if prev_filter:
+            self.table_fv.filterEdit.setText(prev_filter)
+            self.table_fv._apply_filter(prev_filter)

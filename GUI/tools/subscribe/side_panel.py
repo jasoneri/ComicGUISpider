@@ -77,6 +77,7 @@ class SubscribeSidePanel(QFrame):
         self._side_dirty = False
         self._card_check_inherits = True
         self._card_check_draft: CheckSlot | None = None
+        self._staged_card_drafts: dict[str, dict] = {}
         self._site_proxy_tip = None
         self._profile_default_expanded = False
         self._build_ui()
@@ -108,12 +109,26 @@ class SubscribeSidePanel(QFrame):
         self.card_conf_frame.setObjectName("SubscribeCardConfFrame")
         # Maximum vertical: content-sized; never steal stretch from GlobalFrame.
         self.card_conf_frame.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
-        self.card_conf_frame.setMaximumHeight(220)
+        self.card_conf_frame.setMaximumHeight(320)
         card_conf_layout = QVBoxLayout(self.card_conf_frame)
         card_conf_layout.setContentsMargins(10, 10, 10, 10)
         card_conf_layout.setSpacing(8)
 
-        card_conf_layout.addWidget(StrongBodyLabel("调度周期", self.card_conf_frame))
+        card_head = QHBoxLayout()
+        card_head.setSpacing(4)
+        card_head.addWidget(StrongBodyLabel("调度周期", self.card_conf_frame))
+        card_head.addStretch(1)
+        self.prev_card_btn = TransparentToolButton(FIF.LEFT_ARROW, self.card_conf_frame)
+        self.prev_card_btn.setObjectName("SubscribePrevCardBtn")
+        self.prev_card_btn.setAccessibleName("上一部")
+        self.prev_card_btn.clicked.connect(lambda: self._host.select_prev_card())
+        self.next_card_btn = TransparentToolButton(FIF.RIGHT_ARROW, self.card_conf_frame)
+        self.next_card_btn.setObjectName("SubscribeNextCardBtn")
+        self.next_card_btn.setAccessibleName("下一部")
+        self.next_card_btn.clicked.connect(lambda: self._host.select_next_card())
+        card_head.addWidget(self.prev_card_btn)
+        card_head.addWidget(self.next_card_btn)
+        card_conf_layout.addLayout(card_head)
 
         t_row = QHBoxLayout()
         t_row.setSpacing(6)
@@ -188,6 +203,19 @@ class SubscribeSidePanel(QFrame):
         card_reset_row = QHBoxLayout()
         card_reset_row.addWidget(self.card_reset_check_btn)
         card_conf_layout.addLayout(card_reset_row)
+
+        self.card_tags_edit = LineEdit(self.card_conf_frame)
+        self.card_tags_edit.setObjectName("SubscribeCardTagsEdit")
+        self.card_tags_edit.setPlaceholderText("标签（逗号分隔）")
+        self.card_tags_edit.setEnabled(False)
+        self.card_tags_edit.textEdited.connect(self._mark_side_dirty)
+        self.card_subdir_edit = LineEdit(self.card_conf_frame)
+        self.card_subdir_edit.setObjectName("SubscribeCardSubdirEdit")
+        self.card_subdir_edit.setPlaceholderText("子目录分类")
+        self.card_subdir_edit.setEnabled(False)
+        self.card_subdir_edit.textEdited.connect(self._mark_side_dirty)
+        card_conf_layout.addWidget(self.card_tags_edit)
+        card_conf_layout.addWidget(self.card_subdir_edit)
 
         rail_layout.addWidget(self.card_conf_frame, 0)
 
@@ -618,8 +646,9 @@ class SubscribeSidePanel(QFrame):
                 self._host.config = self._host.store.load()
                 self._host._ensure_library_from_yaml()
             self._collect_check_section_into_config()
-            # Selected card enabled + CheckSlot into yml books[] (not pkl interval dual-write).
-            self._commit_selected_card_conf()
+            # Stage active card edits and flush all staged per-card drafts → yml SSoT + pkl metadata.
+            self.stage_current_card_draft(self._host._selected_card_key)
+            self._commit_all_staged_card_confs()
             # site_proxy already mutated live on toggle; ensure dict present for validate/save.
             if self._host.config.site_proxy is None:
                 self._host.config.site_proxy = {}
@@ -669,6 +698,10 @@ class SubscribeSidePanel(QFrame):
                 self.bookJoinBtn.setChecked(False)
                 self._set_card_slot_widgets_enabled(False)
                 self.card_reset_check_btn.setEnabled(False)
+                self.card_tags_edit.setEnabled(False)
+                self.card_tags_edit.clear()
+                self.card_subdir_edit.setEnabled(False)
+                self.card_subdir_edit.clear()
                 self._card_check_inherits = True
                 self._card_check_draft = None
                 # Keep card widgets showing profile defaults as a neutral preview.
@@ -678,10 +711,34 @@ class SubscribeSidePanel(QFrame):
             title = LocalLibraryStore.book_title(card.book) or card.card_key
             self._set_card_conf_title(title)
             self.bookJoinBtn.setEnabled(True)
+            self.card_tags_edit.setEnabled(True)
+            self.card_subdir_edit.setEnabled(True)
+            self._set_card_slot_widgets_enabled(True)
+
+            staged = self._staged_card_drafts.get(card.card_key)
+            if staged is not None:
+                self.card_tags_edit.setText(", ".join(staged.get("tags") or ()))
+                self.card_subdir_edit.setText(str(staged.get("sub_dir") or ""))
+                self.bookJoinBtn.setChecked(bool(staged.get("enabled", True)))
+                if staged.get("inherits", True):
+                    self._card_check_inherits = True
+                    self._card_check_draft = None
+                    self._apply_slot_to_card_widgets(self._profile_check_as_slot())
+                    self.card_reset_check_btn.setEnabled(False)
+                else:
+                    self._card_check_inherits = False
+                    slot_draft = staged.get("slot")
+                    self._card_check_draft = self._clone_check_slot(slot_draft) if slot_draft is not None else self._profile_check_as_slot()
+                    self._apply_slot_to_card_widgets(self._card_check_draft)
+                    self.card_reset_check_btn.setEnabled(True)
+                return
+
+            raw_tags = getattr(card.book, "tags", None) or ()
+            self.card_tags_edit.setText(", ".join(str(t) for t in raw_tags if str(t).strip()))
+            self.card_subdir_edit.setText(str(getattr(card.book, "sub_dir", "") or ""))
             entry = self._yaml_book_entry_for_card(card)
             enabled = bool(entry.enabled) if entry is not None else bool(card.subscribe_enabled())
             self.bookJoinBtn.setChecked(enabled)
-            self._set_card_slot_widgets_enabled(True)
 
             stored_slot = entry.check if entry is not None else None
             if stored_slot is not None:
@@ -829,38 +886,86 @@ class SubscribeSidePanel(QFrame):
                 changed = True
         return changed
 
-    def _commit_selected_card_conf(self) -> None:
-        """Persist selected card enabled + CheckSlot into yml books[] (SSoT)."""
-        key = self._host._selected_card_key
-        card = self._host._cards_by_key.get(str(key or "")) if key else None
-        if card is None or not self.bookJoinBtn.isEnabled():
+    def stage_current_card_draft(self, card_key: str | None) -> None:
+        key = str(card_key or "")
+        if not key or not self.bookJoinBtn.isEnabled():
             return
-        enabled = bool(self.bookJoinBtn.isChecked())
-        if self._card_check_inherits:
+        card = self._host._cards_by_key.get(key)
+        if card is None:
+            return
+        slot = None if self._card_check_inherits else (self._card_check_draft or self._read_card_slot_from_widgets())
+        self._staged_card_drafts[key] = {
+            "site_index": int(card.site_index),
+            "book": card.book,
+            "enabled": bool(self.bookJoinBtn.isChecked()),
+            "inherits": bool(self._card_check_inherits),
+            "slot": self._clone_check_slot(slot) if slot is not None else None,
+            "tags": [t.strip() for t in self.card_tags_edit.text().split(",") if t.strip()],
+            "sub_dir": self.card_subdir_edit.text().strip(),
+        }
+
+    def discard_staged_card_draft(self, card_key: str | None) -> None:
+        if card_key:
+            self._staged_card_drafts.pop(str(card_key), None)
+
+    def _commit_card_draft(self, key: str, draft: dict) -> None:
+        card = self._host._cards_by_key.get(key)
+        site_index = int(card.site_index) if card is not None else draft.get("site_index")
+        book = card.book if card is not None else draft.get("book")
+        if site_index is None or book is None:
+            return
+        enabled = bool(draft.get("enabled", True))
+        if draft.get("inherits", True):
             self._ensure_yaml_book_entry_for_library_book(
-                int(card.site_index),
-                card.book,
+                int(site_index),
+                book,
                 enabled=enabled,
                 force_inherit_check=True,
             )
         else:
-            slot = self._card_check_draft or self._read_card_slot_from_widgets()
+            slot = draft.get("slot")
             self._ensure_yaml_book_entry_for_library_book(
-                int(card.site_index),
-                card.book,
+                int(site_index),
+                book,
                 enabled=enabled,
                 check=slot,
             )
-        # Mirror enabled onto library pkl for card visual / legacy readers only.
-        # Do not dual-write cadence/interval into pkl.
-        book_url = LocalLibraryStore.book_unique_url(card.book)
+        book_url = LocalLibraryStore.book_unique_url(book)
         if book_url:
             self._host.library.update_book_subscribe_conf(
-                card.site_index,
+                int(site_index),
                 book_url,
                 enabled=enabled,
             )
-        card.apply_subscribe_conf(enabled=enabled)
+            tags = list(draft.get("tags") or ())
+            sub_dir = str(draft.get("sub_dir") or "")
+            if card is not None:
+                self._host.update_book_metadata(card.card_key, tags=tags, sub_dir=sub_dir)
+            else:
+                books = self._host.library.load(int(site_index))
+                updated = False
+                for item in books:
+                    if LocalLibraryStore.book_unique_url(item) == book_url:
+                        setattr(item, "tags", tags)
+                        setattr(item, "sub_dir", sub_dir)
+                        updated = True
+                        break
+                if updated:
+                    self._host.library.save(int(site_index), books)
+        if card is not None:
+            card.apply_subscribe_conf(enabled=enabled)
+
+    def _commit_all_staged_card_confs(self) -> None:
+        if not self._staged_card_drafts:
+            return
+        for key, draft in list(self._staged_card_drafts.items()):
+            self._commit_card_draft(key, draft)
+        self._staged_card_drafts.clear()
+
+    def _commit_selected_card_conf(self) -> None:
+        """Persist selected card enabled + CheckSlot into yml books[] (SSoT)."""
+        self.stage_current_card_draft(self._host._selected_card_key)
+        self._commit_all_staged_card_confs()
 
     def _reload_profile_combo(self) -> None:
         current = self._host.store.customname
@@ -1029,6 +1134,7 @@ class SubscribeSidePanel(QFrame):
                 self.share_card_label.setToolTip("")
                 self.publish_share_card_btn.setEnabled(True)
                 self.publish_share_card_btn.setText("发布")
+            self._staged_card_drafts.clear()
             self._render_follows()
             self._sync_card_conf_panel(self._host._selected_card_key)
             self._side_dirty = False

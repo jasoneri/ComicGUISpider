@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CaptionLabel, FlowLayout, ScrollArea
 
 from utils.subscription.library import LocalLibraryStore
+from utils.zh_conv import zh_match
 
 from .card import SubscribeCard
 from .common import subscribe_site_indexes
@@ -37,7 +38,9 @@ class LibraryBoard(QWidget):
         self._on_card_delete_requested = on_card_delete_requested
         self.cards: list[SubscribeCard] = []
         self.cards_by_key: dict[str, SubscribeCard] = {}
+        self.batch_selected_keys: set[str] = set()
         self.filter_site_index: int | None = None
+        self.filter_query: str = ""
         self.setObjectName("SubscribeMainPane")
         self._build_ui()
 
@@ -111,6 +114,7 @@ class LibraryBoard(QWidget):
         if card is None:
             return None
         self.cover_session.forget_card(key)
+        self.batch_selected_keys.discard(key)
         if card in self.cards:
             self.cards.remove(card)
         self.cards_by_key.pop(key, None)
@@ -121,6 +125,33 @@ class LibraryBoard(QWidget):
         key = str(card_key or "")
         for other_key, card in self.cards_by_key.items():
             card.set_card_selected(bool(key) and other_key == key)
+
+    def ordered_card_keys(self) -> list[str]:
+        return [card.card_key for card in self.cards]
+
+    def set_batch_selected(self, card_keys) -> set[str]:
+        valid = {str(k) for k in (card_keys or ()) if str(k) in self.cards_by_key}
+        self.batch_selected_keys = valid
+        for key, card in self.cards_by_key.items():
+            card.set_batch_checked(key in valid)
+        return set(self.batch_selected_keys)
+
+    def toggle_batch_card(self, card_key: str, checked: bool | None = None) -> set[str]:
+        key = str(card_key or "")
+        if key not in self.cards_by_key:
+            return set(self.batch_selected_keys)
+        next_val = (key not in self.batch_selected_keys) if checked is None else bool(checked)
+        if next_val:
+            self.batch_selected_keys.add(key)
+        else:
+            self.batch_selected_keys.discard(key)
+        self.cards_by_key[key].set_batch_checked(next_val)
+        return set(self.batch_selected_keys)
+
+    def clear_batch_selection(self) -> None:
+        self.batch_selected_keys.clear()
+        for card in self.cards_by_key.values():
+            card.set_batch_checked(False)
 
     def refresh(
         self,
@@ -133,6 +164,7 @@ class LibraryBoard(QWidget):
         self.clear_cards()
         allowed = subscribe_site_indexes()
         filter_site = self.filter_site_index
+        query = str(self.filter_query or "").strip()
         rows = []
         for site_index, book in library.iter_all_books():
             site_index = int(site_index)
@@ -140,6 +172,19 @@ class LibraryBoard(QWidget):
                 continue
             if filter_site is not None and site_index != int(filter_site):
                 continue
+            if query:
+                haystack = " ".join(
+                    str(part)
+                    for part in (
+                        LocalLibraryStore.book_title(book),
+                        getattr(book, "artist", ""),
+                        " ".join(getattr(book, "tags", None) or ()),
+                        getattr(book, "sub_dir", ""),
+                    )
+                    if part
+                )
+                if not zh_match(haystack, query):
+                    continue
             rows.append((site_index, book))
         total_allowed = sum(
             1
@@ -152,6 +197,7 @@ class LibraryBoard(QWidget):
         else:
             count_label.setText(f"{count}/{total_allowed} 部")
         if not rows:
+            self.batch_selected_keys.clear()
             if filter_site is None:
                 self.empty_label.setText("暂无追更书目\n在预览勾选后点「加入订阅」")
             else:
@@ -165,11 +211,14 @@ class LibraryBoard(QWidget):
             card_key = f"{site_index}:{LocalLibraryStore.book_unique_url(book) or id(book)}"
             card = SubscribeCard(self.cards_host, book, site_index=site_index, card_key=card_key)
             card.selected.connect(self._on_card_selected)
+            card.batch_toggled.connect(lambda k, c: self.toggle_batch_card(k, c))
             card.delete_requested.connect(self._on_card_delete_requested)
+            card.set_batch_checked(card_key in self.batch_selected_keys)
             self.cards.append(card)
             self.cards_by_key[card_key] = card
             self.cards_layout.addWidget(card)
             self.cover_session.apply_cover_for_card(card)
+        self.batch_selected_keys.intersection_update(self.cards_by_key.keys())
         if selected_card_key and selected_card_key in self.cards_by_key:
             return selected_card_key
         return None

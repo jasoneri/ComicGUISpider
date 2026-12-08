@@ -134,6 +134,7 @@ class SubscribeCard(QFrame):
     """Waterfall card: ImageLabel-family cover (ProgressClass size math) + manga DL status."""
 
     selected = Signal(str)  # card_key — SidePanel binds conf row to this card
+    batch_toggled = Signal(str, bool)  # (card_key, checked) for multi-select batch edit
     # Unsubscribe + remove local library favorite (ComfyJobCard del pattern).
     delete_requested = Signal(str)
 
@@ -149,6 +150,7 @@ class SubscribeCard(QFrame):
         self.site_index = int(site_index)
         self.card_key = str(card_key)
         self._selected = False
+        self._batch_checked = False
         self._local_path = resolve_local_path(book)
         self._site_url = str(
             getattr(book, "preview_url", None) or getattr(book, "url", None) or ""
@@ -215,6 +217,12 @@ class SubscribeCard(QFrame):
 
         # manga .book-card-body: title + optional meta only — no conf filler row.
         meta_bits = []
+        if sub_dir := getattr(book, "sub_dir", None):
+            meta_bits.append(f"[{sub_dir}]")
+        if tags := getattr(book, "tags", None):
+            tag_preview = ", ".join(str(t) for t in list(tags)[:3] if str(t).strip())
+            if tag_preview:
+                meta_bits.append(tag_preview)
         if last_chapter := getattr(book, "last_chapter_name", None):
             meta_bits.append(str(last_chapter))
         if updated := getattr(book, "datetime_updated", None):
@@ -326,6 +334,19 @@ class SubscribeCard(QFrame):
         self.style().unpolish(self)
         self.style().polish(self)
 
+    def is_batch_checked(self) -> bool:
+        return bool(self._batch_checked)
+
+    def set_batch_checked(self, checked: bool) -> None:
+        checked = bool(checked)
+        if self._batch_checked == checked:
+            return
+        self._batch_checked = checked
+        self.setProperty("batchChecked", "true" if checked else "false")
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             hit = self.childAt(event.position().toPoint())
@@ -335,7 +356,12 @@ class SubscribeCard(QFrame):
                     super().mousePressEvent(event)
                     return
                 walk = walk.parentWidget()
-            self.selected.emit(self.card_key)
+            if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                next_checked = not self._batch_checked
+                self.set_batch_checked(next_checked)
+                self.batch_toggled.emit(self.card_key, next_checked)
+            else:
+                self.selected.emit(self.card_key)
         super().mousePressEvent(event)
 
     def apply_dl_scan_badge(self, *, dl_max: str, latest_ep_name: str | None = None) -> None:

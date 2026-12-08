@@ -104,6 +104,7 @@ class SubscriptionRunSummary:
     feature_errors: int = 0
     latest_message: str = ""
     pending_items: list[dict[str, str | int | bool]] = field(default_factory=list)
+    book_results: list[dict[str, Any]] = field(default_factory=list)
     cache: ScheduleCacheState = field(default_factory=lambda: ScheduleCacheState(status="missing"))
 
     @property
@@ -170,6 +171,7 @@ class SubscriptionRunSummary:
                 "latest_message": self.latest_message,
             },
             "pending_items": self.pending_items,
+            "book_results": self.book_results,
         }
 
 
@@ -585,6 +587,13 @@ class _SiteScanPass:
             )
         except Exception as feature_exc:
             self.summary.feature_errors += 1
+            self.summary.book_results.append({
+                "site": self.site_key,
+                "book": label,
+                "status": "error",
+                "pending": 0,
+                "error": f"{type(feature_exc).__name__}: {feature_exc}",
+            })
             _log_book_error(
                 kind="feature_error",
                 site=self.site_key,
@@ -625,6 +634,13 @@ class _SiteScanPass:
             pending = await self._pending_for_book(book, runtime)
         except Exception as book_exc:
             self.summary.book_errors += 1
+            self.summary.book_results.append({
+                "site": self.site_key,
+                "book": book_label,
+                "status": "error",
+                "pending": 0,
+                "error": f"{type(book_exc).__name__}: {book_exc}",
+            })
             _log_book_error(kind="book_error", site=self.site_key, title=book_label, exc=book_exc)
             self.runner._progress(
                 self.summary,
@@ -634,6 +650,14 @@ class _SiteScanPass:
         self.session.pending_books.append(pending)
         self.summary.pending_episodes += len(pending.pending_episodes)
         self.summary.pending_items.extend(_pending_item_rows(pending))
+        book_row = {
+            "site": self.site_key,
+            "book": book_label,
+            "status": "ok",
+            "pending": len(pending.pending_episodes),
+            "episodes": [str(getattr(ep, "name", "") or "") for ep in pending.pending_episodes if getattr(ep, "name", "")],
+        }
+        self.summary.book_results.append(book_row)
         self.runner._progress(
             self.summary,
             message=f"{len(pending.pending_episodes)} pending in {book_label}",
@@ -649,14 +673,17 @@ class _SiteScanPass:
             )
         if not pending.pending_episodes:
             return
-        await self._submit_pending(book_label, pending)
+        await self._submit_pending(book_label, pending, book_row)
 
-    async def _submit_pending(self, book_label: str, pending: _PendingBook) -> None:
+    async def _submit_pending(self, book_label: str, pending: _PendingBook, book_row: dict[str, Any] | None = None) -> None:
         self.runner._progress(self.summary, stage="Submit", message=f"submitting {book_label}")
         try:
             await self._submit_download(pending.pending_episodes)
         except Exception as submit_exc:
             self.summary.book_errors += 1
+            if book_row is not None:
+                book_row["status"] = "error"
+                book_row["error"] = f"{type(submit_exc).__name__}: {submit_exc}"
             _log_book_error(
                 kind="submit_error", site=self.site_key, title=book_label, exc=submit_exc
             )
@@ -665,6 +692,8 @@ class _SiteScanPass:
                 message=f"submit error {book_label}: {type(submit_exc).__name__}",
             )
             return
+        if book_row is not None:
+            book_row["submitted"] = True
         self.summary.submitted_jobs += 1
         self.runner._progress(self.summary, message=f"submitted {book_label}")
 
@@ -734,6 +763,13 @@ class _SiteScanPass:
 
     def _record_site_error(self, site_exc: BaseException) -> None:
         self.summary.book_errors += 1
+        self.summary.book_results.append({
+            "site": self.site_key,
+            "book": self.site_key,
+            "status": "error",
+            "pending": 0,
+            "error": f"{type(site_exc).__name__}: {site_exc}",
+        })
         _log_book_error(kind="site_error", site=self.site_key, title=self.site_key, exc=site_exc)
         self.runner._progress(
             self.summary,

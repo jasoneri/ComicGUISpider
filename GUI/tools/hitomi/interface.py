@@ -11,15 +11,21 @@ sqlite 连接随页面 closeEvent 关闭，由宿主调 ``dispose()``。
 """
 from __future__ import annotations
 
+import json
+import logging
+import os
+import shutil
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QStandardItem, QStandardItemModel
+from PySide6.QtGui import QColor, QDesktopServices, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QButtonGroup,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -30,15 +36,20 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import (
     Action,
     BodyLabel,
+    CaptionLabel,
+    CheckBox,
     DropDownToolButton,
     FluentIcon as FIF,
     InfoBar,
     InfoBarPosition,
     PillPushButton,
+    PrimaryPushButton,
     PrimaryToolButton,
+    PushButton,
     RoundMenu,
     SegmentedWidget,
     SingleDirectionScrollArea,
+    StrongBodyLabel,
     SubtitleLabel,
     TableView,
     ToolButton,
@@ -52,9 +63,218 @@ from qfluentwidgets import (
 from assets import res
 from GUI.core.timer import safe_single_shot
 from utils import conf
+import utils.config as _cfg_mod
 from utils.config.qc import cgs_cfg
 from utils.website.preprocess import site_db_path
 from variables import DEFAULT_COMPLETER, Spider
+
+TAG_MARK_COLORS: tuple[tuple[str, str], ...] = (
+    ("无色", ""),
+    ("红", "#ef4444"),
+    ("橙", "#f59e0b"),
+    ("绿", "#22c55e"),
+    ("蓝", "#3b82f6"),
+    ("紫", "#a855f7"),
+)
+
+
+class TagMarkStore:
+    """Persist Hitomi tag follow/block (mutually exclusive) + color marks in {conf_dir}/tag_marks.json."""
+
+    def __init__(self, path: Path | str | None = None) -> None:
+        self._explicit_path = Path(path) if path is not None else None
+
+    @property
+    def path(self) -> Path:
+        return self._explicit_path if self._explicit_path is not None else Path(_cfg_mod.conf_dir).joinpath("tag_marks.json")
+
+    @staticmethod
+    def scoped_key(tag: str, category: str | None = None) -> str:
+        raw_tag = str(tag or "").strip()
+        cat = str(category or "").strip().lower()
+        return f"{cat}::{raw_tag}" if cat else raw_tag
+
+    @staticmethod
+    def format_search_token(scoped_or_raw: str) -> str:
+        text = str(scoped_or_raw or "").strip()
+        if "::" in text:
+            cat, _, raw_tag = text.partition("::")
+        else:
+            cat, raw_tag = "", text
+        token = raw_tag.strip().replace(" ", "_")
+        if not token:
+            return ""
+        cat_norm = cat.strip().lower()
+        if cat_norm in ("artist", "series", "character", "type") and ":" not in token:
+            return f"{cat_norm}:{token}"
+        return token
+
+    def list_by_status(self, target_status: str) -> list[str]:
+        norm = str(target_status or "").strip().lower()
+        tokens: list[str] = []
+        seen: set[str] = set()
+        for key, info in self.load_all().items():
+            if info.get("status") != norm:
+                continue
+            token = self.format_search_token(key)
+            if token and token not in seen:
+                seen.add(token)
+                tokens.append(token)
+        return tokens
+
+    def load_all(self) -> dict[str, dict[str, str]]:
+        target = self.path
+        if not target.exists():
+            return {}
+        try:
+            raw = json.loads(target.read_text(encoding="utf-8") or "{}")
+        except (OSError, json.JSONDecodeError) as exc:
+            logging.getLogger(__name__).warning("Failed reading tag marks %s: %s", target, exc)
+            if isinstance(exc, json.JSONDecodeError) and target.exists():
+                shutil.copy2(target, target.with_suffix(".json.corrupt.bak"))
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        normalized: dict[str, dict[str, str]] = {}
+        for tag, info in raw.items():
+            if not isinstance(info, dict):
+                continue
+            status = str(info.get("status") or "none").strip().lower()
+            if status not in ("follow", "block", "none"):
+                status = "none"
+            color = str(info.get("color") or "").strip()
+            if status != "none" or color:
+                normalized[str(tag)] = {"status": status, "color": color}
+        return normalized
+
+    def save_all(self, data: dict[str, dict[str, str]]) -> None:
+        target = self.path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, target)
+
+    def get(self, tag: str, *, category: str | None = None) -> dict[str, str]:
+        all_marks = self.load_all()
+        if category:
+            scoped = self.scoped_key(tag, category)
+            if scoped in all_marks:
+                return dict(all_marks[scoped])
+        return dict(all_marks.get(str(tag), {"status": "none", "color": ""}))
+
+    def set_mark(
+        self,
+        tag: str,
+        *,
+        status: str = "none",
+        color: str = "",
+        category: str | None = None,
+    ) -> dict[str, str]:
+        raw_tag = str(tag or "").strip()
+        if not raw_tag:
+            raise ValueError("tag is required")
+        key = self.scoped_key(raw_tag, category)
+        norm_status = str(status or "none").strip().lower()
+        if norm_status not in ("follow", "block", "none"):
+            raise ValueError(f"invalid tag mark status: {status!r}")
+        norm_color = str(color or "").strip()
+        data = self.load_all()
+        if norm_status == "none" and not norm_color:
+            data.pop(key, None)
+            if category:
+                data.pop(raw_tag, None)
+        else:
+            data[key] = {"status": norm_status, "color": norm_color}
+        self.save_all(data)
+        return {"status": norm_status, "color": norm_color}
+
+
+class TagMarkEditorDialog(QDialog):
+    """Single-popup editor for tag follow/block (strictly mutually exclusive) + color mark."""
+
+    def __init__(self, tag: str, current: dict[str, str], parent=None):
+        super().__init__(parent)
+        self.tag = str(tag)
+        self.setObjectName("HitomiTagMarkDialog")
+        self.setWindowTitle(f"编辑标签 · {self.tag}")
+        self.setModal(True)
+        self.setMinimumWidth(320)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+        layout.addWidget(StrongBodyLabel(self.tag, self))
+
+        status_row = QHBoxLayout()
+        status_row.setSpacing(8)
+        self.follow_btn = TransparentTogglePushButton("关注", self)
+        self.follow_btn.setObjectName("HitomiTagFollowBtn")
+        self.block_btn = TransparentTogglePushButton("屏蔽", self)
+        self.block_btn.setObjectName("HitomiTagBlockBtn")
+        self.follow_btn.toggled.connect(self._on_follow_toggled)
+        self.block_btn.toggled.connect(self._on_block_toggled)
+        status_row.addWidget(self.follow_btn)
+        status_row.addWidget(self.block_btn)
+        status_row.addStretch(1)
+        layout.addLayout(status_row)
+
+        color_row = QHBoxLayout()
+        color_row.setSpacing(6)
+        self.color_group = QButtonGroup(self)
+        self.color_group.setExclusive(True)
+        self.color_buttons: dict[str, TransparentTogglePushButton] = {}
+        for label, hex_val in TAG_MARK_COLORS:
+            btn = TransparentTogglePushButton(label, self)
+            btn.setCheckable(True)
+            self.color_group.addButton(btn)
+            self.color_buttons[hex_val] = btn
+            color_row.addWidget(btn)
+        layout.addLayout(color_row)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        self.clear_btn = PushButton("清除", self)
+        self.clear_btn.clicked.connect(self._clear_all)
+        self.save_btn = PrimaryPushButton("保存", self)
+        self.save_btn.clicked.connect(self.accept)
+        btn_row.addWidget(self.clear_btn)
+        btn_row.addStretch(1)
+        btn_row.addWidget(self.save_btn)
+        layout.addLayout(btn_row)
+
+        cur_status = str(current.get("status") or "none")
+        self.follow_btn.setChecked(cur_status == "follow")
+        self.block_btn.setChecked(cur_status == "block")
+        cur_color = str(current.get("color") or "")
+        (self.color_buttons.get(cur_color) or self.color_buttons[""]).setChecked(True)
+
+    def _on_follow_toggled(self, checked: bool) -> None:
+        if checked and self.block_btn.isChecked():
+            self.block_btn.setChecked(False)
+
+    def _on_block_toggled(self, checked: bool) -> None:
+        if checked and self.follow_btn.isChecked():
+            self.follow_btn.setChecked(False)
+
+    def _clear_all(self) -> None:
+        self.follow_btn.setChecked(False)
+        self.block_btn.setChecked(False)
+        self.color_buttons[""].setChecked(True)
+
+    @property
+    def selected_status(self) -> str:
+        if self.follow_btn.isChecked():
+            return "follow"
+        if self.block_btn.isChecked():
+            return "block"
+        return "none"
+
+    @property
+    def selected_color(self) -> str:
+        for hex_val, btn in self.color_buttons.items():
+            if btn.isChecked():
+                return hex_val
+        return ""
 
 # 与 workspace 挂页门同源（utils.website.preprocess.site_db_path 为路径单一事实源）。
 HITOMI_DB_PATH = site_db_path("hitomi")
@@ -167,11 +387,21 @@ class _ElidedLabel(SubtitleLabel):
 class HitomiInterface(QWidget):
     """hitomiTool pivot 页（objectName ``htInterface``）。"""
 
-    def __init__(self, gui, parent=None, *, host_window=None, db_path=None, load_saved_state: bool = True):
+    def __init__(
+        self,
+        gui,
+        parent=None,
+        *,
+        host_window=None,
+        db_path=None,
+        load_saved_state: bool = True,
+        tag_marks: TagMarkStore | None = None,
+    ):
         super().__init__(parent)
         self.gui = gui
         # 必须先于 init_ui：init_ui → set_globe_menu / update_entries 链路在构造阶段就会读 _selected_tag。
         self._selected_tag = ""
+        self.tag_marks = tag_marks or TagMarkStore()
         self.removed_flag = False
         self.category_type_flag = False
         self.order_flag = False
@@ -239,21 +469,47 @@ class HitomiInterface(QWidget):
         self.orderbyBtn = TransparentToggleToolButton(FIF.SCROLL, self.filter_card)
         self.orderbyBtn.setToolTip(res.GUI.Tools.hitomi_tip_orderby)
         self.orderbyBtn.clicked.connect(self.toggle_orderby)
-        self.orderby = _SegmentGroup(('date', 'popular'), self.filter_card)
-        self.orderby.changed.connect(self.orderby_change)
-        self.orderbyKeyDate = _SegmentGroup(('published', 'added/index'), self.filter_card)
-        self.orderbyKeyDate.changed.connect(self.update_output)
-        self.orderbyKeyPopular = _SegmentGroup(('today', 'week', 'month', 'year'), self.filter_card)
-        self.orderbyKeyPopular.changed.connect(self.update_output)
         order_row = QHBoxLayout()
         order_row.setContentsMargins(0, 0, 0, 0)
+        order_row.setSpacing(6)
+        self.syncFollowPresetBtn = PushButton(FIF.PIN, "关注词写入预设", self.filter_card)
+        self.syncFollowPresetBtn.setObjectName("HitomiSyncFollowPresetBtn")
+        self.syncFollowPresetBtn.clicked.connect(self.sync_followed_tags_to_presets)
+        self.applyBlockedCheck = CheckBox("应用屏蔽词 (-tag)", self.filter_card)
+        self.applyBlockedCheck.setObjectName("HitomiApplyBlockedCheck")
+        self.applyBlockedCheck.setChecked(True)
+        self.applyBlockedCheck.stateChanged.connect(lambda _s: self.update_output())
+        self.tag_sync_status = CaptionLabel("", self.filter_card)
+        self.tag_sync_status.setObjectName("HitomiTagSyncStatus")
+        order_row.addWidget(self.syncFollowPresetBtn)
+        order_row.addWidget(self.applyBlockedCheck)
+        order_row.addWidget(self.tag_sync_status)
         order_row.addStretch(1)
+        self.resetFilterBtn = PushButton(FIF.BROOM, "重置筛选", self.filter_card)
+        self.resetFilterBtn.setObjectName("HitomiResetFilterBtn")
+        self.resetFilterBtn.clicked.connect(self.reset_filters)
+        order_row.addWidget(self.resetFilterBtn)
         order_row.addWidget(self.removeBtn)
         order_row.addWidget(self.orderbyBtn)
+        card.addLayout(order_row)
+
+        self.order_detail_row = QWidget(self.filter_card)
+        self.order_detail_row.setObjectName("HitomiOrderDetailRow")
+        order_detail_lay = QHBoxLayout(self.order_detail_row)
+        order_detail_lay.setContentsMargins(0, 0, 0, 0)
+        order_detail_lay.setSpacing(6)
+        self.orderby = _SegmentGroup(('date', 'popular'), self.order_detail_row)
+        self.orderby.changed.connect(self.orderby_change)
+        self.orderbyKeyDate = _SegmentGroup(('published', 'added/index'), self.order_detail_row)
+        self.orderbyKeyDate.changed.connect(self.update_output)
+        self.orderbyKeyPopular = _SegmentGroup(('today', 'week', 'month', 'year'), self.order_detail_row)
+        self.orderbyKeyPopular.changed.connect(self.update_output)
         for w in (self.orderby, self.orderbyKeyDate, self.orderbyKeyPopular):
             w.setVisible(False)
-            order_row.addWidget(w)
-        card.addLayout(order_row)
+            order_detail_lay.addWidget(w)
+        order_detail_lay.addStretch(1)
+        self.order_detail_row.setVisible(False)
+        card.addWidget(self.order_detail_row)
 
         # 分隔线
         self.divider = QFrame(self.filter_card)
@@ -294,6 +550,7 @@ class HitomiInterface(QWidget):
         self.entry_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.entry_table.setSortingEnabled(True)
         self.entry_table.clicked.connect(self._on_entry_clicked)
+        self.entry_table.doubleClicked.connect(self._on_entry_double_clicked)
         main.addWidget(self.entry_table, 1)
         # remove 模式（表格隐藏）时由 filler 接管富余空间，动作栏保持贴底。
         self.tail_filler = QWidget(self)
@@ -322,6 +579,10 @@ class HitomiInterface(QWidget):
         row1.addStretch(1)
         row1.addWidget(self.output_count)
 
+        self.markTagBtn = PushButton(FIF.TAG, "标记", self.action_bar)
+        self.markTagBtn.setObjectName("HitomiMarkTagBtn")
+        self.markTagBtn.setAccessibleName("标记标签")
+        self.markTagBtn.clicked.connect(lambda _checked=False: self.open_tag_mark_editor())
         self.copyBtn = ToolButton(FIF.COPY)
         self.copyBtn.clicked.connect(self.copy_path)
         self.searchDownToolBtn = DropDownToolButton(FIF.SEARCH)
@@ -337,7 +598,7 @@ class HitomiInterface(QWidget):
         row2 = QHBoxLayout()
         row2.setContentsMargins(0, 0, 0, 0)
         row2.addStretch(1)
-        for btn in (self.copyBtn, self.searchDownToolBtn, self.svBtn, self.sendBtn):
+        for btn in (self.markTagBtn, self.copyBtn, self.searchDownToolBtn, self.svBtn, self.sendBtn):
             row2.addWidget(btn)
         col_box.addLayout(row1)
         col_box.addLayout(row2)
@@ -371,27 +632,78 @@ class HitomiInterface(QWidget):
             self.tmp_map = {entry[0]: entry for entry in entries}
             self.query_cache[table_name] = self.tmp_map
 
-        model = self._build_entry_model(self.tmp_map)
+        model = self._build_entry_model(self.tmp_map, self.tag_marks.load_all(), category=_category)
         self.model_cache[table_name] = model
         self._set_entry_model(model, self.tmp_map)
 
     @staticmethod
-    def _build_entry_model(tmp_map):
-        """构建 [tag, num] 常驻表模型。
+    def _apply_tag_mark_style(tag_item: QStandardItem, raw_tag: str, mark: dict[str, str] | None) -> None:
+        info = mark or {}
+        status = str(info.get("status") or "none")
+        color = str(info.get("color") or "")
+        prefix = "★ " if status == "follow" else ("⊘ " if status == "block" else "")
+        tag_item.setText(f"{prefix}{raw_tag}")
+        tag_item.setData(raw_tag, Qt.ItemDataRole.UserRole)
+        if color:
+            tag_item.setData(QColor(color), Qt.ItemDataRole.DecorationRole)
+            tag_item.setForeground(QColor(color))
+        else:
+            tag_item.setData(None, Qt.ItemDataRole.DecorationRole)
+            if status == "follow":
+                tag_item.setForeground(QColor("#16a34a"))
+            elif status == "block":
+                tag_item.setForeground(QColor("#dc2626"))
+            else:
+                tag_item.setData(None, Qt.ItemDataRole.ForegroundRole)
+
+    @staticmethod
+    def _apply_mark_badge_item(badge_item: QStandardItem, mark: dict[str, str] | None) -> None:
+        info = mark or {}
+        status = str(info.get("status") or "none")
+        color = str(info.get("color") or "")
+        badge_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        if status == "follow":
+            badge_item.setText("★ 关注")
+            badge_item.setForeground(QColor(color or "#16a34a"))
+        elif status == "block":
+            badge_item.setText("⊘ 屏蔽")
+            badge_item.setForeground(QColor(color or "#dc2626"))
+        elif color:
+            badge_item.setText("● 标色")
+            badge_item.setForeground(QColor(color))
+        else:
+            badge_item.setText("标记")
+            badge_item.setForeground(QColor("#94a3b8"))
+
+    @classmethod
+    def _build_entry_model(
+        cls,
+        tmp_map,
+        marks: dict[str, dict[str, str]] | None = None,
+        *,
+        category: str | None = None,
+    ):
+        """构建 [tag, num, 标记] 常驻表模型。
 
         num 必须以整数存入 DisplayRole：点 num 列头才按数值排序（存字符串会排成
         99,974,9292,91,9）。整数型 DisplayRole 仍由委托渲染为数字文本。
 
         tmp_map value = (content, url_key, num)，num 位于索引 2。
         """
+        mark_map = marks or {}
         model = QStandardItemModel()
-        model.setHorizontalHeaderLabels(["tag", "num"])
+        model.setHorizontalHeaderLabels(["tag", "num", "标记"])
         for entry in tmp_map:
             tag_item = QStandardItem(entry)
+            scoped = TagMarkStore.scoped_key(entry, category) if category else entry
+            mark = mark_map.get(scoped) or mark_map.get(entry)
+            cls._apply_tag_mark_style(tag_item, entry, mark)
             num_item = QStandardItem()
             num_item.setData(tmp_map[entry][2], Qt.ItemDataRole.DisplayRole)
             num_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            model.appendRow((tag_item, num_item))
+            badge_item = QStandardItem()
+            cls._apply_mark_badge_item(badge_item, mark)
+            model.appendRow((tag_item, num_item, badge_item))
         return model
 
     def _configure_columns(self):
@@ -400,6 +712,8 @@ class HitomiInterface(QWidget):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         # num 列按内容自适应：固定宽会截断四五位数计数。
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        if header.count() > 2:
+            header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
 
     def _set_entry_model(self, model, tmp_map):
         self.tmp_map = tmp_map
@@ -413,7 +727,112 @@ class HitomiInterface(QWidget):
     def _on_entry_clicked(self, index):
         if not index.isValid():
             return
-        self._selected_tag = index.data(Qt.ItemDataRole.DisplayRole) or ""
+        tag_index = index.sibling(index.row(), 0)
+        self._selected_tag = tag_index.data(Qt.ItemDataRole.UserRole) or tag_index.data(Qt.ItemDataRole.DisplayRole) or ""
+        self.update_output()
+        if index.column() == 2 and self._selected_tag:
+            self.open_tag_mark_editor(self._selected_tag)
+
+    def _on_entry_double_clicked(self, index):
+        if not index.isValid():
+            return
+        self._on_entry_clicked(index)
+        self.open_tag_mark_editor()
+
+    def open_tag_mark_editor(self, tag: str | None = None) -> bool:
+        target_tag = str(tag or self._selected_tag or "").strip()
+        if not target_tag:
+            return False
+        current_cat = self.category.current if not self.category_type_flag else None
+        current = self.tag_marks.get(target_tag, category=current_cat)
+        dialog = TagMarkEditorDialog(target_tag, current, self)
+        if not dialog.exec():
+            return False
+        self.apply_tag_mark(target_tag, status=dialog.selected_status, color=dialog.selected_color, category=current_cat)
+        return True
+
+    def apply_tag_mark(
+        self,
+        tag: str,
+        *,
+        status: str = "none",
+        color: str = "",
+        category: str | None = None,
+    ) -> dict[str, str]:
+        active_cat = category if category is not None else (self.category.current if not self.category_type_flag else None)
+        saved = self.tag_marks.set_mark(tag, status=status, color=color, category=active_cat)
+        cat_prefix = f"all{active_cat}s-" if active_cat and active_cat != "series" else (f"all{active_cat}-" if active_cat else "")
+        target_models = []
+        active_model = self.entry_table.model()
+        if active_model is not None:
+            target_models.append(active_model)
+        for tbl_name, cached_model in self.model_cache.items():
+            if cached_model is not None and cached_model not in target_models:
+                if not cat_prefix or tbl_name.startswith(cat_prefix):
+                    target_models.append(cached_model)
+        for model in target_models:
+            for row in range(model.rowCount()):
+                item = model.item(row, 0)
+                if item is None:
+                    continue
+                raw_tag = item.data(Qt.ItemDataRole.UserRole) or item.text()
+                if raw_tag == tag:
+                    self._apply_tag_mark_style(item, raw_tag, saved)
+                    if model.columnCount() > 2:
+                        badge_item = model.item(row, 2)
+                        if badge_item is not None:
+                            self._apply_mark_badge_item(badge_item, saved)
+                    break
+        self.update_output()
+        return saved
+
+    def followed_search_tokens(self) -> list[str]:
+        return self.tag_marks.list_by_status("follow")
+
+    def blocked_search_tokens(self) -> list[str]:
+        return self.tag_marks.list_by_status("block")
+
+    def sync_followed_tags_to_presets(self) -> list[str]:
+        """Sync all 'follow' Hitomi tags into Hitomi completer presets and cgs_cfg state."""
+        tokens = self.followed_search_tokens()
+        if not tokens:
+            self.tag_sync_status.setText("暂无已关注标签")
+            return []
+        existing = list(conf.completer.get(Spider.HITOMI, DEFAULT_COMPLETER.get(Spider.HITOMI) or []))
+        for token in reversed(tokens):
+            if token in existing:
+                existing.remove(token)
+            existing.insert(0, token)
+        conf.completer[Spider.HITOMI] = existing
+        conf.update()
+        self.gui.set_completer()
+        ui_state = dict(cgs_cfg.hitomiUiState.value or {})
+        ui_state["followed_presets"] = list(tokens)
+        cgs_cfg.hitomiUiState.value = ui_state
+        cgs_cfg.save()
+        self.tag_sync_status.setText(f"已同步 {len(tokens)} 个关注预设")
+        return tokens
+
+    def reset_filters(self) -> None:
+        """Reset all Hitomi filter controls to defaults and refresh entry table."""
+        if self.removeBtn.isChecked():
+            self.removeBtn.setChecked(False)
+            self.toggle_remove()
+        if self.orderbyBtn.isChecked():
+            self.orderbyBtn.setChecked(False)
+            self.toggle_orderby()
+        self.order_detail_row.setVisible(bool(self.order_flag))
+        self.orderby.set_current("date")
+        self.orderbyKeyDate.set_current("published")
+        self.orderbyKeyPopular.set_current("today")
+        self.sub_.set_current("imageset")
+        self.language.set_current("all")
+        self.category.set_current("tag")
+        self.letter.set_current(_LETTERS[0])
+        self.tag_sync_status.setText("")
+        cgs_cfg.hitomiUiState.value = {}
+        cgs_cfg.save()
+        self.update_entries()
         self.update_output()
 
     def category_changed(self):
@@ -451,10 +870,12 @@ class HitomiInterface(QWidget):
 
     def toggle_orderby(self):
         if self.orderbyBtn.isChecked():
+            self.order_detail_row.setVisible(True)
             self.orderby.setVisible(True)
             self._sync_orderby_key()
             self.order_flag = True
         else:
+            self.order_detail_row.setVisible(False)
             for w in (self.orderby, self.orderbyKeyDate, self.orderbyKeyPopular):
                 w.setVisible(False)
             self.order_flag = False
@@ -548,6 +969,7 @@ class HitomiInterface(QWidget):
             "orderbyKeyPopular": self.orderbyKeyPopular.current,
             "removed_flag": self.removed_flag,
             "selected_tag": self._selected_tag,
+            "apply_blocked": self.applyBlockedCheck.isChecked(),
         }
 
     def _save_state(self) -> None:
@@ -560,6 +982,7 @@ class HitomiInterface(QWidget):
         state = cgs_cfg.hitomiUiState.value
         if isinstance(state, dict) and state:
             self._restore_state(state)
+        self.order_detail_row.setVisible(bool(self.order_flag))
 
     def _restore_state(self, state: dict) -> None:
         category = state.get("category", "tag")
@@ -583,6 +1006,7 @@ class HitomiInterface(QWidget):
         if language not in self.language._buttons:
             language = "all"
         self.language.set_current(language)
+        self.applyBlockedCheck.setChecked(bool(state.get("apply_blocked", True)))
 
         # order toggle（先于 remove：remove 模式会强开 orderby）。
         if bool(state.get("order_flag", False)):
@@ -612,7 +1036,8 @@ class HitomiInterface(QWidget):
             return False
         for row in range(model.rowCount()):
             index = model.index(row, 0)
-            if index.data(Qt.ItemDataRole.DisplayRole) == tag:
+            raw_tag = index.data(Qt.ItemDataRole.UserRole) or index.data(Qt.ItemDataRole.DisplayRole)
+            if raw_tag == tag:
                 self.entry_table.setCurrentIndex(index)
                 self._on_entry_clicked(index)
                 return True
@@ -666,7 +1091,13 @@ class HitomiInterface(QWidget):
                 else:
                     output_l = [area, orderby, orderbykey, '-'.join((tag, lang))]
 
-            self.actual = '/'.join(output_l)
+            base_actual = '/'.join(output_l)
+            if ht.applyBlockedCheck.isChecked():
+                blocked = ht.blocked_search_tokens()
+                if blocked:
+                    exclusions = " ".join(f"-{tok}" for tok in blocked)
+                    base_actual = f"{base_actual} {exclusions}"
+            self.actual = base_actual
             ht.output_count.setText(badge_value)
 
     # ------------------------------------------------------------- 生命周期

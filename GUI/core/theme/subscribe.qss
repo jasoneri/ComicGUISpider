@@ -187,6 +187,11 @@ QFrame#SubscribeCard[selected="true"] {
     border: 2px solid ${CARD_SELECTED_BORDER};
 }
 
+QFrame#SubscribeCard[batchChecked="true"] {
+    background: ${CARD_SELECTED_BG};
+    border: 2px dashed ${CARD_SELECTED_BORDER};
+}
+
 QFrame#SubscribeCard[paused="true"] {
     opacity: ${CARD_PAUSED_OPACITY};
 }
@@ -339,6 +344,11 @@ QScrollArea#HitomiLangScroll > QWidget > QWidget {
 }
 
 /* addonsInterface page — tool-cell grid; cell proportions locked in code, only placement scales. */
+QFrame#AddonsToolbarShell {
+    background: ${STATUS_BG};
+    border: 1px solid ${STATUS_BORDER};
+    border-radius: 10px;
+}
 QFrame#AddonsCell {
     background: ${CARD_BG};
     border: 1px solid ${CARD_BORDER};

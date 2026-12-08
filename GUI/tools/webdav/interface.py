@@ -78,8 +78,9 @@ class WebdavHistoryFlyout(FlyoutViewBase):
         self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tree.setUniformRowHeights(True)
         self.tree.setMaximumHeight(360)
-        # 批次行文本较长（时间戳 + 三计数 + mode），给足最小宽度避免省略号吃掉计数。
-        self.tree.setMinimumWidth(860)
+        # 批次行文本较长（时间戳 + 三计数 + mode），给足最小宽度同时适配窄屏工具窗（<=580px）。
+        host_w = parent.width() if (parent is not None and parent.width() > 0) else 660
+        self.tree.setMinimumWidth(min(580, max(460, host_w - 48)))
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.tree.header().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)

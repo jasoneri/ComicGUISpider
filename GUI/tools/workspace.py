@@ -41,6 +41,22 @@ _LAZY_PAGE_ATTRIBUTES = {
     "webdavInterface": "webdav_interface",
 }
 
+
+class _ToolTabStateStore:
+    """Persist lastToolTab directly via cgs_cfg.lastToolTab."""
+
+    @classmethod
+    def get_last_tab(cls) -> str:
+        return str(cgs_cfg.lastToolTab.value or "").strip() or "rvInterface"
+
+    @classmethod
+    def set_last_tab(cls, route_key: str) -> None:
+        value = str(route_key or "").strip()
+        if not value:
+            return
+        cgs_cfg.lastToolTab.value = value
+        cgs_cfg.save()
+
 # 竖版窗口基准（宽 > 高）：最小宽 620、默认宽 660（仅首开用，之后以记忆几何为准）、默认高占屏幕 0.85 量级；最小高按 rv 表 10 行可见反推（10×38 行高 + 206 chrome ≈ 586 → 600 留余量）。
 PORTRAIT_MIN_WIDTH = 620
 PORTRAIT_DEFAULT_WIDTH = 660
@@ -54,9 +70,18 @@ class ToolWorkspaceWindow(FramelessWindow):
     _persist_ready = False
     _first_show = True
 
-    def __init__(self, parent=None, *, store: SubscriptionStore | None = None, share_api_factory=None, worker_client_factory=None):
+    def __init__(
+        self,
+        parent=None,
+        *,
+        store: SubscriptionStore | None = None,
+        share_api_factory=None,
+        worker_client_factory=None,
+        initial_tab: str | None = None,
+    ):
         super().__init__()
         self.gui = parent
+        self._requested_initial_tab = str(initial_tab or "").strip() or None
         self._closing = False
         self._tour_overlay = None
         self._tour_session = None
@@ -120,10 +145,7 @@ class ToolWorkspaceWindow(FramelessWindow):
         self.hitomi_interface = None  # 挂页门 = hitomi.db 存在（sqlite 查询不进窗开启路径）
         self.mid_interface = None  # 懒构造：首次 show_page("midInterface") 才建（无生产按钮，入口即 show_page 本身）
         self.stackedWidget.currentChanged.connect(self._on_page_changed)
-        # 默认落 rvTool 页：与 pivot 首位一致，不经订阅页中转。
-        # rv 页是首个挂入的页（index 0），setCurrentWidget 不会触发 currentChanged，故显式同步 pivot。
-        self.stackedWidget.setCurrentWidget(self.rv_interface)
-        self.pivot.setCurrentItem(self.rv_interface.objectName())
+        self._apply_initial_tab()
         theme_mgr.subscribe(self._theme_callback)
         self.destroyed.connect(self._unsubscribe_theme)
         if sys.platform == "win32":
@@ -173,6 +195,68 @@ class ToolWorkspaceWindow(FramelessWindow):
         from GUI.tools.webdav.interface import WebdavInterface
         return WebdavInterface(self.gui, self.stackedWidget)
 
+    def _is_tab_allowed_at_startup(self, candidate: str) -> bool:
+        if not candidate or candidate not in PIVOT_ORDER:
+            return False
+        if candidate == "htInterface":
+            return HITOMI_DB_PATH.exists()
+        if candidate == "asInterface":
+            from variables import Spider
+
+            if self.gui is None:
+                return False
+            pending = self.gui._pending_tool_pages if hasattr(self.gui, "_pending_tool_pages") else ()
+            if "asInterface" not in (pending or ()):
+                return False
+            idx = self.gui.chooseBox.currentIndex()
+            if isinstance(idx, int) and idx not in Spider.aggr():
+                return False
+            return True
+        return True
+
+    def resolve_initial_tab(self) -> str:
+        """Prioritize explicit initial_tab, then lastToolTab, else rvInterface."""
+        if self._requested_initial_tab and self._is_tab_allowed_at_startup(self._requested_initial_tab):
+            return self._requested_initial_tab
+        candidate = _ToolTabStateStore.get_last_tab()
+        if self._is_tab_allowed_at_startup(candidate):
+            return candidate
+        return "rvInterface"
+
+    def _apply_initial_tab(self) -> None:
+        target_key = self.resolve_initial_tab()
+        page = self._resolve_page_for_key(target_key)
+        if page is None:
+            page = self.rv_interface
+            target_key = "rvInterface"
+        self.stackedWidget.setCurrentWidget(page)
+        self.pivot.setCurrentItem(target_key)
+
+    def _resolve_page_for_key(self, route_key: str) -> QWidget | None:
+        match route_key:
+            case "rvInterface":
+                return self.rv_interface
+            case "subscribeInterface":
+                return self._ensure_lazy_page("subscribeInterface")
+            case "webdavInterface":
+                return self._ensure_lazy_page("webdavInterface")
+            case "asInterface":
+                self.ensure_ags_page()
+                return self.as_interface
+            case "htInterface":
+                return self.hitomi_interface if self.ensure_hitomi_page() else None
+            case "midInterface":
+                if self.mid_interface is None:
+                    from GUI.tools.mid_tool import MidToolInterface
+                    self.mid_interface = MidToolInterface(self.gui)
+                    self.mid_interface.setObjectName("midInterface")
+                    self._add_pivot_page(self.mid_interface, "midTool")
+                return self.mid_interface
+            case "addonsInterface":
+                return self.addons_interface
+            case _:
+                return None
+
     def _constructed_lazy_pages(self):
         """已构造的懒页（未构造的页不持有 sqlite / 线程 / 信号连接，聚合方法不得触达）。"""
         for attribute in _LAZY_PAGE_ATTRIBUTES.values():
@@ -187,6 +271,16 @@ class ToolWorkspaceWindow(FramelessWindow):
         定换行，挂窗上会压住 pivot 头；挂当前页则与页内提示（如 addons 页 parent=self）同源。
         """
         return self.stackedWidget.currentWidget()
+
+    def present_workspace(self) -> QWidget:
+        """Show workspace without overriding current page."""
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        current = self.stackedWidget.currentWidget()
+        if current is not None and current.objectName() in ("rvInterface", "subscribeInterface", "webdavInterface"):
+            self.gui.rv_mgr.sync_context()
+        return current
 
     def show_page(self, route_key: str) -> QWidget:
         """显示子页统一入口：常驻页（rv / addons）与懒构造页（订阅 / WebDAV / aggrSearch / hitomiTool / midTool）。
@@ -271,7 +365,13 @@ class ToolWorkspaceWindow(FramelessWindow):
                 raise ValueError(f"unknown pending tool page {key!r}")
 
     def _on_page_changed(self, index: int) -> None:
-        self.pivot.setCurrentItem(self.stackedWidget.widget(index).objectName())
+        widget = self.stackedWidget.widget(index)
+        if widget is None:
+            return
+        route_key = widget.objectName()
+        self.pivot.setCurrentItem(route_key)
+        if self._persist_ready and self._tour_session is None:
+            _ToolTabStateStore.set_last_tab(route_key)
         self.gui.rv_mgr.sync_context()
 
     def receive_pushed_books(self, books: list) -> None:
