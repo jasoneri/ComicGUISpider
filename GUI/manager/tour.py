@@ -261,11 +261,17 @@ class _AdvExpandMock:
             "width": self._conf_dia.width(),
             "height": self._conf_dia.height(),
             "expanded_state": bool(getattr(adv, "_expanded_state", False)),
+            "completer_min": self._conf_dia.completerEdit.minimumHeight(),
             "completer_max": self._conf_dia.completerEdit.maximumHeight(),
             "btn_text": self._conf_dia.advBtn.text(),
             "btn_checked": self._conf_dia.advBtn.isChecked(),
             "sections": [(w, not w.isHidden(), w.maximumHeight()) for w in sections],
         }
+        if hasattr(adv, "set_expanded_immediate"):
+            adv.set_expanded_immediate(True)
+            self._conf_dia.advBtn.setChecked(True)
+            _activate_widget_layouts(adv, self._conf_dia)
+            return
         self._conf_dia.completerEdit.setMaximumHeight(100)
         for w in sections:
             w.setMaximumHeight(16777215)
@@ -286,6 +292,17 @@ class _AdvExpandMock:
         adv = getattr(self._conf_dia, "_adv_content", None)
         saved = self._saved
         self._saved = None
+        if adv is not None and hasattr(adv, "set_expanded_immediate"):
+            adv.set_expanded_immediate(saved["expanded_state"])
+            self._conf_dia.completerEdit.setMinimumHeight(saved["completer_min"])
+            self._conf_dia.completerEdit.setMaximumHeight(saved["completer_max"])
+            self._conf_dia.advBtn.setChecked(saved["btn_checked"])
+            self._conf_dia.advBtn.setText(saved["btn_text"])
+            if hasattr(self._conf_dia, "_sync_dialog_width"):
+                self._conf_dia._sync_dialog_width()
+            self._conf_dia.resize(saved["width"], saved["height"])
+            _activate_widget_layouts(adv, self._conf_dia)
+            return
         if adv is not None:
             for w, was_visible, old_max in saved["sections"]:
                 w.setMaximumHeight(old_max)

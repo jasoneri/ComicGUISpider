@@ -1,9 +1,133 @@
+import atexit
+from collections import OrderedDict
 from enum import Enum
 import re
 
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtCore import QByteArray, QCoreApplication, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap, QTransform
+from PySide6.QtSvg import QSvgRenderer
 from qfluentwidgets import FluentIconBase, Theme
-from qfluentwidgets.common.icon import SvgIconEngine, drawSvgIcon, getIconColor
+import qfluentwidgets.common.icon as _qf_icon_mod
+from qfluentwidgets.common.icon import SvgIconEngine, getIconColor
+
+_ORIG_DRAW_SVG_ICON = _qf_icon_mod.drawSvgIcon
+_ORIG_WRITE_SVG = _qf_icon_mod.writeSvg
+_ORIG_FLUENT_ICON_METHOD = FluentIconBase.icon
+_SVG_PIXMAP_CACHE: "OrderedDict[tuple, QPixmap]" = OrderedDict()
+_SVG_XML_CACHE: "OrderedDict[tuple, str]" = OrderedDict()
+_QICON_CACHE: "OrderedDict[tuple, QIcon]" = OrderedDict()
+_SVG_PIXMAP_CACHE_MAX = 384
+_SVG_XML_CACHE_MAX = 256
+_QICON_CACHE_MAX = 256
+_CLEANUP_HOOKED = False
+
+
+def _clear_qt_icon_caches() -> None:
+    _SVG_PIXMAP_CACHE.clear()
+    _QICON_CACHE.clear()
+
+
+atexit.register(_clear_qt_icon_caches)
+
+
+def _ensure_cleanup_hook() -> None:
+    global _CLEANUP_HOOKED
+    if _CLEANUP_HOOKED:
+        return
+    app = QCoreApplication.instance()
+    if app is not None:
+        _CLEANUP_HOOKED = True
+        app.aboutToQuit.connect(_clear_qt_icon_caches)
+
+
+def _cached_fluent_icon(self, theme=Theme.AUTO, color: QColor = None) -> QIcon:
+    path = self.path(theme)
+    if isinstance(path, str) and path.startswith(":/"):
+        _ensure_cleanup_hook()
+        color_key = QColor(color).name() if color else None
+        key = (path, color_key)
+        cached = _QICON_CACHE.get(key)
+        if cached is not None:
+            _QICON_CACHE.move_to_end(key)
+            return cached
+        qicon = _ORIG_FLUENT_ICON_METHOD(self, theme=theme, color=color)
+        _QICON_CACHE[key] = qicon
+        if len(_QICON_CACHE) > _QICON_CACHE_MAX:
+            _QICON_CACHE.popitem(last=False)
+        return qicon
+    return _ORIG_FLUENT_ICON_METHOD(self, theme=theme, color=color)
+
+
+def _cached_write_svg(icon_path: str, indexes=None, **attributes) -> str:
+    if isinstance(icon_path, str) and icon_path.startswith(":/"):
+        key = (
+            icon_path,
+            tuple(indexes) if indexes is not None else None,
+            tuple(sorted((k, str(v)) for k, v in attributes.items())),
+        )
+        cached = _SVG_XML_CACHE.get(key)
+        if cached is not None:
+            _SVG_XML_CACHE.move_to_end(key)
+            return cached
+        rendered = _ORIG_WRITE_SVG(icon_path, indexes, **attributes)
+        _SVG_XML_CACHE[key] = rendered
+        if len(_SVG_XML_CACHE) > _SVG_XML_CACHE_MAX:
+            _SVG_XML_CACHE.popitem(last=False)
+        return rendered
+    return _ORIG_WRITE_SVG(icon_path, indexes, **attributes)
+
+
+def drawSvgIcon(icon, painter: QPainter, rect):
+    rect_f = QRectF(rect)
+    w, h = rect_f.width(), rect_f.height()
+    if w <= 0 or h <= 0:
+        return
+    cache_id = None
+    if isinstance(icon, bytes):
+        cache_id = icon
+    elif isinstance(icon, QByteArray):
+        cache_id = bytes(icon)
+    elif isinstance(icon, str) and (icon.startswith(":/") or icon.lstrip().startswith("<")):
+        cache_id = icon
+
+    dev = painter.device()
+    if (
+        cache_id is not None
+        and dev is not None
+        and painter.transform().type()
+        in (QTransform.TransformationType.TxNone, QTransform.TransformationType.TxTranslate)
+    ):
+        dpr = float(dev.devicePixelRatioF() or 1.0)
+        _ensure_cleanup_hook()
+        px_w = max(1, round(w * dpr))
+        px_h = max(1, round(h * dpr))
+        key = (cache_id, px_w, px_h, round(dpr * 100))
+        pix = _SVG_PIXMAP_CACHE.get(key)
+        if pix is not None:
+            _SVG_PIXMAP_CACHE.move_to_end(key)
+        else:
+            img = QImage(px_w, px_h, QImage.Format.Format_ARGB32_Premultiplied)
+            img.fill(Qt.GlobalColor.transparent)
+            svg_painter = QPainter(img)
+            svg_painter.setRenderHints(
+                QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
+            )
+            QSvgRenderer(icon).render(svg_painter, QRectF(0.0, 0.0, float(px_w), float(px_h)))
+            svg_painter.end()
+            pix = QPixmap.fromImage(img)
+            pix.setDevicePixelRatio(dpr)
+            _SVG_PIXMAP_CACHE[key] = pix
+            if len(_SVG_PIXMAP_CACHE) > _SVG_PIXMAP_CACHE_MAX:
+                _SVG_PIXMAP_CACHE.popitem(last=False)
+        painter.drawPixmap(QPointF(rect_f.x(), rect_f.y()), pix)
+        return
+
+    _ORIG_DRAW_SVG_ICON(icon, painter, rect)
+
+
+_qf_icon_mod.writeSvg = _cached_write_svg
+_qf_icon_mod.drawSvgIcon = drawSvgIcon
+FluentIconBase.icon = _cached_fluent_icon
 
 
 FIXED_LIGHT_SURFACE_ICON = "#111111"
@@ -57,7 +181,18 @@ class CgsIcon(FluentIconBase, Enum):
         return self.value
 
     def icon(self, theme=Theme.AUTO, color: QColor = None) -> QIcon:
-        return QIcon(SvgIconEngine(self._svg(color or getIconColor(theme))))
+        _ensure_cleanup_hook()
+        resolved = QColor(color or getIconColor(theme)).name()
+        key = ("cgs", self.value, resolved)
+        cached = _QICON_CACHE.get(key)
+        if cached is not None:
+            _QICON_CACHE.move_to_end(key)
+            return cached
+        qicon = QIcon(SvgIconEngine(self._svg(resolved)))
+        _QICON_CACHE[key] = qicon
+        if len(_QICON_CACHE) > _QICON_CACHE_MAX:
+            _QICON_CACHE.popitem(last=False)
+        return qicon
 
     def render(self, painter, rect, theme=Theme.AUTO, indexes=None, **attributes):
         color = attributes.get("fill") or attributes.get("stroke") or getIconColor(theme)

@@ -22,7 +22,14 @@ _COMPACT_PUSH_BTN_QSS = "PushButton { font-size: 11px; padding: 0 4px; }"
 from GUI.uic.qfluent.components.icons import CgsIcon
 from GUI.core import notify
 from .flyout_kit import CustomTeachingTip
-from GUI.core.anim import ProxyRotationController, ExpandCollapseOrchestrator, ContentTarget
+from .compact_switch import CompactSwitchTile
+from GUI.core.anim import (
+    ClipRevealContainer,
+    ContentTarget,
+    Easing,
+    ExpandCollapseOrchestrator,
+    ProxyRotationController,
+)
 from utils import conf
 from utils.config.qc import cgs_cfg
 from utils.i18n import t
@@ -220,6 +227,9 @@ class ExpandSettings(QtWidgets.QWidget):
         self._driver = None
         self._section_widgets = []
         self._expanded_state = False
+        self._session_active = False
+        self._base_window_h: int | None = None
+        self._base_completer_h: int | None = None
         self.setupUi()
         self.bind()
 
@@ -232,10 +242,18 @@ class ExpandSettings(QtWidgets.QWidget):
     def setupUi(self):
         self.main_layout = VBoxLayout(self)
         self.main_layout.setContentsMargins(0, 0, 0, 0)
-        self.main_layout.setSpacing(6)
+        self.main_layout.setSpacing(0)
         self.setLayout(self.main_layout)
 
-        self.cookies_section = QtWidgets.QWidget(self)
+        self.clip_container = ClipRevealContainer(self)
+        self.main_layout.addWidget(self.clip_container)
+
+        body = self.clip_container.body
+        self.body_layout = VBoxLayout(body)
+        self.body_layout.setContentsMargins(0, 0, 0, 0)
+        self.body_layout.setSpacing(6)
+
+        self.cookies_section = QtWidgets.QWidget(body)
         cookiesLayout = QtWidgets.QHBoxLayout()
         cookiesLayout.setContentsMargins(0, 0, 0, 0)
         cookiesLayout.setSpacing(8)
@@ -269,7 +287,7 @@ class ExpandSettings(QtWidgets.QWidget):
         cookiesLayout.addWidget(self.cookiesLeftHost)
         setattr(self.conf_dia, "horizontalLayout_label_cookies", cookiesLayout)
 
-        self.cust_map_section = QtWidgets.QWidget(self)
+        self.cust_map_section = QtWidgets.QWidget(body)
         custMapLayout = QtWidgets.QHBoxLayout()
         custMapLayout.setContentsMargins(0, 0, 0, 0)
         custMapLayout.setSpacing(8)
@@ -298,29 +316,24 @@ class ExpandSettings(QtWidgets.QWidget):
         custMapLayout.addWidget(self.custMapLeftHost)
         setattr(self.conf_dia, "horizontalLayout_label_custom_map", custMapLayout)
 
-        def _make_switch(obj_name: str, text: str) -> SwitchButton:
-            sw = SwitchButton(self)
+        def _make_switch(obj_name: str, text: str) -> CompactSwitchTile:
+            sw = CompactSwitchTile(body)
             sw.setObjectName(obj_name)
-            sw.setMinimumHeight(0)
             sw.setOnText(text)
             sw.setOffText(text)
-            lbl = getattr(sw, "label", None)
-            if lbl is not None:
-                lbl.setMinimumWidth(lbl.fontMetrics().horizontalAdvance(lbl.text()) + 8)
-            sw.adjustSize()
             return sw
 
         second_row = QtWidgets.QHBoxLayout()
         second_row.setContentsMargins(0, 0, 0, 0)
         second_row.setSpacing(10)
-        lang_label = StrongBodyLabel(t("语言"), self)
-        pypi_label = StrongBodyLabel(t("pypi源"), self)
-        postprocess_label = StrongBodyLabel(t("图片压缩转换"), self)
+        lang_label = StrongBodyLabel(t("语言"), body)
+        pypi_label = StrongBodyLabel(t("pypi源"), body)
+        postprocess_label = StrongBodyLabel(t("图片压缩转换"), body)
         postprocess_label.setObjectName("postprocessFormatLabel")
         self.conf_dia.lang_label = lang_label
         self.conf_dia.pypi_label = pypi_label
         self.conf_dia.postprocessFormatLabel = postprocess_label
-        self.conf_dia.postprocessImageFormatBox = ComboBox(self)
+        self.conf_dia.postprocessImageFormatBox = ComboBox(body)
         self.conf_dia.postprocessImageFormatBox.setObjectName("postprocessImageFormatBox")
         for label_text, fmt_key in ((t("保持原图"), "keep"), (t("高压缩 WebP"), "webp"), (t("高压缩 AVIF"), "avif")):
             self.conf_dia.postprocessImageFormatBox.addItem(label_text, userData=fmt_key)
@@ -344,7 +357,7 @@ class ExpandSettings(QtWidgets.QWidget):
         cust_map_section_layout.setSpacing(0)
         cust_map_section_layout.addLayout(custMapLayout)
 
-        self.second_row_section = QtWidgets.QWidget(self)
+        self.second_row_section = QtWidgets.QWidget(body)
         second_row_section_layout = QtWidgets.QVBoxLayout(self.second_row_section)
         second_row_section_layout.setContentsMargins(0, 0, 0, 0)
         second_row_section_layout.setSpacing(0)
@@ -362,51 +375,38 @@ class ExpandSettings(QtWidgets.QWidget):
         self.conf_dia.groupBySiteBtn = _make_switch(
             "groupBySiteBtn", t("任务面板按站点分组")
         )
-        col1_w = max(
-            self.conf_dia.skipDev.sizeHint().width(),
-            self.conf_dia.comicInfoCheck.sizeHint().width(),
-        )
-        col2_w = max(
-            self.conf_dia.kbShowDhb.sizeHint().width(),
-            self.conf_dia.compactHeaderBtn.sizeHint().width(),
-        )
-        self.conf_dia.skipDev.setMinimumWidth(col1_w)
-        self.conf_dia.comicInfoCheck.setMinimumWidth(col1_w)
-        self.conf_dia.kbShowDhb.setMinimumWidth(col2_w)
-        self.conf_dia.compactHeaderBtn.setMinimumWidth(col2_w)
+        self._sync_switch_grid_columns()
 
         postprocess_row = QtWidgets.QHBoxLayout()
-        postprocess_row.setContentsMargins(0, 2, 0, 0)
-        postprocess_row.setSpacing(16)
-        postprocess_row.addWidget(self.conf_dia.skipDev)
-        postprocess_row.addWidget(self.conf_dia.kbShowDhb)
-        postprocess_row.addWidget(self.conf_dia.postprocessSkipCorruptCheck)
-        postprocess_row.addStretch(1)
+        postprocess_row.setContentsMargins(0, 4, 0, 0)
+        postprocess_row.setSpacing(8)
+        postprocess_row.addWidget(self.conf_dia.skipDev, 1)
+        postprocess_row.addWidget(self.conf_dia.kbShowDhb, 1)
+        postprocess_row.addWidget(self.conf_dia.postprocessSkipCorruptCheck, 1)
 
-        self.postprocess_section = QtWidgets.QWidget(self)
+        self.postprocess_section = QtWidgets.QWidget(body)
         postprocess_section_layout = QtWidgets.QVBoxLayout(self.postprocess_section)
         postprocess_section_layout.setContentsMargins(0, 0, 0, 0)
         postprocess_section_layout.setSpacing(0)
         postprocess_section_layout.addLayout(postprocess_row)
 
-        self.ux_prefs_section = QtWidgets.QWidget(self)
+        self.ux_prefs_section = QtWidgets.QWidget(body)
         ux_prefs_section_layout = QtWidgets.QVBoxLayout(self.ux_prefs_section)
         ux_prefs_section_layout.setContentsMargins(0, 0, 0, 0)
         ux_prefs_section_layout.setSpacing(0)
         ux_prefs_row = QtWidgets.QHBoxLayout()
-        ux_prefs_row.setContentsMargins(0, 0, 0, 0)
-        ux_prefs_row.setSpacing(16)
-        ux_prefs_row.addWidget(self.conf_dia.comicInfoCheck)
-        ux_prefs_row.addWidget(self.conf_dia.compactHeaderBtn)
-        ux_prefs_row.addWidget(self.conf_dia.groupBySiteBtn)
-        ux_prefs_row.addStretch(1)
+        ux_prefs_row.setContentsMargins(0, 0, 0, 4)
+        ux_prefs_row.setSpacing(8)
+        ux_prefs_row.addWidget(self.conf_dia.comicInfoCheck, 1)
+        ux_prefs_row.addWidget(self.conf_dia.compactHeaderBtn, 1)
+        ux_prefs_row.addWidget(self.conf_dia.groupBySiteBtn, 1)
         ux_prefs_section_layout.addLayout(ux_prefs_row)
 
-        self.main_layout.addWidget(self.cookies_section)
-        self.main_layout.addWidget(self.cust_map_section)
-        self.main_layout.addWidget(self.second_row_section)
-        self.main_layout.addWidget(self.postprocess_section)
-        self.main_layout.addWidget(self.ux_prefs_section)
+        self.body_layout.addWidget(self.cookies_section)
+        self.body_layout.addWidget(self.cust_map_section)
+        self.body_layout.addWidget(self.second_row_section)
+        self.body_layout.addWidget(self.postprocess_section)
+        self.body_layout.addWidget(self.ux_prefs_section)
         self._section_widgets = [
             self.cookies_section,
             self.cust_map_section,
@@ -419,65 +419,39 @@ class ExpandSettings(QtWidgets.QWidget):
         self._driver = ExpandCollapseOrchestrator(
             window_target=self.conf_dia,
             content_targets=[
-                ContentTarget(widget=self.cookies_section,
-                    measure_height=self._section_target_height,
-                    duration_weight=98.0,
-                ),
-                ContentTarget(widget=self.cust_map_section,
-                    measure_height=self._section_target_height,
-                    duration_weight=98.0,
-                ),
-                ContentTarget(widget=self.second_row_section,
-                    measure_height=self._section_target_height,
-                    duration_weight=32.0,
-                ),
-                ContentTarget(widget=self.postprocess_section,
-                    measure_height=self._section_target_height,
-                    duration_weight=32.0,
-                ),
-                ContentTarget(widget=self.ux_prefs_section,
-                    measure_height=self._section_target_height,
-                    duration_weight=32.0,
+                ContentTarget(
+                    widget=self.clip_container,
+                    measure_height=self._measure_clip_target_height,
+                    apply_height=self._apply_clip_reveal,
+                    manage_visibility=False,
                 ),
             ],
-            duration_ms=233,
+            duration_ms=240,
+            collapse_duration_ms=200,
+            easing=Easing.OUT_QUART,
+            collapse_easing=Easing.OUT,
+            interruptible=True,
             window_target_height_getter=self._window_target_height,
             before_expand=self._before_expand,
+            after_expand=self._after_expand,
+            before_collapse=self._before_collapse,
             after_collapse=self._after_collapse,
+            on_progress=self._on_anim_progress,
             parent=self,
         )
-        for section_widget in self._section_widgets:
-            self._driver.set_content_height(section_widget, 0)
-            section_widget.setVisible(False)
+        self.clip_container.set_reveal(0, 0.0)
 
         hide_text = t("点击隐藏其他设置")
         show_text = t("点击展开其他设置")
 
         def _toggle_adv(_=None):
-            if self._driver.is_transitioning:
+            if self._driver is None:
                 return
             want_expand = not self._expanded_state
             self._expanded_state = want_expand
             self.conf_dia.advBtn.setText(hide_text if want_expand else show_text)
-
             if want_expand:
-                self.conf_dia.setWindowOpacity(0.0)
-                self.setVisible(True)
-
-                def _begin_expand():
-                    if self._driver is None or self.conf_dia is None:
-                        if self.conf_dia is not None:
-                            self.conf_dia.setWindowOpacity(1.0)
-                        return
-                    try:
-                        self.conf_dia.setWindowOpacity(1.0)
-                        if not self._driver.expand():
-                            self.conf_dia.setWindowOpacity(1.0)
-                    except Exception:
-                        self.setVisible(False)
-                        self.conf_dia.setWindowOpacity(1.0)
-                        raise
-                safe_single_shot(0, _begin_expand)
+                self._driver.expand()
             else:
                 self._driver.collapse()
 
@@ -531,21 +505,168 @@ class ExpandSettings(QtWidgets.QWidget):
         dlg = RemapRulesDialog(self.conf_dia)
         dlg.exec()
 
+    def _sync_switch_grid_columns(self) -> None:
+        r2 = (
+            self.conf_dia.skipDev,
+            self.conf_dia.kbShowDhb,
+            self.conf_dia.postprocessSkipCorruptCheck,
+        )
+        r3 = (
+            self.conf_dia.comicInfoCheck,
+            self.conf_dia.compactHeaderBtn,
+            self.conf_dia.groupBySiteBtn,
+        )
+        col_widths = [
+            max(w2.sizeHint().width(), w3.sizeHint().width())
+            for w2, w3 in zip(r2, r3)
+        ]
+        uniform_w = max(col_widths)
+        if uniform_w * 3 + 16 <= 752:
+            col_widths = [uniform_w, uniform_w, uniform_w]
+        for w2, w3, target_w in zip(r2, r3, col_widths):
+            if w2.minimumWidth() != target_w:
+                w2.setMinimumWidth(target_w)
+            if w3.minimumWidth() != target_w:
+                w3.setMinimumWidth(target_w)
+
+    def _content_width_hint(self) -> int:
+        if self.width() > 0:
+            return self.width()
+        lay = getattr(self.conf_dia, "verticalLayout_5", None)
+        if lay is not None:
+            m = lay.contentsMargins()
+            return max(1, int(self.conf_dia.width()) - m.left() - m.right())
+        return max(1, int(self.conf_dia.width()) - 22)
+
+    def prime_layout(self) -> int:
+        self._sync_switch_grid_columns()
+        return self.clip_container.measure_target_height(width_hint=self._content_width_hint())
+
+    def showEvent(self, event):
+        self._sync_switch_grid_columns()
+        super().showEvent(event)
+
+    def _apply_clip_reveal(self, _widget, height: int, progress: float = 0.0) -> None:
+        h = max(0, int(height))
+        self.clip_container.set_reveal(h, progress)
+        if self.minimumHeight() != h or self.maximumHeight() != h:
+            self.setFixedHeight(h)
+
+    def _lock_completer_row(self, height: int) -> None:
+        h = max(96, int(height))
+        for w in (self.conf_dia.completerEdit, getattr(self.conf_dia, "completerLeftHost", None)):
+            if w is not None and (w.minimumHeight() != h or w.maximumHeight() != h):
+                w.setFixedHeight(h)
+
+    def _unlock_completer_row(self) -> None:
+        self.conf_dia.completerEdit.setMinimumHeight(96)
+        self.conf_dia.completerEdit.setMaximumHeight(16777215)
+        left_host = getattr(self.conf_dia, "completerLeftHost", None)
+        if left_host is not None:
+            left_host.setMinimumHeight(0)
+            left_host.setMaximumHeight(16777215)
+
+    def _measure_clip_target_height(self, _widget=None) -> int:
+        return self.clip_container.measure_target_height(width_hint=self._content_width_hint())
+
     def _before_expand(self):
-        self.conf_dia.completerEdit.setMaximumHeight(96)
+        self._sync_switch_grid_columns()
+        if not self._session_active:
+            self._session_active = True
+            self._base_window_h = int(self.conf_dia.height())
+            self._base_completer_h = max(96, int(self.conf_dia.completerEdit.height()))
+            self._lock_completer_row(self._base_completer_h)
+            self._apply_clip_reveal(self.clip_container, 0, 0.0)
+            self.setVisible(True)
+            if hasattr(self.conf_dia, "_sync_dialog_width"):
+                self.conf_dia._sync_dialog_width()
+        elif not self.isVisible():
+            self.setVisible(True)
+        w_hint = self._content_width_hint()
+        self.clip_container.measure_target_height(width_hint=w_hint)
+        self.clip_container.begin_transition_snapshot(width_hint=w_hint)
+
+    def _before_collapse(self):
+        if self.isVisible():
+            self.clip_container.begin_transition_snapshot(width_hint=self._content_width_hint())
+
+    def _on_anim_progress(self, _progress: float) -> None:
+        if self._base_window_h is None or self._base_completer_h is None:
+            return
+        clip_h = self.clip_container.clip_height
+        max_h = int(self.conf_dia.maximumHeight())
+        overflow = max(0, self._base_window_h + clip_h - max_h)
+        target_comp_h = max(96, self._base_completer_h - overflow)
+        self._lock_completer_row(target_comp_h)
+
+    def _after_expand(self):
+        self.clip_container.end_transition_snapshot(show_body=True)
+        if hasattr(self.conf_dia, "_sync_dialog_width"):
+            self.conf_dia._sync_dialog_width()
 
     def _after_collapse(self):
-        self.conf_dia.completerEdit.setMaximumHeight(1000)
+        self.clip_container.end_transition_snapshot(show_body=True)
+        self._apply_clip_reveal(self.clip_container, 0, 0.0)
         self.setVisible(False)
+        self._unlock_completer_row()
+        self._session_active = False
+        self._base_window_h = None
+        self._base_completer_h = None
+        if hasattr(self.conf_dia, "_sync_dialog_width"):
+            self.conf_dia._sync_dialog_width()
+
+    def set_expanded_immediate(self, expanded: bool) -> None:
+        """Deterministically snap ExpandSettings to expanded or collapsed state without timer frames."""
+        want = bool(expanded)
+        if self._driver is not None:
+            self._driver.stop()
+        self.clip_container.end_transition_snapshot(show_body=True)
+        self._expanded_state = want
+        self.conf_dia.advBtn.setText(
+            t("点击隐藏其他设置") if want else t("点击展开其他设置")
+        )
+        if want:
+            self._sync_switch_grid_columns()
+            if not self._session_active:
+                self._session_active = True
+                self._base_window_h = int(self.conf_dia.height())
+                self._base_completer_h = max(96, int(self.conf_dia.completerEdit.height()))
+                self._lock_completer_row(self._base_completer_h)
+                self._apply_clip_reveal(self.clip_container, 0, 0.0)
+                self.setVisible(True)
+                if hasattr(self.conf_dia, "_sync_dialog_width"):
+                    self.conf_dia._sync_dialog_width()
+            elif not self.isVisible():
+                self.setVisible(True)
+            target_h = self.clip_container.measure_target_height(width_hint=self._content_width_hint())
+            self._apply_clip_reveal(self.clip_container, target_h, 1.0)
+            self._on_anim_progress(1.0)
+            win_h = self._window_target_height(target_h)
+            if self._driver is not None:
+                base_h = int(self._base_window_h if self._base_window_h is not None else self.conf_dia.height())
+                self._driver._target_heights = [target_h]
+                self._driver._base_win_h = base_h
+                self._driver._window_restore_height = base_h
+                self._driver._expanded_win_h = max(base_h, win_h)
+                self._driver._animate_window = self._driver._expanded_win_h > base_h
+                self._driver._progress = 1.0
+                self._driver._session_active = True
+            if self.conf_dia.height() != win_h:
+                self.conf_dia.resize(self.conf_dia.width(), win_h)
+            self._after_expand()
+        else:
+            base_h = self._base_window_h
+            self._after_collapse()
+            if base_h is not None and self.conf_dia.height() != base_h:
+                self.conf_dia.resize(self.conf_dia.width(), base_h)
 
     @staticmethod
     def _section_target_height(section_widget):
         return max(0, int(section_widget.sizeHint().height()))
 
     def _window_target_height(self, total_expand_delta):
-        n = len(self._section_widgets)
-        spacing_total = max(0, n - 1) * max(0, self.main_layout.spacing()) + 4
-        return min(self.conf_dia.maximumHeight(), 336 + int(total_expand_delta) + spacing_total)
+        base_h = self._base_window_h if self._base_window_h is not None else int(self.conf_dia.height())
+        return min(self.conf_dia.maximumHeight(), base_h + int(total_expand_delta))
 
 
 class SupportView(FlyoutViewBase):

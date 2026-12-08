@@ -60,35 +60,35 @@ Click Rescan at top-right if changed externally</translation>
         <translation>%sh ago</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2429"/>
+        <location filename="../../GUI/manager/tour.py" line="2446"/>
         <source>+ redViewer 与 acggr 点整格直接运行，右上双钮负责安装与清理
 + 选到 R18 站点时自动亮出 saucenao 格，一键以图搜源</source>
         <translation>+ Click redViewer or acggr to launch; top-right buttons handle install/clean
 + The saucenao reverse-search cell appears automatically for R18 sites</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="951"/>
+        <location filename="../../GUI/manager/tour.py" line="968"/>
         <source>+ 「后处理」选 .cbz 后下载完成自动打包，适配 Komga / Kavita 阅读器
 + 绑定 Ditto / Maccy 剪贴板库后，可把复制的车号或链接批量读入</source>
         <translation>+ Set Post-processing to .cbz for Komga / Kavita comic readers
 + Link a Ditto / Maccy clipboard DB to batch-read copied IDs or links</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="975"/>
+        <location filename="../../GUI/manager/tour.py" line="992"/>
         <source>+ 「选站显隐」可隐藏不常用的站；「CGS Server」一键切到后台托盘模式
 + 所有配置项修改后自动保存生效，无需手动点击保存</source>
         <translation>+ Site Visibility trims the site dropdown; CGS Server enters tray mode
 + All changes save and take effect automatically — no Save button needed</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="962"/>
+        <location filename="../../GUI/manager/tour.py" line="979"/>
         <source>+ 上两栏支持 Cookies 诊断弹窗、自定义映射与标题重映射规则，中间行设语言与 PyPI 源
 + 下方提供图片压缩转 WebP/AVIF、坏图跳过、ComicInfo.xml 生成，以及紧凑悬浮舱与按站点分组</source>
         <translation>+ Top sections provide Cookie diagnostics, custom maps, title remap rules, language, and PyPI mirror
 + Bottom rows configure WebP/AVIF conversion, corrupt-page skip, ComicInfo.xml, Compact Mini Deck, and Group by Site</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1631"/>
+        <location filename="../../GUI/manager/tour.py" line="1648"/>
         <source>+ 上方「无章节选择区域」为单本直下卡，勾选即可加入下载队列
 + 下方「章节选择区域」为连载漫画卡，点开按话勾选并直观标出缺话断档
 + 卡片右上书签可一键加入本地收藏</source>
@@ -97,21 +97,21 @@ Click Rescan at top-right if changed externally</translation>
 + Use the top-right bookmark on any card to add to local favorites</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2413"/>
+        <location filename="../../GUI/manager/tour.py" line="2430"/>
         <source>+ 上方书库树勾选漫画或章节（支持按漫画/本子切换与重新扫描）
 + 底部一键上传选中、重推失败项，右侧历史图标查看批次记录</source>
         <translation>+ Check books or episodes in the tree above (rescan or switch mode anytime)
 + Push selected items, retry failures, or open batch history at bottom-right</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2315"/>
+        <location filename="../../GUI/manager/tour.py" line="2332"/>
         <source>+ 上方筛选框支持繁简互通实时过滤待搜条目，右侧可逐条勾选、微调或点 × 重置原文本
 + 核对无误后点底部「运行」，一次性并行跑完所有搜索</source>
         <translation>+ Use the top Trad/Simp filter box to narrow entries; toggle, edit, or reset items on the right
 + Click Run at the bottom to execute all checked searches in one batch</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="790"/>
+        <location filename="../../GUI/manager/tour.py" line="807"/>
         <source>+ 从上到下依次是：打开下载目录、全局配置、重置搜索并换站
 + 代理、DoH、Cookies、.cbz 与暗黑主题都在配置窗搞定
 + 改完配置或换站前，点最下方重置按钮即可重新开始</source>
@@ -120,14 +120,14 @@ Click Rescan at top-right if changed externally</translation>
 + Click Reset after changing settings or whenever switching sites</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2327"/>
+        <location filename="../../GUI/manager/tour.py" line="2344"/>
         <source>+ 依次挑分类、首字母、语言与标签行，支持为标签打关注/屏蔽/配色标记
 + 可一键同步关注预设、启用屏蔽过滤或重置筛选，点选标签实时同步到底部路径栏</source>
         <translation>+ Pick category, letter, language, and mark tags as followed, blocked, or colored
 + Sync follow presets, apply blocked filters, or reset filters anytime (demo data shown)</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="725"/>
+        <location filename="../../GUI/manager/tour.py" line="742"/>
         <source>+ 先在这里选择目标漫画站，选定后会自动检测网络环境并在右侧亮出延迟胶囊
 + 点测速胶囊可切换直连 / 代理并重测，底部状态栏会提示当前站点的专属搜索语法
 + 换站前需先点右侧重置按钮解锁，常用站点可在配置里精简显隐</source>
@@ -136,21 +136,21 @@ Click Rescan at top-right if changed externally</translation>
 + Use the reset button on the right to unlock and switch sites</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1659"/>
+        <location filename="../../GUI/manager/tour.py" line="1676"/>
         <source>+ 勾选好单本或章节后点蓝色下载图标入队（超过阈值会弹批量确认防误触）
 + 左侧复制按钮可批量复制未完成链接；登录模式下顶部会出现保存 Cookies 横幅</source>
         <translation>+ Click the blue Download icon to enqueue (large batches show a confirmation prompt)
 + Use Copy beside it for unfinished links; login mode shows a top banner to save cookies</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1676"/>
+        <location filename="../../GUI/manager/tour.py" line="1693"/>
         <source>+ 右下角悬浮按钮组可一键切换「去重」与「增加标识」，无需返回配置窗保存
 + 点击后立即同步写入配置并在当前预览页即时生效（开启去重立刻标灰已下项，关闭即刻解锁）</source>
         <translation>+ Toggle Dedup and AddUuid directly from the bottom-right floating group without opening Settings
 + Changes persist and take effect immediately on the open preview (locking or unlocking downloaded items live)</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1703"/>
+        <location filename="../../GUI/manager/tour.py" line="1720"/>
         <source>+ 在发布页用鼠标拖选一个或多个内地线路域名（如图中蓝色高亮）
 + 在选中文本上点右键 → 点击「选中内地域名进行检测」
 + 程序会自动并发测速，弹出绿/红徽章并把最快域名写入本地缓存</source>
@@ -159,21 +159,21 @@ Click Rescan at top-right if changed externally</translation>
 + CGS tests them concurrently and saves the fastest working domain locally</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1645"/>
+        <location filename="../../GUI/manager/tour.py" line="1662"/>
         <source>+ 在预览卡片上点右键可快速翻页、切换订阅选择模式或打开本地目录
 + 悬停「加入搜索预设」展开二级菜单，可一键提取作者、汉化组或系列名存入当前站点预设</source>
         <translation>+ Right-click a preview card to turn pages, toggle subscription selection, or open its local folder
 + Hover Add to Presets to expand its submenu and save Author, Group, or Series directly to presets</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2397"/>
+        <location filename="../../GUI/manager/tour.py" line="2414"/>
         <source>+ 填写 WebDAV 地址与账号密码，可按需开启代理开关
 + 改完先点测试图标验证读写，再点保存图标落盘生效</source>
         <translation>+ Enter your WebDAV URL and credentials, toggling proxy if needed
 + Run a read/write probe first, then click Save to persist settings</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="815"/>
+        <location filename="../../GUI/manager/tour.py" line="832"/>
         <source>+ 展开任务板后每张卡片独立显示封面、页数、限流/重试状态徽标与实时进度（绿条即完成）
 + 悬停封面可呼出本地目录、源站、阅读器直达与队列菜单，完成后左上「+」可勾选分享
 + 配置窗支持切换「任务面板按站点分组」，随时可在「使用手册」下拉菜单回放指引</source>
@@ -182,42 +182,42 @@ Click Rescan at top-right if changed externally</translation>
 + Toggle Group by Site in Settings, and replay guides anytime from the Doc dropdown menu</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2289"/>
+        <location filename="../../GUI/manager/tour.py" line="2306"/>
         <source>+ 左下可删选中记录或按繁简互通关键词实时筛选并查阅筛选历史，右下按钮直搜选中漫画
 + 点小箭头展开菜单：可按作者/汉化组/系列名搜，或直接在 rv 打开</source>
         <translation>+ Delete rows or use Trad/Simp live title filtering with history at bottom-left; click search to query
 + Open the dropdown arrow to search by Artist / Group / Series or open in rv</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2353"/>
+        <location filename="../../GUI/manager/tour.py" line="2370"/>
         <source>+ 左侧实时拼出检索路径与作品数，右侧可复制或存进补全预设
 + 搜索下拉直查萌娘/Danbooru 等外站，最右蓝色按钮回主窗开搜</source>
         <translation>+ Copy or save the assembled Hitomi query path and item count
 + Use the search dropdown for external wikis, or blue Send to search in Main</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="921"/>
+        <location filename="../../GUI/manager/tour.py" line="938"/>
         <source>+ 左侧文档图标直达本地 log 目录，排查报错时先点它找 GUI.log
 + 右侧 DoH 按钮可配加密 DNS，解决部分站点域名污染打不开</source>
         <translation>+ Click the log icon to open the local log folder for GUI.log
 + Click DoH to set encrypted DNS when site domains are poisoned</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1609"/>
+        <location filename="../../GUI/manager/tour.py" line="1626"/>
         <source>+ 左起依次是：窗口置顶图钉、回初始页、后退/前进、刷新与地址栏
 + 地址栏右侧放大/缩小可调预览卡片缩放，按 F12 可开开发者工具</source>
         <translation>+ Left to right: Pin on top, Home, Back/Forward, Refresh, and Address bar
 + Use Zoom In/Out beside the address bar to scale cards (F12 opens DevTools)</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="802"/>
+        <location filename="../../GUI/manager/tour.py" line="819"/>
         <source>+ 开始下载后进度条实时推进，左侧箭头可展开下方任务板
 + 右侧依次为：分享（完结勾选后出现）、创可贴「补漏页」、扫帚「清空」</source>
         <translation>+ Progress advances live here; click the left arrow to expand the task board
 + Right icons: Share (when selected), Band-aid (repair missing pages), Broom (clear)</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="766"/>
+        <location filename="../../GUI/manager/tour.py" line="783"/>
         <source>+ 搜索出结果后可用这里翻页，或输入页码直达指定页
 + 全局快捷键 Ctrl+, 上一页、Ctrl+. 下一页，预览窗内同样生效
 + 在内置预览页右键，还能切换「订阅选择模式」批量追更</source>
@@ -226,21 +226,21 @@ Click Rescan at top-right if changed externally</translation>
 + Right-click inside the preview window to toggle subscription selection</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2303"/>
+        <location filename="../../GUI/manager/tour.py" line="2320"/>
         <source>+ 支持从文本文件、剪贴板库或下拉切换提取规则批量读入搜索词
 + 点下方问号图标可直达聚合搜索规则说明文档</source>
         <translation>+ Load keywords from a text file, clipboard DB, or switch extractor rules
 + Click the question icon below to open the aggrSearch guide</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2369"/>
+        <location filename="../../GUI/manager/tour.py" line="2386"/>
         <source>+ 支持按站点或关键词实时筛选追更书库，可随时重置筛选、立刻检查或批量编辑多本书目
 + 顶栏右侧提供预览导入、刷新书库与折叠/展开右侧配置栏</source>
         <translation>+ Filter tracked series by site or keyword, reset filters, trigger Check Now, or batch edit cards
 + Right buttons import from preview, refresh the library, and toggle the side rail</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1689"/>
+        <location filename="../../GUI/manager/tour.py" line="1706"/>
         <source>+ 无代理站点失联时从主窗「域名管理」进此页，提供 3 种换域方式
 + 可直接测本地缓存或手动输域名检测，也可维护自定义发布页地址
 + 点右下「打开发布页面」后，即可用下一步的右键方式批量测速</source>
@@ -249,7 +249,7 @@ Click Rescan at top-right if changed externally</translation>
 + Click Open Publish Page at bottom-right to jump in for right-click testing</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="752"/>
+        <location filename="../../GUI/manager/tour.py" line="769"/>
         <source>+ 此处图标仅在对应站点按需出现（当前为演示预览）
 + 登录 / 域名管理：支持账号或无代理换域的站点出现（如 JM、WNACG）
 + 绿「聚合搜」/ 橙「剪贴板」/ 紫「Hitomi」：选中对应支持站点时自动亮出</source>
@@ -258,7 +258,7 @@ Click Rescan at top-right if changed externally</translation>
 + Green Aggr / Orange Clipboard / Purple Hitomi: shown when the site supports them</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="932"/>
+        <location filename="../../GUI/manager/tour.py" line="949"/>
         <source>+ 漏斗「去重」跳过已下载；旗帜「增加标识」附加 ID 防重名
 + 月亮「暗黑主题」即时切换深浅色并自动记忆
 + 站点命中 6 小时缓存时右侧会出现扫帚图标，点它清缓存重测</source>
@@ -267,21 +267,21 @@ Click Rescan at top-right if changed externally</translation>
 + When 6h site cache is active, the broom icon appears to clear and re-check</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="986"/>
+        <location filename="../../GUI/manager/tour.py" line="1003"/>
         <source>+ 点「使用手册」主按钮可直达在线文档
 + 点右侧小箭头展开菜单，随时重播主界面/配置/预览/工具箱教程</source>
         <translation>+ Click Doc to open the online manual directly
 + Click the right arrow to replay Main, Settings, Preview, or Toolbox guides</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2441"/>
+        <location filename="../../GUI/manager/tour.py" line="2458"/>
         <source>+ 点上半区「+」添加自定义脚本或程序格，打造专属启动台
 + 点下半区删除图标进抖动清理模式，点自定义格 × 即可移除</source>
         <translation>+ Click '+' on top to add custom binaries or scripts to your launchpad
 + Toggle delete mode below to wobble custom cells and remove them with ×</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2339"/>
+        <location filename="../../GUI/manager/tour.py" line="2356"/>
         <source>+ 点右侧卷轴图标展开隐藏排序：按时间 date 或热度 popular（日/周/月/年）
 + 点左侧移除图标（−）可隐藏标签表并强制排序，直接刷全站热榜
 + 排序条件会实时拼进下方检索路径，不选标签也能直接搜</source>
@@ -290,7 +290,7 @@ Click Rescan at top-right if changed externally</translation>
 + Active sort options automatically merge into the query path below</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="778"/>
+        <location filename="../../GUI/manager/tour.py" line="795"/>
         <source>+ 点这里打开工具工作区，集中管理 recordTool、订阅追更与 WebDAV 推送
 + 切到 addons 页可一键联动 redViewer、以图搜漫或添加自定义工具
 + 聚合搜索、Hitomi 标签筛选等进阶工具会按所选站点自动挂载</source>
@@ -299,7 +299,7 @@ Click Rescan at top-right if changed externally</translation>
 + Site tools like aggregate search and Hitomi filter mount automatically</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="737"/>
+        <location filename="../../GUI/manager/tour.py" line="754"/>
         <source>+ 聚焦或输入时弹出统一联想面板，支持在「搜索历史」与「搜索预设」标签间切换并速查站点语法
 + 输入关键词后直接按回车，或点右侧「搜索并预览」打开结果页
 + 在搜索框内右键，可快速拉取当前站点线上收藏</source>
@@ -308,21 +308,21 @@ Click Rescan at top-right if changed externally</translation>
 + Right-click the search input to fetch online favorites for the current site</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2277"/>
+        <location filename="../../GUI/manager/tour.py" line="2294"/>
         <source>+ 表格对照「已阅最新」与「已下载最新」章节，方便快速查漏补更
 + 右上刷新图标重扫本地库，点列头排序并自动记忆排序状态（当前为演示记录）</source>
         <translation>+ Compare latest read vs. downloaded chapters to spot missing updates
 + Click top-right sync to rescan; column sort order persists automatically (demo rows shown)</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2385"/>
+        <location filename="../../GUI/manager/tour.py" line="2402"/>
         <source>+ 选中卡片后可快捷切换上下本，单独调整该书的检查周期、时区、标签与专属子目录
 + 下方配置全局定时更新与分享卡片，供托盘后台自动追更</source>
         <translation>+ Step through cards and adjust per-card schedule, timezone, tags, and custom subdir at top
 + Configure global background schedules and share cards below</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2265"/>
+        <location filename="../../GUI/manager/tour.py" line="2282"/>
         <source>+ 顶栏按标签切换：recordTool / aggrSearch / hitomiTool / 订阅 / WebDAV / addons
 + 聚合搜与 Hitomi 选到对应站点时自动挂入，点右上角关闭工作区</source>
         <translation>+ Switch tools across recordTool, aggrSearch, hitomiTool, Subscribe, WebDAV &amp; addons
@@ -391,12 +391,12 @@ Click Rescan at top-right if changed externally</translation>
         <translation>ComicGUISpider Tray Started</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="69"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="76"/>
         <source>DoH 配置保存失败，请查看日志</source>
         <translation>Failed to save DoH config — check logs</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="73"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="80"/>
         <source>DoH 配置保存成功</source>
         <translation>DoH config saved</translation>
     </message>
@@ -406,12 +406,12 @@ Click Rescan at top-right if changed externally</translation>
         <translation>Māngabz uses iPhone web version. Note: Volumes/chapters both use numeric labels (e.g. Vol.1 and Ch.1 both labeled '1') - identify via adjacent chapters.</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2412"/>
+        <location filename="../../GUI/manager/tour.py" line="2429"/>
         <source>WebDAV · 书库勾选与推送历史</source>
         <translation>WebDAV · Library Push &amp; History</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2396"/>
+        <location filename="../../GUI/manager/tour.py" line="2413"/>
         <source>WebDAV · 连接配置与测速</source>
         <translation>WebDAV · Endpoint &amp; Probe</translation>
     </message>
@@ -448,22 +448,22 @@ Click Rescan at top-right if changed externally</translation>
         <translation>_Doujinshi</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2428"/>
+        <location filename="../../GUI/manager/tour.py" line="2445"/>
         <source>addons · 内置联动工具格</source>
         <translation>addons · Built-in Tool Cells</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2440"/>
+        <location filename="../../GUI/manager/tour.py" line="2457"/>
         <source>addons · 自定义扩展与清理</source>
         <translation>addons · Custom Cells &amp; Cleanup</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2302"/>
+        <location filename="../../GUI/manager/tour.py" line="2319"/>
         <source>aggrSearch · 多源批量提取</source>
         <translation>aggrSearch · Batch Sources</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2314"/>
+        <location filename="../../GUI/manager/tour.py" line="2331"/>
         <source>aggrSearch · 繁简筛选与核对运行</source>
         <translation>aggrSearch · Live Filter &amp; Run Queue</translation>
     </message>
@@ -510,22 +510,22 @@ Including fields:
         <translation>h-comic is a frontend-rendered site. Prefer short keywords (core title words). If search returns empty, retry with synonyms.</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2326"/>
+        <location filename="../../GUI/manager/tour.py" line="2343"/>
         <source>hitomiTool · 分类语言与标签标记</source>
         <translation>hitomiTool · Filters &amp; Tag Marks</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2352"/>
+        <location filename="../../GUI/manager/tour.py" line="2369"/>
         <source>hitomiTool · 路径组装与发送</source>
         <translation>hitomiTool · Build Path &amp; Send</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2338"/>
+        <location filename="../../GUI/manager/tour.py" line="2355"/>
         <source>hitomiTool · 隐藏排序与全站排行</source>
         <translation>hitomiTool · Hidden Sort &amp; Global Rank</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="317"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="330"/>
         <source>pypi源</source>
         <translation>Pypi</translation>
     </message>
@@ -542,12 +542,12 @@ Including fields:
         <translation>rV index database write failed (%s); degraded and skipped indexing — comic download continues normally</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2276"/>
+        <location filename="../../GUI/manager/tour.py" line="2293"/>
         <source>recordTool · 本地阅读记录表</source>
         <translation>recordTool · Local Reading Progress</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2288"/>
+        <location filename="../../GUI/manager/tour.py" line="2305"/>
         <source>recordTool · 繁简筛选与右下搜索菜单</source>
         <translation>recordTool · Filter &amp; Search Menu</translation>
     </message>
@@ -599,7 +599,7 @@ Including fields:
         <translation>♻️ resetting current search context...</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="432"/>
+        <location filename="../../GUI/conf_dialog.py" line="434"/>
         <source>⚠️ui语言设置已自动保存，重启程序后生效</source>
         <translation>⚠️UI language auto-saved; restart the app to take effect</translation>
     </message>
@@ -619,7 +619,7 @@ Including fields:
         <translation>✅️Uploaded</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="290"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="308"/>
         <source>✎ 规则</source>
         <translation>✎ Rules</translation>
     </message>
@@ -639,23 +639,23 @@ Including fields:
         <translation>[batch.%s] %s · Pushed %s · Skipped %s · Failed %s · %s</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="460"/>
+        <location filename="../../GUI/conf_dialog.py" line="462"/>
         <source>「去重模式」已自动保存，重置搜索后生效</source>
         <translation>Dedup mode auto-saved, takes effect after resetting search</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="461"/>
+        <location filename="../../GUI/conf_dialog.py" line="463"/>
         <source>「增加标识」已自动保存，重置搜索后生效</source>
         <translation>AddUuid auto-saved, takes effect after resetting search</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="462"/>
+        <location filename="../../GUI/conf_dialog.py" line="464"/>
         <source>「展示拷贝单行本」已自动保存，重置搜索后生效
 注意章节选择时的序号变化</source>
         <translation>Show tankobon auto-saved, takes effect after resetting search</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="434"/>
+        <location filename="../../GUI/manager/tour.py" line="451"/>
         <source>コタコさん</source>
         <translation>コタコさん</translation>
     </message>
@@ -673,7 +673,7 @@ Including fields:
     <message>
         <location filename="../../GUI/mainwindow.py" line="157"/>
         <location filename="../../GUI/mainwindow.py" line="158"/>
-        <location filename="../../GUI/manager/tour.py" line="1386"/>
+        <location filename="../../GUI/manager/tour.py" line="1403"/>
         <location filename="../../GUI/uic/qfluent/__init__.py" line="271"/>
         <source>上一页</source>
         <translation>Previous page</translation>
@@ -769,7 +769,7 @@ Including fields:
     <message>
         <location filename="../../GUI/mainwindow.py" line="159"/>
         <location filename="../../GUI/mainwindow.py" line="160"/>
-        <location filename="../../GUI/manager/tour.py" line="1385"/>
+        <location filename="../../GUI/manager/tour.py" line="1402"/>
         <location filename="../../GUI/uic/qfluent/__init__.py" line="269"/>
         <source>下一页</source>
         <translation>Next page</translation>
@@ -812,7 +812,7 @@ Including fields:
         <translation>Download selected</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="801"/>
+        <location filename="../../GUI/manager/tour.py" line="818"/>
         <source>下载进度与快捷按钮（下载时出现）</source>
         <translation>Download Progress &amp; Actions</translation>
     </message>
@@ -832,13 +832,13 @@ Including fields:
         <translation>Unsupported upload type</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1630"/>
+        <location filename="../../GUI/manager/tour.py" line="1647"/>
         <source>两种预览卡片选择（单本 / 章节）</source>
         <translation>Two Card Modes (Direct / Episodes)</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1180"/>
-        <location filename="../../GUI/manager/tour.py" line="1192"/>
+        <location filename="../../GUI/manager/tour.py" line="1197"/>
+        <location filename="../../GUI/manager/tour.py" line="1209"/>
         <source>中文</source>
         <translation>Chinese</translation>
     </message>
@@ -864,7 +864,7 @@ Including fields:
         <translation>Uploaded Books Only</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="238"/>
+        <location filename="../../GUI/conf_dialog.py" line="240"/>
         <source>代理</source>
         <translation>Proxy</translation>
     </message>
@@ -889,31 +889,31 @@ Including fields:
         <translation>Task completed</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="814"/>
+        <location filename="../../GUI/manager/tour.py" line="831"/>
         <source>任务板与卡片快捷操作</source>
         <translation>Task Board &amp; Card Actions</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="363"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="376"/>
         <source>任务面板按站点分组</source>
         <translation>Group task panel by site</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1401"/>
-        <location filename="../../GUI/manager/tour.py" line="1897"/>
+        <location filename="../../GUI/manager/tour.py" line="1418"/>
+        <location filename="../../GUI/manager/tour.py" line="1914"/>
         <location filename="../../GUI/tools/rv/recordTool.py" line="108"/>
         <location filename="../../GUI/uic/qfluent/__init__.py" line="118"/>
         <source>作者</source>
         <translation>Author</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1200"/>
-        <location filename="../../GUI/manager/tour.py" line="1208"/>
+        <location filename="../../GUI/manager/tour.py" line="1217"/>
+        <location filename="../../GUI/manager/tour.py" line="1225"/>
         <source>作者: 示例作者</source>
         <translation>Artist: Demo Artist</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="318"/>
+        <location filename="../../GUI/conf_dialog.py" line="320"/>
         <source>使用手册</source>
         <translation>Doc</translation>
     </message>
@@ -961,7 +961,7 @@ Including fields:
         <translation>Save Settings</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="325"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="338"/>
         <source>保持原图</source>
         <translation>Keep Original</translation>
     </message>
@@ -1109,7 +1109,7 @@ Including fields:
         <translation>Refresh</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="568"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="689"/>
         <source>前往 discord 向 bot 获取..</source>
         <translation>Get from Discord bot...</translation>
     </message>
@@ -1129,7 +1129,7 @@ Including fields:
         <translation>Clipboard db not found - check related guides</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="302"/>
+        <location filename="../../GUI/conf_dialog.py" line="304"/>
         <source>剪贴板db</source>
         <translation>ClipDB</translation>
     </message>
@@ -1149,7 +1149,7 @@ Including fields:
         <translation>Add Current</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1356"/>
+        <location filename="../../GUI/manager/tour.py" line="1373"/>
         <location filename="../../GUI/uic/qfluent/__init__.py" line="345"/>
         <source>加入搜索预设</source>
         <translation>Add to Presets</translation>
@@ -1175,12 +1175,12 @@ Including fields:
         <translation>Select books or episodes to upload</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="250"/>
+        <location filename="../../GUI/conf_dialog.py" line="252"/>
         <source>华为源</source>
         <translation>Huawei Mirror</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1644"/>
+        <location filename="../../GUI/manager/tour.py" line="1661"/>
         <source>卡片右键菜单与加入预设</source>
         <translation>Card Context Menu &amp; Add to Presets</translation>
     </message>
@@ -1252,7 +1252,7 @@ Including fields:
         <translation>Use the system tray icon to run subscription tasks or view recent events.</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1675"/>
+        <location filename="../../GUI/manager/tour.py" line="1692"/>
         <source>右下角快捷设置开关（即时生效）</source>
         <translation>Bottom-Right Quick Toggles (Instant Effect)</translation>
     </message>
@@ -1262,7 +1262,7 @@ Including fields:
         <translation>Right-click</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1480"/>
+        <location filename="../../GUI/manager/tour.py" line="1497"/>
         <source>右键菜单</source>
         <translation>Context Menu</translation>
     </message>
@@ -1287,12 +1287,12 @@ Including fields:
         <translation>Background will copy [%s] items to clipboard</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="241"/>
+        <location filename="../../GUI/conf_dialog.py" line="243"/>
         <source>后处理</source>
         <translation>Post-processing</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="950"/>
+        <location filename="../../GUI/manager/tour.py" line="967"/>
         <source>后处理打包与剪贴板批量</source>
         <translation>Packaging &amp; Clipboard Batch</translation>
     </message>
@@ -1334,26 +1334,26 @@ Including fields:
         <translation>Home</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="324"/>
-        <location filename="../../GUI/manager/tour.py" line="872"/>
+        <location filename="../../GUI/conf_dialog.py" line="326"/>
+        <location filename="../../GUI/manager/tour.py" line="889"/>
         <source>回放指引 · 主界面</source>
         <translation>Replay Guide · Main</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="339"/>
-        <location filename="../../GUI/manager/tour.py" line="875"/>
+        <location filename="../../GUI/conf_dialog.py" line="341"/>
+        <location filename="../../GUI/manager/tour.py" line="892"/>
         <source>回放指引 · 工具箱</source>
         <translation>Replay Guide · Toolbox</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="329"/>
-        <location filename="../../GUI/manager/tour.py" line="873"/>
+        <location filename="../../GUI/conf_dialog.py" line="331"/>
+        <location filename="../../GUI/manager/tour.py" line="890"/>
         <source>回放指引 · 配置窗</source>
         <translation>Replay Guide · Settings</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="334"/>
-        <location filename="../../GUI/manager/tour.py" line="874"/>
+        <location filename="../../GUI/conf_dialog.py" line="336"/>
+        <location filename="../../GUI/manager/tour.py" line="891"/>
         <source>回放指引 · 预览窗</source>
         <translation>Replay Guide · Preview</translation>
     </message>
@@ -1368,12 +1368,12 @@ Including fields:
         <translation>Icon</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="318"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="331"/>
         <source>图片压缩转换</source>
         <translation>Image Convert</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1900"/>
+        <location filename="../../GUI/manager/tour.py" line="1917"/>
         <location filename="../../GUI/tools/rv/recordTool.py" line="310"/>
         <source>在 rv 中打开</source>
         <translation>Open in rv</translation>
@@ -1395,7 +1395,7 @@ Including fields:
         <translation>URL must not contain credentials, query params, or fragments — use Username/Password fields</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="356"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="369"/>
         <source>坏图跳过并生成缺页清单</source>
         <translation>Skip corrupt images &amp; log missing</translation>
     </message>
@@ -1418,12 +1418,12 @@ Including fields:
         <translation>Domain manager</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1688"/>
+        <location filename="../../GUI/manager/tour.py" line="1705"/>
         <source>域名管理（一）：发布页与换域入口</source>
         <translation>Domain Manager (1/2): Publish Hub</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1702"/>
+        <location filename="../../GUI/manager/tour.py" line="1719"/>
         <source>域名管理（二）：右键选中域名检测</source>
         <translation>Domain Manager (2/2): Right-Click Test</translation>
     </message>
@@ -1522,7 +1522,7 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Show presets</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="354"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="367"/>
         <source>展示拷贝单行本</source>
         <translation>Show tankobon</translation>
     </message>
@@ -1532,7 +1532,7 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Checking...</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2264"/>
+        <location filename="../../GUI/manager/tour.py" line="2281"/>
         <source>工作区顶栏切换</source>
         <translation>Workspace Tab Switching</translation>
     </message>
@@ -1659,12 +1659,12 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Proxy enabled; re-probing site...</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="486"/>
+        <location filename="../../GUI/conf_dialog.py" line="488"/>
         <source>已开启任务面板按站点分组</source>
         <translation>Grouped task panel by site</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="472"/>
+        <location filename="../../GUI/conf_dialog.py" line="474"/>
         <source>已开启紧凑悬浮舱模式</source>
         <translation>Compact Mini Deck enabled</translation>
     </message>
@@ -1689,7 +1689,7 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Cleared custom publish URL; reverted to built-in default</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="529"/>
+        <location filename="../../GUI/conf_dialog.py" line="531"/>
         <source>已清除站点预处理状态，下次选择站点将重新检测</source>
         <translation>Site preprocess state cleared. Next site selection will re-run detection</translation>
     </message>
@@ -1700,14 +1700,14 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
     </message>
     <message>
         <location filename="../../GUI/conf_dialog.py" line="178"/>
-        <location filename="../../GUI/conf_dialog.py" line="397"/>
-        <location filename="../../GUI/conf_dialog.py" line="415"/>
-        <location filename="../../GUI/conf_dialog.py" line="474"/>
-        <location filename="../../GUI/conf_dialog.py" line="491"/>
-        <location filename="../../GUI/conf_dialog.py" line="498"/>
-        <location filename="../../GUI/conf_dialog.py" line="509"/>
-        <location filename="../../GUI/conf_dialog.py" line="813"/>
-        <location filename="../../GUI/conf_dialog.py" line="1001"/>
+        <location filename="../../GUI/conf_dialog.py" line="399"/>
+        <location filename="../../GUI/conf_dialog.py" line="417"/>
+        <location filename="../../GUI/conf_dialog.py" line="476"/>
+        <location filename="../../GUI/conf_dialog.py" line="493"/>
+        <location filename="../../GUI/conf_dialog.py" line="500"/>
+        <location filename="../../GUI/conf_dialog.py" line="511"/>
+        <location filename="../../GUI/conf_dialog.py" line="828"/>
+        <location filename="../../GUI/conf_dialog.py" line="1016"/>
         <source>已自动保存</source>
         <translation>Saved</translation>
     </message>
@@ -1732,17 +1732,17 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Latest Read</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="931"/>
+        <location filename="../../GUI/manager/tour.py" line="948"/>
         <source>常用功能开关与状态缓存</source>
         <translation>Quick Toggles &amp; Site Cache</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="242"/>
+        <location filename="../../GUI/conf_dialog.py" line="244"/>
         <source>并发数</source>
         <translation>ConcurrNum</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="279"/>
+        <location filename="../../GUI/conf_dialog.py" line="281"/>
         <source>序号对应：%s</source>
         <translation>Site index mapping: %s</translation>
     </message>
@@ -1831,7 +1831,7 @@ Switch site or choose "All"</translation>
         <translation>Reset to Default</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="665"/>
+        <location filename="../../GUI/conf_dialog.py" line="680"/>
         <source>所选存储路径不可写（%s），已保留原路径</source>
         <translation>Selected save path is not writable (%s); kept previous path</translation>
     </message>
@@ -1841,7 +1841,7 @@ Switch site or choose "All"</translation>
         <translation>Toggle this cheatsheet</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1393"/>
+        <location filename="../../GUI/manager/tour.py" line="1410"/>
         <location filename="../../GUI/tools/subscribe/card.py" line="185"/>
         <location filename="../../GUI/uic/qfluent/__init__.py" line="367"/>
         <source>打开本地目录</source>
@@ -1874,7 +1874,7 @@ Switch site or choose "All"</translation>
         <translation>Launch mode</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="777"/>
+        <location filename="../../GUI/manager/tour.py" line="794"/>
         <source>扩展工具工作区</source>
         <translation>Tool Workspace</translation>
     </message>
@@ -1959,7 +1959,7 @@ Switch site or choose "All"</translation>
         <translation>Tip: Select one or more books (Ctrl+Click) to batch edit</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="736"/>
+        <location filename="../../GUI/manager/tour.py" line="753"/>
         <source>搜索、实时联想与右键收藏</source>
         <translation>Search, Live Suggest &amp; Online Favorites</translation>
     </message>
@@ -1969,7 +1969,7 @@ Switch site or choose "All"</translation>
         <translation>empty search results</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="415"/>
+        <location filename="../../GUI/manager/tour.py" line="432"/>
         <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="107"/>
         <source>搜索历史</source>
         <translation>Search History</translation>
@@ -2016,7 +2016,7 @@ Switch site or choose "All"</translation>
         <translation>Syntax Tips · %s</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="417"/>
+        <location filename="../../GUI/manager/tour.py" line="434"/>
         <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="108"/>
         <source>搜索预设</source>
         <translation>Search Presets</translation>
@@ -2077,17 +2077,17 @@ Switch site or choose "All"</translation>
         <translation>None</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="920"/>
+        <location filename="../../GUI/manager/tour.py" line="937"/>
         <source>日志目录与 DoH 防污染</source>
         <translation>Log Folder &amp; DoH</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="237"/>
+        <location filename="../../GUI/conf_dialog.py" line="239"/>
         <source>日志等级</source>
         <translation>LogLevel</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="289"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="307"/>
         <source>映射</source>
         <translation>Mapping</translation>
     </message>
@@ -2139,12 +2139,12 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Update complete</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1199"/>
+        <location filename="../../GUI/manager/tour.py" line="1216"/>
         <source>最新: 第 12 话</source>
         <translation>Latest: Ch. 12</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1207"/>
+        <location filename="../../GUI/manager/tour.py" line="1224"/>
         <source>最新: 第 24 话</source>
         <translation>Latest: Ch. 24</translation>
     </message>
@@ -2322,8 +2322,8 @@ Select cards in preview and click "Add to Subscribe"</translation>
     </message>
     <message>
         <location filename="../../GUI/conf_dialog.py" line="109"/>
-        <location filename="../../GUI/conf_dialog.py" line="793"/>
-        <location filename="../../GUI/conf_dialog.py" line="1010"/>
+        <location filename="../../GUI/conf_dialog.py" line="808"/>
+        <location filename="../../GUI/conf_dialog.py" line="1025"/>
         <source>格式错误，请看清楚最新gif的操作重新复制</source>
         <translation>Format error - review latest GIF instructions and retry</translation>
     </message>
@@ -2333,7 +2333,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Profile name</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="343"/>
+        <location filename="../../GUI/conf_dialog.py" line="345"/>
         <source>检查更新</source>
         <translation>Update</translation>
     </message>
@@ -2412,8 +2412,8 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Checking availability...</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1402"/>
-        <location filename="../../GUI/manager/tour.py" line="1898"/>
+        <location filename="../../GUI/manager/tour.py" line="1419"/>
+        <location filename="../../GUI/manager/tour.py" line="1915"/>
         <location filename="../../GUI/tools/rv/recordTool.py" line="108"/>
         <location filename="../../GUI/uic/qfluent/__init__.py" line="118"/>
         <source>汉化组</source>
@@ -2451,7 +2451,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Add custom cell</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="248"/>
+        <location filename="../../GUI/conf_dialog.py" line="250"/>
         <source>清华源</source>
         <translation>Tsinghua Mirror</translation>
     </message>
@@ -2522,7 +2522,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Comic / Episode</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="347"/>
+        <location filename="../../GUI/conf_dialog.py" line="349"/>
         <source>潘多拉之盒</source>
         <translation>Pandora box</translation>
     </message>
@@ -2557,8 +2557,9 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Click a field to copy raw value</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="376"/>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="454"/>
+        <location filename="../../GUI/conf_dialog.py" line="378"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="445"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="626"/>
         <source>点击展开其他设置</source>
         <translation>click show other settings</translation>
     </message>
@@ -2568,8 +2569,9 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Click to search and open previewWin</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="276"/>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="453"/>
+        <location filename="../../GUI/manager/tour.py" line="282"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="444"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="626"/>
         <source>点击隐藏其他设置</source>
         <translation>click hide other settings</translation>
     </message>
@@ -2584,7 +2586,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>popular</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="346"/>
+        <location filename="../../GUI/conf_dialog.py" line="348"/>
         <location filename="../../GUI/tools/webdav/selection.py" line="55"/>
         <location filename="../../GUI/tools/webdav/selection.py" line="94"/>
         <source>状态</source>
@@ -2617,7 +2619,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Folder</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="789"/>
+        <location filename="../../GUI/manager/tour.py" line="806"/>
         <source>目录、配置与重置</source>
         <translation>Folder, Settings &amp; Reset</translation>
     </message>
@@ -2627,7 +2629,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>(1)Enter `Keyword` show results. (2)Enter Space show Preset-Completer</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1658"/>
+        <location filename="../../GUI/manager/tour.py" line="1675"/>
         <source>确认下载、批量防误触与登录保存条</source>
         <translation>Confirm Download, Bulk Guard &amp; Login Banner</translation>
     </message>
@@ -2647,37 +2649,37 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Accept Update</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1177"/>
+        <location filename="../../GUI/manager/tour.py" line="1194"/>
         <source>示例单本 · 勾选直下</source>
         <translation>Demo Book · Direct Download</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1189"/>
+        <location filename="../../GUI/manager/tour.py" line="1206"/>
         <source>示例同人 · 精选画集</source>
         <translation>Demo Doujin · Artbook</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="648"/>
+        <location filename="../../GUI/manager/tour.py" line="665"/>
         <source>示例本子 · 已完成</source>
         <translation>Demo Book · Completed</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="650"/>
+        <location filename="../../GUI/manager/tour.py" line="667"/>
         <source>示例画集 · 精选</source>
         <translation>Demo Artbook · Featured</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1197"/>
+        <location filename="../../GUI/manager/tour.py" line="1214"/>
         <source>示例连载 · 异世界</source>
         <translation>Demo Series · Isekai</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="649"/>
+        <location filename="../../GUI/manager/tour.py" line="666"/>
         <source>示例连载 · 第 12 话</source>
         <translation>Demo Series · Ch. 12</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1205"/>
+        <location filename="../../GUI/manager/tour.py" line="1222"/>
         <source>示例长篇 · 选话版</source>
         <translation>Demo Long Series · Chapters</translation>
     </message>
@@ -2700,7 +2702,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Check Now</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="751"/>
+        <location filename="../../GUI/manager/tour.py" line="768"/>
         <source>站点专属工具按钮（按需出现）</source>
         <translation>Site Tool Buttons (Shown On Demand)</translation>
     </message>
@@ -2747,15 +2749,15 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Paste follow bid</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1403"/>
-        <location filename="../../GUI/manager/tour.py" line="1899"/>
+        <location filename="../../GUI/manager/tour.py" line="1420"/>
+        <location filename="../../GUI/manager/tour.py" line="1916"/>
         <location filename="../../GUI/tools/rv/recordTool.py" line="108"/>
         <location filename="../../GUI/uic/qfluent/__init__.py" line="118"/>
         <source>系列名</source>
         <translation>Series</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="360"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="373"/>
         <source>紧凑悬浮舱</source>
         <translation>Compact Mini Deck</translation>
     </message>
@@ -2845,7 +2847,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Page turn, subscribe &amp; cookies</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="765"/>
+        <location filename="../../GUI/manager/tour.py" line="782"/>
         <source>翻页与快捷跳页</source>
         <translation>Paging &amp; Shortcuts</translation>
     </message>
@@ -2867,7 +2869,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Aggregate search</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="358"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="371"/>
         <source>自动生成 ComicInfo.xml</source>
         <translation>Generate ComicInfo.xml</translation>
     </message>
@@ -2919,12 +2921,12 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Subscribe</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2368"/>
+        <location filename="../../GUI/manager/tour.py" line="2385"/>
         <source>订阅 · 筛选、立刻检查与批量编辑</source>
         <translation>Subscribe · Filter, Check Now &amp; Batch Edit</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="2384"/>
+        <location filename="../../GUI/manager/tour.py" line="2401"/>
         <source>订阅 · 调度周期、标签与子目录配置</source>
         <translation>Subscribe · Schedule, Tags &amp; Subdir</translation>
     </message>
@@ -2945,7 +2947,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Subscriptions</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1391"/>
+        <location filename="../../GUI/manager/tour.py" line="1408"/>
         <location filename="../../GUI/uic/qfluent/__init__.py" line="276"/>
         <source>订阅选择模式</source>
         <translation>Subscription select mode</translation>
@@ -2976,7 +2978,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>This site does not support subscriptions</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="316"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="329"/>
         <source>语言</source>
         <translation>Language</translation>
     </message>
@@ -3103,7 +3105,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Read clipboard</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="240"/>
+        <location filename="../../GUI/conf_dialog.py" line="242"/>
         <source>读取条数</source>
         <translation>ClipEntries</translation>
     </message>
@@ -3145,7 +3147,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Skipped %s downloaded</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="353"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="366"/>
         <source>跳过开发版</source>
         <translation>Skip dev releases</translation>
     </message>
@@ -3170,9 +3172,9 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Search History</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="917"/>
-        <location filename="../../GUI/conf_dialog.py" line="926"/>
-        <location filename="../../GUI/conf_dialog.py" line="935"/>
+        <location filename="../../GUI/conf_dialog.py" line="932"/>
+        <location filename="../../GUI/conf_dialog.py" line="941"/>
+        <location filename="../../GUI/conf_dialog.py" line="950"/>
         <source>输入格式错误，请鼠标移到输入框查看规则提示</source>
         <translation>Input format error - hover over field for rules</translation>
     </message>
@@ -3244,7 +3246,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Exit subscription select</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="450"/>
+        <location filename="../../GUI/conf_dialog.py" line="452"/>
         <source>适配平台例如：ComicRack, Komga, kavita
 已自动保存，重置搜索后生效</source>
         <translation>match: ComicRack, Komga, kavita
@@ -3256,7 +3258,7 @@ auto-saved, active after resetting search</translation>
         <translation>Choose an input method ♬</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1492"/>
+        <location filename="../../GUI/manager/tour.py" line="1509"/>
         <location filename="../../GUI/uic/qfluent/__init__.py" line="435"/>
         <source>选中内地域名进行检测</source>
         <translation>Test selected mainland domains</translation>
@@ -3302,7 +3304,7 @@ auto-saved, active after resetting search</translation>
         <translation>Browse</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="724"/>
+        <location filename="../../GUI/manager/tour.py" line="741"/>
         <source>选择漫画站点与测速胶囊</source>
         <translation>Pick a Comic Site &amp; Latency Pill</translation>
     </message>
@@ -3326,12 +3328,12 @@ auto-saved, active after resetting search</translation>
         <translation>Select Aggregated Search Task File</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="348"/>
+        <location filename="../../GUI/conf_dialog.py" line="350"/>
         <source>选站显隐</source>
         <translation>Site Visibility</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="974"/>
+        <location filename="../../GUI/manager/tour.py" line="991"/>
         <source>选站显隐、服务模式与自动保存</source>
         <translation>Site Visibility, Server &amp; Auto-Save</translation>
     </message>
@@ -3341,7 +3343,7 @@ auto-saved, active after resetting search</translation>
         <translation>General Syntax</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="592"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="713"/>
         <source>通过 AI 服务商返利链接助力开发</source>
         <translation>Support development via AI vendor affiliate links</translation>
     </message>
@@ -3352,7 +3354,7 @@ auto-saved, active after resetting search</translation>
         <translation>Partial failure (remaining tasks in the Tasks-Dialog can still be processed)</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="236"/>
+        <location filename="../../GUI/conf_dialog.py" line="238"/>
         <location filename="../../GUI/mainwindow.py" line="170"/>
         <location filename="../../GUI/mainwindow.py" line="171"/>
         <source>配置</source>
@@ -3393,7 +3395,7 @@ auto-saved, active after resetting search</translation>
         <translation>Reset Filters</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="249"/>
+        <location filename="../../GUI/conf_dialog.py" line="251"/>
         <source>阿里源</source>
         <translation>Aliyun Mirror</translation>
     </message>
@@ -3408,7 +3410,7 @@ auto-saved, active after resetting search</translation>
         <translation>Except presets, use `hitomi-tools` for input&lt;a href='https://img-cgs.101114105.xyz/file/1764957586207_hitomi-tools-usage.gif'&gt;📹References&lt;/a&gt;&lt;br&gt;1. Avoid using search-keyword 2. Hitomi does not support mappings</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="985"/>
+        <location filename="../../GUI/manager/tour.py" line="1002"/>
         <source>随时回放指引</source>
         <translation>Replay Guide Anytime</translation>
     </message>
@@ -3434,7 +3436,7 @@ auto-saved, active after resetting search</translation>
         <translation>Preview page script returned an error. Refresh preview and try again</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1608"/>
+        <location filename="../../GUI/manager/tour.py" line="1625"/>
         <source>顶栏导航、置顶与缩放</source>
         <translation>Navigation, Pin &amp; Zoom</translation>
     </message>
@@ -3465,7 +3467,7 @@ auto-saved, active after resetting search</translation>
         <translation>Multi-select via cover clicks in preview-window.</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="239"/>
+        <location filename="../../GUI/conf_dialog.py" line="241"/>
         <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="324"/>
         <source>预设</source>
         <translation>Preset</translation>
@@ -3487,17 +3489,17 @@ auto-saved, active after resetting search</translation>
         <translation>index</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="325"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="338"/>
         <source>高压缩 AVIF</source>
         <translation>High-compression AVIF</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="325"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="338"/>
         <source>高压缩 WebP</source>
         <translation>High-compression WebP</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="961"/>
+        <location filename="../../GUI/manager/tour.py" line="978"/>
         <source>高级设置（Cookies / 后处理 / 交互偏好）</source>
         <translation>Advanced Settings (Cookies / Post-processing / Interactive)</translation>
     </message>
@@ -3507,17 +3509,17 @@ auto-saved, active after resetting search</translation>
         <translation>Default Schedule</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="595"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="716"/>
         <source>🍼 投喂页</source>
         <translation>🍼 Feed Page</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="841"/>
+        <location filename="../../GUI/conf_dialog.py" line="856"/>
         <source>📋 导入</source>
         <translation>📋 Import</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="263"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="281"/>
         <source>📋 诊断</source>
         <translation>📋 Check</translation>
     </message>
@@ -3527,12 +3529,12 @@ auto-saved, active after resetting search</translation>
         <translation>🚧 Close main process for update, restart then look at version to determine whether update is success or not</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="839"/>
+        <location filename="../../GUI/conf_dialog.py" line="854"/>
         <source>🟡 缺字段</source>
         <translation>🟡 Missing</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="837"/>
+        <location filename="../../GUI/conf_dialog.py" line="852"/>
         <source>🟢 已就绪</source>
         <translation>🟢 Ready</translation>
     </message>

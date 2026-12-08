@@ -210,6 +210,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
 
     def setupUi(self, Dialog):
         super(ConfDialog, self).setupUi(Dialog)
+        Dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_StaticContents, True)
         Dialog.setMinimumSize(QtCore.QSize(800, 336))
         Dialog.setMaximumSize(QtCore.QSize(1280, 720))
         Dialog.resize(800, 336)
@@ -225,6 +226,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.insert_btn()
         self._preset()
         self._repaint_textEdit()
+        self._adv_content.prime_layout()
         self._sync_dialog_width()
 
     def retranslateUiAgain(self, Dialog):
@@ -645,6 +647,19 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         ):
             self.flush_auto_save(notify_invalid=False)
         return super().eventFilter(obj, event)
+
+    def nativeEvent(self, eventType, message):
+        handled, result = super().nativeEvent(eventType, message)
+        # Suppress Windows WVR_REDRAW (0x0300) full-client invalidation during vertical drawer animation
+        if (
+            handled
+            and result == 0x0300
+            and getattr(self, "_adv_content", None) is not None
+            and getattr(self._adv_content, "_driver", None) is not None
+            and self._adv_content._driver.is_transitioning
+        ):
+            return True, 0
+        return handled, result
 
     def closeEvent(self, event):
         self.flush_auto_save(notify_invalid=True)
