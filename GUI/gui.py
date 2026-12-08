@@ -707,25 +707,14 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         blockers.extend(self.ags_mgr.server_mode_switch_blockers())
         return list(dict.fromkeys(blockers))
 
+    def show_history_completer(self):
+        self.suggest.show_history()
+
     def _set_search_context_menu(self):
-        def show_preset_completer():
-            self.suggest.show_presets()
+        """Attach search-input right-click menu (online favorites + standard edit actions).
 
-        def show_history_completer():
-            self.suggest.show_history()
-
-        preset_action = Action(
-            FIF.ALIGNMENT,
-            text=self.searchinput.tr(self.t("展开预设")),
-            triggered=show_preset_completer,
-        )
-        history_terms = cgs_cfg.search.get_history()
-        history_action = Action(
-            FIF.HISTORY,
-            text=self.searchinput.tr(self.t("打开历史")),
-            triggered=show_history_completer,
-        )
-        history_action.setEnabled(bool(history_terms))
+        Presets and history are now exposed directly in ``SearchSuggestMenu``'s Pivot panel.
+        """
         online_fav_action = Action(
             FIF.HEART,
             text=t("拉取线上收藏"),
@@ -733,7 +722,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         )
         FluentMonkeyPatch.rbutton_menu_lineEdit(
             self.searchinput,
-            extra_actions=[preset_action, history_action, online_fav_action],
+            extra_actions=[online_fav_action],
         )
 
     def _fetch_online_favorites(self):

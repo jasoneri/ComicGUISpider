@@ -81,7 +81,7 @@ def default_cgs_shortcut_sections() -> tuple[ShortcutSection, ...]:
             title=t("主界面与搜索"),
             entries=(
                 ShortcutEntry(("Enter",), t("搜索框直接搜索并预览")),
-                ShortcutEntry(("Space", right_click), t("展开预设 / 历史 / 线上收藏")),
+                ShortcutEntry(("Space", right_click), t("历史与预设面板 / 右键线上收藏")),
                 ShortcutEntry(("Ctrl+,", "Ctrl+."), t("预览结果上一页 / 下一页")),
                 ShortcutEntry((right_click,), t("选中日志文本加进当前站预设")),
                 ShortcutEntry(("dc:",), t("搜索框输入分享码直下")),

@@ -286,12 +286,12 @@ Click Rescan at top-right if changed externally</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/tour.py" line="552"/>
-        <source>+ 聚焦或输入时会自动弹出实时联想下拉（支持历史记录、固定预设与站点搜索提示）
+        <source>+ 聚焦或输入时会自动弹出实时联想面板（内置搜索历史、搜索预设与站点语法速查）
 + 输入关键词后直接按回车，或点右侧「搜索并预览」打开结果页
-+ 在搜索框内右键，也可快速展开预设词、历史记录或拉取线上收藏</source>
-        <translation>+ Focusing or typing opens the live suggest dropdown (history, pinned presets, and site syntax tips)
++ 在搜索框内右键，可快速拉取当前站点线上收藏</source>
+        <translation>+ Focusing or typing opens the live suggest panel (with History, Presets, and site syntax tips)
 + Press Enter after typing, or click Search &amp; Preview on the right
-+ Right-click the input for presets, search history, or online favorites</translation>
++ Right-click the search input to fetch online favorites for the current site</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/tour.py" line="1861"/>
@@ -362,7 +362,7 @@ Click Rescan at top-right if changed externally</translation>
         <translation>&lt;a href="%s"&gt;Release page&lt;/a&gt; inaccessible&lt;br&gt;Refer to &lt;a href="https://cgs.101114105.xyz/en/faq/extra"&gt;📒Extra Notes&lt;/a&gt; for [%s] resolution</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1197"/>
+        <location filename="../../GUI/gui.py" line="1186"/>
         <source>&lt;font color="black"&gt; 或者 &lt;/font&gt;&lt;a href="%s" &gt;&lt;b style="font-size:20px;"&gt;浏览器查看结果&lt;/b&gt;&lt;/a&gt;</source>
         <translation>&lt;font color="black"&gt; or &lt;/font&gt;&lt;a href="%s" &gt;&lt;b style="font-size:20px;"&gt;View in Browser&lt;/b&gt;&lt;/a&gt;</translation>
     </message>
@@ -558,7 +558,7 @@ Including fields:
     </message>
     <message>
         <location filename="../../GUI/tools/hitomi/interface.py" line="694"/>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="207"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="242"/>
         <source>⊘ 屏蔽</source>
         <translation>⊘ Block</translation>
     </message>
@@ -569,12 +569,12 @@ Including fields:
     </message>
     <message>
         <location filename="../../GUI/tools/hitomi/interface.py" line="691"/>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="207"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="242"/>
         <source>★ 关注</source>
         <translation>★ Follow</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1018"/>
+        <location filename="../../GUI/gui.py" line="1007"/>
         <source>♻️ 正在重置当前搜索上下文...</source>
         <translation>♻️ resetting current search context...</translation>
     </message>
@@ -953,7 +953,7 @@ Including fields:
         <translation>Click the left button to select a text file first</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1083"/>
+        <location filename="../../GUI/gui.py" line="1072"/>
         <source>先输入搜索词吧</source>
         <translation>Please enter a search keyword first</translation>
     </message>
@@ -1051,7 +1051,7 @@ Including fields:
     </message>
     <message>
         <location filename="../../CGS.py" line="209"/>
-        <location filename="../../GUI/gui.py" line="1317"/>
+        <location filename="../../GUI/gui.py" line="1306"/>
         <source>刚才操作导致 GUI 发生异常, 详细查阅 GUI 日志</source>
         <translation>Last operation caused GUI exception - check GUI logs for details</translation>
     </message>
@@ -1121,7 +1121,7 @@ Including fields:
         <translation>Import Clipboard</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="143"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="146"/>
         <source>加入当前词</source>
         <translation>Add Current</translation>
     </message>
@@ -1167,10 +1167,15 @@ Including fields:
         <translation>Failed to uninstall acggr — check logs</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="100"/>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="285"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="112"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="323"/>
         <source>历史</source>
         <translation>History</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/uic/qfluent/components/shortcut_cheatsheet.py" line="84"/>
+        <source>历史与预设面板 / 右键线上收藏</source>
+        <translation>Suggest panel / right-click favs</translation>
     </message>
     <message>
         <location filename="../../GUI/tools/subscribe/side_panel.py" line="328"/>
@@ -1468,11 +1473,6 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Show presets</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/shortcut_cheatsheet.py" line="84"/>
-        <source>展开预设 / 历史 / 线上收藏</source>
-        <translation>Presets, history &amp; favs</translation>
-    </message>
-    <message>
         <location filename="../../GUI/uic/qfluent/components/cust.py" line="403"/>
         <location filename="../../GUI/uic/qfluent/components/cust.py" line="404"/>
         <source>展示拷贝单行本</source>
@@ -1519,12 +1519,12 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Switched to preview — select books and click "Add to Subscribe"</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1177"/>
+        <location filename="../../GUI/gui.py" line="1166"/>
         <source>已切换直连，后续请求生效</source>
         <translation>Switched to direct connection for subsequent requests</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1162"/>
+        <location filename="../../GUI/gui.py" line="1151"/>
         <source>已切换直连，正在重新检测站点…</source>
         <translation>Switched to direct connection; re-probing site...</translation>
     </message>
@@ -1601,12 +1601,12 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Added %s "%s" to search presets</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1177"/>
+        <location filename="../../GUI/gui.py" line="1166"/>
         <source>已开启代理，后续请求生效</source>
         <translation>Proxy enabled for subsequent requests</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1162"/>
+        <location filename="../../GUI/gui.py" line="1151"/>
         <source>已开启代理，正在重新检测站点…</source>
         <translation>Proxy enabled; re-probing site...</translation>
     </message>
@@ -1723,17 +1723,17 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Current proxy configuration/global proxy environment cannot access&lt;br&gt;Please verify site accessibility (direct CN access unsupported)</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="758"/>
+        <location filename="../../GUI/gui.py" line="747"/>
         <source>当前站点不支持拉取线上收藏</source>
         <translation>This site does not support fetching online favorites</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="138"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="141"/>
         <source>当前站点搜索预设</source>
         <translation>Presets for Current Site</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="162"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="165"/>
         <source>当前站点暂无搜索预设</source>
         <translation>No presets for current site</translation>
     </message>
@@ -1847,7 +1847,7 @@ Switch site or choose "All"</translation>
         <translation>Batch Edit (%s books)</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="731"/>
+        <location filename="../../GUI/gui.py" line="720"/>
         <source>拉取线上收藏</source>
         <translation>Fetch Online Favorites</translation>
     </message>
@@ -1897,7 +1897,7 @@ Switch site or choose "All"</translation>
         <translation>empty search results</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="104"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="107"/>
         <source>搜索历史</source>
         <translation>Search History</translation>
     </message>
@@ -1933,17 +1933,17 @@ Switch site or choose "All"</translation>
         <translation>Rank types can be exposed by `conf.custom_map` URLs with `t=1~13`; builtin period suffixes support `week/month/total`, and omitted suffix defaults to week</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="173"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="179"/>
         <source>搜索语法速查</source>
         <translation>Syntax Tips</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="275"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="283"/>
         <source>搜索语法速查 · %s</source>
         <translation>Syntax Tips · %s</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="105"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="108"/>
         <source>搜索预设</source>
         <translation>Search Presets</translation>
     </message>
@@ -2102,7 +2102,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Hitomi database not found (%s)</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="798"/>
+        <location filename="../../GUI/gui.py" line="787"/>
         <source>未拉取到线上收藏（登录态失效 / CF 拦截 / 收藏为空）</source>
         <translation>No online favorites fetched (session expired, Cloudflare blocked, or empty)</translation>
     </message>
@@ -2206,8 +2206,8 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>View uploaded batch history</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="334"/>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="340"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="372"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="378"/>
         <source>标签建议</source>
         <translation>Tag Suggestions</translation>
     </message>
@@ -2220,7 +2220,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <location filename="../../GUI/tools/hitomi/interface.py" line="605"/>
         <location filename="../../GUI/tools/hitomi/interface.py" line="700"/>
         <location filename="../../GUI/tools/hitomi/interface.py" line="749"/>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="207"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="242"/>
         <source>标记</source>
         <translation>Mark</translation>
     </message>
@@ -2321,7 +2321,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Scanning download records...</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="768"/>
+        <location filename="../../GUI/gui.py" line="757"/>
         <source>正在拉取 %s 线上收藏…</source>
         <translation>Fetching %s online favorites...</translation>
     </message>
@@ -2455,7 +2455,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Click "Import Clipboard" to parse automatically</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="177"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="183"/>
         <source>点击任一示例直接填入搜索框</source>
         <translation>Click any example to fill the search box</translation>
     </message>
@@ -2628,8 +2628,8 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Site Proxy</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="788"/>
-        <location filename="../../GUI/gui.py" line="792"/>
+        <location filename="../../GUI/gui.py" line="777"/>
+        <location filename="../../GUI/gui.py" line="781"/>
         <source>站点已切换，已丢弃线上收藏结果</source>
         <translation>Site changed; discarded online favorites result</translation>
     </message>
@@ -2691,12 +2691,12 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Online Favorites</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="831"/>
+        <location filename="../../GUI/gui.py" line="820"/>
         <source>线上收藏已打开预览（%s 本，封面 %s）</source>
         <translation>Online favorites preview opened (%s books, %s covers)</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="820"/>
+        <location filename="../../GUI/gui.py" line="809"/>
         <source>线上收藏已解析但预览窗口未打开，请看日志</source>
         <translation>Online favorites parsed, but preview window failed to open — check logs</translation>
     </message>
@@ -2912,7 +2912,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Configure Search.RvWebUrl (rv web base URL) in qc.json first</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="761"/>
+        <location filename="../../GUI/gui.py" line="750"/>
         <source>请先点击登录按钮保存该站点 cookies</source>
         <translation>Please log in first to save cookies for this site</translation>
     </message>
@@ -2928,7 +2928,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Select a comic site first</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="751"/>
+        <location filename="../../GUI/gui.py" line="740"/>
         <source>请先选择站点并等待预处理完成</source>
         <translation>Select a site and wait for preprocessing first</translation>
     </message>
@@ -3041,12 +3041,12 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Skip</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1389"/>
+        <location filename="../../GUI/gui.py" line="1378"/>
         <source>跳过 %s 个下载中</source>
         <translation>Skipped %s running</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1391"/>
+        <location filename="../../GUI/gui.py" line="1380"/>
         <source>跳过 %s 个已下载</source>
         <translation>Skipped %s downloaded</translation>
     </message>
@@ -3236,7 +3236,7 @@ active after reboot</translation>
         <translation>Site Visibility, Server &amp; Save</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="273"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="281"/>
         <source>通用语法</source>
         <translation>General Syntax</translation>
     </message>
@@ -3366,7 +3366,7 @@ active after reboot</translation>
     </message>
     <message>
         <location filename="../../GUI/conf_dialog.py" line="144"/>
-        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="286"/>
+        <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="324"/>
         <source>预设</source>
         <translation>Preset</translation>
     </message>

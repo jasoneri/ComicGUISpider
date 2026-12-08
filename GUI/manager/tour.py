@@ -550,9 +550,9 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
             icon=FIF.SEARCH,
             title=t("搜索、实时联想与右键秘籍"),
             body=t(
-                "+ 聚焦或输入时会自动弹出实时联想下拉（支持历史记录、固定预设与站点搜索提示）\n"
+                "+ 聚焦或输入时会自动弹出实时联想面板（内置搜索历史、搜索预设与站点语法速查）\n"
                 "+ 输入关键词后直接按回车，或点右侧「搜索并预览」打开结果页\n"
-                "+ 在搜索框内右键，也可快速展开预设词、历史记录或拉取线上收藏"
+                "+ 在搜索框内右键，可快速拉取当前站点线上收藏"
             ),
             preferred_placement="top",
             target_resolver=lambda: _main_search_target(gui),

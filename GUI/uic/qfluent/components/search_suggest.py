@@ -39,6 +39,8 @@ from utils.site_search_help import get_site_search_help, resolve_site_help_key
 
 _ROW_HEIGHT = 33
 _HEADER_HEIGHT = 24
+_MAX_VISIBLE_HISTORY_ROWS = 6
+_MAX_HISTORY_VIEW_HEIGHT = _ROW_HEIGHT * _MAX_VISIBLE_HISTORY_ROWS + 12
 _MIN_POPUP_WIDTH = 200
 _DELETE_BUTTON_SIZE = 22
 _QSS_PATH = ori_path.joinpath("GUI/core/theme/uiux_shell.qss")
@@ -74,7 +76,8 @@ class SearchSuggestMenu(RoundMenu):
         self.view.setItemDelegate(IndicatorMenuItemDelegate())
         self.view.setObjectName('searchSuggestListWidget')
         self.view.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.view.setMaxVisibleItems(12)
+        self.view.setItemHeight(_ROW_HEIGHT)
+        self.view.setMaxVisibleItems(_MAX_VISIBLE_HISTORY_ROWS)
 
         self.hBoxLayout.removeWidget(self.view)
         self.view.setGraphicsEffect(None)
@@ -169,6 +172,9 @@ class SearchSuggestMenu(RoundMenu):
         self._preset_divider.setFrameShape(QFrame.Shape.HLine)
         preset_layout.addWidget(self._preset_divider)
 
+        syntax_header_row = QHBoxLayout()
+        syntax_header_row.setContentsMargins(0, 0, 0, 0)
+        syntax_header_row.setSpacing(8)
         self.syntax_title_label = StrongBodyLabel(
             t("搜索语法速查"),
             self.preset_page,
@@ -177,8 +183,10 @@ class SearchSuggestMenu(RoundMenu):
             t("点击任一示例直接填入搜索框"),
             self.preset_page,
         )
-        preset_layout.addWidget(self.syntax_title_label)
-        preset_layout.addWidget(self.syntax_subtitle_label)
+        syntax_header_row.addWidget(self.syntax_title_label, 0, Qt.AlignVCenter)
+        syntax_header_row.addStretch(1)
+        syntax_header_row.addWidget(self.syntax_subtitle_label, 0, Qt.AlignVCenter)
+        preset_layout.addLayout(syntax_header_row)
 
         self._syntax_items_host = QWidget(self.preset_page)
         self._syntax_items_layout = QVBoxLayout(self._syntax_items_host)
@@ -349,6 +357,7 @@ class SearchSuggestMenu(RoundMenu):
         # R4(1)：view 最小宽度钉在输入框宽度上，与行宽解耦。
         self.view.setMinimumWidth(max(row_width, self.lineEdit.width()))
         self.view.adjustSize()
+        self.view.verticalScrollBar().setValue(0)
         self.adjustSize()
         return True
 
@@ -431,11 +440,35 @@ class SearchSuggestMenu(RoundMenu):
         if not (0 <= row < count):
             return  # clamp at the first/last selectable row
         self.view.setCurrentRow(row)
+        item = self.view.item(row)
+        if item is not None:
+            self.view.scrollToItem(item)
 
     def has_highlight(self) -> bool:
         return self.isVisible() and self.active_tab() == "history" and self.current_entry() is not None
 
     # ---- geometry / show ----
+
+    def _calc_history_view_height(self) -> int:
+        count = self.view.count()
+        if count == 0:
+            return 48
+        total_items_h = sum(self.view.item(i).sizeHint().height() for i in range(count))
+        vm = self.view.viewportMargins()
+        fw = self.view.frameWidth() * 2
+        natural_h = total_items_h + vm.top() + vm.bottom() + fw
+        return max(1, min(natural_h, _MAX_HISTORY_VIEW_HEIGHT))
+
+    def _resolve_screen(self):
+        p = self.lineEdit
+        if p is None:
+            return QGuiApplication.primaryScreen()
+        anchor_center = p.mapToGlobal(p.rect().center())
+        return (
+            p.screen()
+            or QGuiApplication.screenAt(anchor_center)
+            or QGuiApplication.primaryScreen()
+        )
 
     def adjustSize(self):
         if not hasattr(self, "_panel"):
@@ -446,9 +479,15 @@ class SearchSuggestMenu(RoundMenu):
             if not self.pivot_host.isHidden()
             else 0
         )
+        m = self.layout().contentsMargins()
         if self.active_tab() == "presets":
             max_btn_w = max((btn.sizeHint().width() for btn in self._syntax_buttons), default=320)
-            content_w = max(self.lineEdit.width(), 380, min(480, max_btn_w + 36))
+            syntax_hdr_w = (
+                self.syntax_title_label.sizeHint().width()
+                + self.syntax_subtitle_label.sizeHint().width()
+                + 40
+            )
+            content_w = max(self.lineEdit.width(), 380, min(520, max(max_btn_w + 36, syntax_hdr_w)))
             if self._preset_bar is not None:
                 self._preset_bar.sync_height_for_width(max(120, content_w - 24))
             self.preset_page.setMinimumSize(0, 0)
@@ -459,15 +498,22 @@ class SearchSuggestMenu(RoundMenu):
             preset_h = max(120, self.preset_page.sizeHint().height())
             panel_w = content_w + pm.left() + pm.right()
             panel_h = preset_h + pivot_h + pm.top() + pm.bottom()
+            screen = self._resolve_screen()
+            if screen is not None:
+                max_panel_h = max(
+                    160,
+                    screen.availableGeometry().height() - m.top() - m.bottom() - 16,
+                )
+                panel_h = min(panel_h, max_panel_h)
         else:
             content_w = max(self.view.width(), self.view.minimumWidth(), self.lineEdit.width(), _MIN_POPUP_WIDTH)
+            view_h = self._calc_history_view_height()
+            self.view.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
             self.view.setMinimumWidth(content_w)
-            self.view.setFixedWidth(content_w)
-            view_h = 48 if self.view.count() == 0 else max(1, self.view.height())
+            self.view.setFixedSize(content_w, view_h)
             panel_w = content_w + pm.left() + pm.right()
             panel_h = view_h + pivot_h + pm.top() + pm.bottom()
         self._panel.setFixedSize(panel_w, panel_h)
-        m = self.layout().contentsMargins()
         self.setFixedSize(panel_w + m.left() + m.right(), panel_h + m.top() + m.bottom())
 
     def _reposition_clamped(self) -> None:
@@ -479,12 +525,7 @@ class SearchSuggestMenu(RoundMenu):
         pu = p.mapToGlobal(QPoint(x, 7))
         pos = pd
 
-        anchor_center = p.mapToGlobal(p.rect().center())
-        screen = (
-            p.screen()
-            or QGuiApplication.screenAt(anchor_center)
-            or QGuiApplication.primaryScreen()
-        )
+        screen = self._resolve_screen()
         if screen is not None:
             avail = screen.availableGeometry()
             if pd.y() + self.height() > avail.bottom() + 1:
@@ -499,9 +540,12 @@ class SearchSuggestMenu(RoundMenu):
     def popup(self):
         """Show the popup under the line edit (mirrors CompleterMenu.popup)."""
         self._choosing = False
+        p = self.lineEdit
+        if p is not None and (not p.isEnabled() or p.isReadOnly()):
+            self.close()
+            return
         if self.active_tab() == "history" and not self.view.count():
             return self.close()
-        p = self.lineEdit
         if self.active_tab() == "history":
             # R4(2)：不能用上次 adjustSize() 残留的宽度判断 —— 第一次打开后条件
             # 永不成立。按当前输入框宽度重算最小宽（输入框可在弹层开着时被拉伸）。
@@ -511,9 +555,15 @@ class SearchSuggestMenu(RoundMenu):
             x = -self.width() // 2 + m.left() + p.width() // 2
             y = p.height() - m.top() + 2
             pd = p.mapToGlobal(QPoint(x, y))
-            hd = self.view.heightForAnimation(pd, MenuAnimationType.FADE_IN_DROP_DOWN)
+            hd = min(
+                self.view.heightForAnimation(pd, MenuAnimationType.FADE_IN_DROP_DOWN),
+                _MAX_HISTORY_VIEW_HEIGHT,
+            )
             pu = p.mapToGlobal(QPoint(x, 7))
-            hu = self.view.heightForAnimation(pu, MenuAnimationType.FADE_IN_PULL_UP)
+            hu = min(
+                self.view.heightForAnimation(pu, MenuAnimationType.FADE_IN_PULL_UP),
+                _MAX_HISTORY_VIEW_HEIGHT,
+            )
             if hd >= hu:
                 pos, aniType = pd, MenuAnimationType.FADE_IN_DROP_DOWN
             else:

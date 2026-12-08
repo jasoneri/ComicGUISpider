@@ -74,6 +74,9 @@ class SearchSuggestController(QObject):
                 presets=self._presets,
             )
         if self.menu.isVisible():
+            if not self._can_activate():
+                self.menu.close()
+                return
             if self.menu.active_tab() == "presets":
                 self.menu.adjustSize()
                 self.menu._reposition_clamped()
@@ -81,6 +84,9 @@ class SearchSuggestController(QObject):
                 self._show_for_text(self.line.text())
 
     # ---- popup state ----
+
+    def _can_activate(self) -> bool:
+        return bool(self.line is not None and self.line.isEnabled() and not self.line.isReadOnly())
 
     def close_popup(self):
         self.menu.close()
@@ -90,10 +96,16 @@ class SearchSuggestController(QObject):
 
     def show_history(self):
         """Right-click / explicit request: list the global history."""
+        if not self._can_activate():
+            self.menu.close()
+            return
         self._show_history_popup()
 
     def show_presets(self):
         """Explicit request: open the unified Pivot popup on the presets tab."""
+        if not self._can_activate():
+            self.menu.close()
+            return
         site_index, site_badge = self._current_site_info()
         history = cgs_cfg.search.get_history()
         if history:
@@ -120,7 +132,15 @@ class SearchSuggestController(QObject):
             # 不随主窗自动隐藏）。
             self.menu.close()
             return super().eventFilter(obj, e)
+        if obj is self.line and e.type() in (QEvent.EnabledChange, QEvent.ReadOnlyChange):
+            if not self._can_activate() and self.menu.isVisible():
+                self.menu.close()
+            return super().eventFilter(obj, e)
         if obj is self.line and e.type() == QEvent.FocusIn:
+            if not self._can_activate():
+                if self.menu.isVisible():
+                    self.menu.close()
+                return super().eventFilter(obj, e)
             # Tab/Backtab keyboard focus into an empty box pops the history;
             # PopupFocusReason (focus restored after the popup closed),
             # OtherFocusReason (programmatic setFocus, startup) and
@@ -143,21 +163,36 @@ class SearchSuggestController(QObject):
                     return super().eventFilter(obj, e)
             self.menu.close()
         elif obj is self.line and e.type() == QEvent.MouseButtonPress:
+            if not self._can_activate():
+                if self.menu.isVisible():
+                    self.menu.close()
+                return super().eventFilter(obj, e)
             if e.button() == Qt.LeftButton and not self.line.text() and not self.menu.isVisible():
                 self._show_history_popup()
-        elif obj is self.line and e.type() == QEvent.KeyPress and self.menu.isVisible():
-            # 弹层是非模态 show()，没有 Qt.Popup 的键盘抓取（R1）：按键仍落在
-            # 搜索框上，由这里转发给弹层的导航处理。被消费的键不再传给输入框。
-            if self.menu.handle_key_press(e):
-                return True
+        elif obj is self.line and e.type() == QEvent.KeyPress:
+            if not self._can_activate():
+                if self.menu.isVisible():
+                    self.menu.close()
+                return super().eventFilter(obj, e)
+            if self.menu.isVisible():
+                # 弹层是非模态 show()，没有 Qt.Popup 的键盘抓取（R1）：按键仍落在
+                # 搜索框上，由这里转发给弹层的导航处理。被消费的键不再传给输入框。
+                if self.menu.handle_key_press(e):
+                    return True
         return super().eventFilter(obj, e)
 
     def _on_text_edited(self, text: str):
+        if not self._can_activate():
+            self.menu.close()
+            return
         self._show_for_text(text)
 
     def _on_text_changed(self, text: str):
         site_index, _ = self._current_site_info()
         self.menu.add_preset_btn.setEnabled(bool(text.strip()) and site_index > 0)
+        if not self._can_activate():
+            self.menu.close()
+            return
         # Non-empty programmatic setText (candidates/sessions) is ignored;
         # textEdited already handles the typing paths.
         if text:
@@ -270,6 +305,9 @@ class SearchSuggestController(QObject):
         return results[:15]
 
     def _show_for_text(self, text: str):
+        if not self._can_activate():
+            self.menu.close()
+            return
         query = text.strip()
         history = cgs_cfg.search.get_history()
         site_index, site_badge = self._current_site_info()
