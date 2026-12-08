@@ -126,11 +126,13 @@ class MitmMainWindow(Ui_MainWindow):
         self.domainBtn = TransparentToolButton(CgsIcon.MAIN_PUBLISH, self)
         self.domainBtn.setVisible(False)
         self.domainBtn.setIconSize(QtCore.QSize(24, 20))
+        self.domainBtn.setFixedHeight(33)
         self.domainBtn.setStatusTip(t("域名管理"))
         self.horizontalLayout_3.insertWidget(1, self.domainBtn)
         self.loginBtn = TransparentToolButton(CgsIcon.MAIN_LOGIN, self)
         self.loginBtn.setVisible(False)
         self.loginBtn.setIconSize(QtCore.QSize(24, 24))
+        self.loginBtn.setFixedHeight(33)
         self.loginBtn.setStatusTip(t("站点登录"))
         self.horizontalLayout_3.insertWidget(1, self.loginBtn)
         self.searchinput.setPlaceholderText(t("输入关键字"))
@@ -197,9 +199,11 @@ class MitmMainWindow(Ui_MainWindow):
                 "func_min": self.funcGroupBox.minimumSize(),
                 "func_max": self.funcGroupBox.maximumSize(),
                 "rv_icon": self.rvBtn.iconSize(),
+                "page_frame_min_h": self.pageFrame.minimumHeight(),
                 "jump_spacing": self.verticalLayoutPageJump.spacing(),
                 "page_edit_min_h": self.pageEdit.minimumHeight(),
                 "page_edit_max_h": self.pageEdit.maximumHeight(),
+                "spin_btn_size": self.pageEdit.compactSpinButton.size(),
                 "page_jump_min_h": self.pageJumpBtn.minimumHeight(),
                 "page_jump_max_h": self.pageJumpBtn.maximumHeight(),
                 "page_jump_icon": self.pageJumpBtn.iconSize(),
@@ -223,15 +227,15 @@ class MitmMainWindow(Ui_MainWindow):
             self.showArea.setVisible(False)
             self.verticalLayout_4.setContentsMargins(6, 4, 6, 4)
             self.verticalLayout_4.setSpacing(2)
-            self.funcGroupBox.setMinimumSize(QtCore.QSize(670, 84))
-            self.funcGroupBox.setMaximumSize(QtCore.QSize(9999, 88))
-            self.rvBtn.setIconSize(QtCore.QSize(40, 40))
-            self.verticalLayoutPageJump.setSpacing(1)
-            self.pageEdit.setFixedHeight(22)
-            self.pageEdit.compactSpinButton.setFixedSize(26, 22)
-            self.pageJumpBtn.setMinimumHeight(14)
-            self.pageJumpBtn.setMaximumHeight(16)
-            self.pageJumpBtn.setIconSize(QtCore.QSize(14, 14))
+            self.funcGroupBox.setMinimumSize(QtCore.QSize(670, 93))
+            self.funcGroupBox.setMaximumSize(QtCore.QSize(9999, 93))
+            self.rvBtn.setIconSize(QtCore.QSize(38, 38))
+            self.pageFrame.setMinimumHeight(44)
+            self.verticalLayoutPageJump.setSpacing(2)
+            self.pageEdit.setFixedHeight(24)
+            self.pageEdit.compactSpinButton.setFixedSize(26, 24)
+            self.pageJumpBtn.setFixedHeight(18)
+            self.pageJumpBtn.setIconSize(QtCore.QSize(15, 15))
             for pbtn in (self.previewBtn, self.mpreviewBtn):
                 pbtn.setMinimumSize(QtCore.QSize(76, 56))
                 pbtn.setMaximumSize(QtCore.QSize(76, 80))
@@ -248,12 +252,13 @@ class MitmMainWindow(Ui_MainWindow):
             self.funcGroupBox.setMinimumSize(m["func_min"])
             self.funcGroupBox.setMaximumSize(m["func_max"])
             self.rvBtn.setIconSize(m["rv_icon"])
+            self.pageFrame.setMinimumHeight(m["page_frame_min_h"])
             self.verticalLayoutPageJump.setSpacing(m["jump_spacing"])
-            self.pageEdit.setMinimumHeight(m["page_edit_min_h"])
             self.pageEdit.setMaximumHeight(m["page_edit_max_h"])
-            self.pageEdit.compactSpinButton.setFixedSize(26, 33)
-            self.pageJumpBtn.setMinimumHeight(m["page_jump_min_h"])
+            self.pageEdit.setMinimumHeight(m["page_edit_min_h"])
+            self.pageEdit.compactSpinButton.setFixedSize(m["spin_btn_size"])
             self.pageJumpBtn.setMaximumHeight(m["page_jump_max_h"])
+            self.pageJumpBtn.setMinimumHeight(m["page_jump_min_h"])
             self.pageJumpBtn.setIconSize(m["page_jump_icon"])
             self.previewBtn.setMinimumSize(m["preview_min"])
             self.previewBtn.setMaximumSize(m["preview_max"])
@@ -454,6 +459,8 @@ class MitmMainWindow(Ui_MainWindow):
         self.clipBtn.setVisible(False)
         self.aggrBtn.setVisible(False)
         self.htBtn.setVisible(False)
+        for row_btn in (self.aggrBtn, self.clipBtn, self.htBtn):
+            row_btn.setMaximumHeight(33)
         
         self.openPBtn = ToolButton(self.frame)
         sizePolicy = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Expanding)
@@ -466,8 +473,14 @@ class MitmMainWindow(Ui_MainWindow):
             pbtn.setMinimumSize(QtCore.QSize(76, 60))
             pbtn.setMaximumSize(QtCore.QSize(76, 110))
         self.mpreviewBtn.setVisible(False)
-        self.pageEdit.setMaximumWidth(78)
-        self.pageJumpBtn.setMaximumWidth(78)
+        self.funcGroupBox.setMinimumSize(QtCore.QSize(670, 104))
+        self.funcGroupBox.setMaximumSize(QtCore.QSize(9999, 104))
+        self.pageFrame.setMinimumHeight(55)
+        self.verticalLayoutPageJump.setSpacing(2)
+        self.pageEdit.setFixedSize(78, 33)
+        self.pageEdit.compactSpinButton.setFixedSize(26, 33)
+        self.pageJumpBtn.setFixedSize(78, 20)
+        self.pageJumpBtn.setIconSize(QtCore.QSize(18, 18))
 
     def task_init(self):
         self.expandBtn = ExpandButton(self)

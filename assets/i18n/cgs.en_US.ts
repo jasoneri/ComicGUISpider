@@ -4,7 +4,7 @@
 <context>
     <name>CGS</name>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="156"/>
+        <location filename="../../GUI/mainwindow.py" line="158"/>
         <source> &gt;&gt;&gt; Ⅰ、绿色填满表示完成 Ⅱ、 漏页情况下，可点击创可贴按钮提交任务补页</source>
         <translation> &gt;&gt;&gt; Ⅰ. Green filled = Complete Ⅱ. When some pages missing. Use Copy Unfinished and Clip-function to fill gaps</translation>
     </message>
@@ -671,8 +671,8 @@ Including fields:
         <translation>Prev</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="157"/>
-        <location filename="../../GUI/mainwindow.py" line="158"/>
+        <location filename="../../GUI/mainwindow.py" line="159"/>
+        <location filename="../../GUI/mainwindow.py" line="160"/>
         <location filename="../../GUI/manager/tour.py" line="1403"/>
         <location filename="../../GUI/uic/qfluent/__init__.py" line="271"/>
         <source>上一页</source>
@@ -767,8 +767,8 @@ Including fields:
         <translation>Next</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="159"/>
-        <location filename="../../GUI/mainwindow.py" line="160"/>
+        <location filename="../../GUI/mainwindow.py" line="161"/>
+        <location filename="../../GUI/mainwindow.py" line="162"/>
         <location filename="../../GUI/manager/tour.py" line="1402"/>
         <location filename="../../GUI/uic/qfluent/__init__.py" line="269"/>
         <source>下一页</source>
@@ -1413,7 +1413,7 @@ Including fields:
         <translation>Testing Domains</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="129"/>
+        <location filename="../../GUI/mainwindow.py" line="130"/>
         <source>域名管理</source>
         <translation>Domain manager</translation>
     </message>
@@ -1975,8 +1975,8 @@ Switch site or choose "All"</translation>
         <translation>Search History</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="153"/>
-        <location filename="../../GUI/mainwindow.py" line="154"/>
+        <location filename="../../GUI/mainwindow.py" line="155"/>
+        <location filename="../../GUI/mainwindow.py" line="156"/>
         <source>搜索并预览</source>
         <translation>Search &amp; Preview</translation>
     </message>
@@ -2564,7 +2564,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>click show other settings</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="155"/>
+        <location filename="../../GUI/mainwindow.py" line="157"/>
         <source>点击进行搜索并预览</source>
         <translation>Click to search and open previewWin</translation>
     </message>
@@ -2718,7 +2718,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Site changed; discarded online favorites result</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="134"/>
+        <location filename="../../GUI/mainwindow.py" line="136"/>
         <source>站点登录</source>
         <translation>Site login</translation>
     </message>
@@ -2836,8 +2836,8 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Use pagination buttons (prev/next/jump) on right of site chooseBox</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="163"/>
-        <location filename="../../GUI/mainwindow.py" line="164"/>
+        <location filename="../../GUI/mainwindow.py" line="165"/>
+        <location filename="../../GUI/mainwindow.py" line="166"/>
         <source>翻页</source>
         <translation>Jump to page</translation>
     </message>
@@ -2852,8 +2852,8 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Paging &amp; Shortcuts</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="161"/>
-        <location filename="../../GUI/mainwindow.py" line="162"/>
+        <location filename="../../GUI/mainwindow.py" line="163"/>
+        <location filename="../../GUI/mainwindow.py" line="164"/>
         <source>翻页数</source>
         <translation>Page number</translation>
     </message>
@@ -2863,8 +2863,8 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>(1)Enter `Keyword` show results. (2)Enter Space show Preset-Completer</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="166"/>
-        <location filename="../../GUI/mainwindow.py" line="167"/>
+        <location filename="../../GUI/mainwindow.py" line="168"/>
+        <location filename="../../GUI/mainwindow.py" line="169"/>
         <source>聚合搜索</source>
         <translation>Aggregate search</translation>
     </message>
@@ -2900,8 +2900,8 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Blue</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="175"/>
-        <location filename="../../GUI/mainwindow.py" line="477"/>
+        <location filename="../../GUI/mainwindow.py" line="177"/>
+        <location filename="../../GUI/mainwindow.py" line="490"/>
         <source>补漏页</source>
         <translation>Patch missing pages</translation>
     </message>
@@ -3099,8 +3099,8 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Read/write probe in progress</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="168"/>
-        <location filename="../../GUI/mainwindow.py" line="169"/>
+        <location filename="../../GUI/mainwindow.py" line="170"/>
+        <location filename="../../GUI/mainwindow.py" line="171"/>
         <source>读剪贴板</source>
         <translation>Read clipboard</translation>
     </message>
@@ -3157,12 +3157,12 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Skip this version</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="165"/>
+        <location filename="../../GUI/mainwindow.py" line="167"/>
         <source>跳页</source>
         <translation>Jump</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="136"/>
+        <location filename="../../GUI/mainwindow.py" line="138"/>
         <source>输入关键字</source>
         <translation>Input Keyword</translation>
     </message>
@@ -3274,7 +3274,7 @@ auto-saved, active after resetting search</translation>
         <translation>Selected preview items expired. Refresh preview and select again</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="152"/>
+        <location filename="../../GUI/mainwindow.py" line="154"/>
         <source>选中网站后看状态栏有输入提示</source>
         <translation>Check status bar for input hints after selecting a website</translation>
     </message>
@@ -3355,8 +3355,8 @@ auto-saved, active after resetting search</translation>
     </message>
     <message>
         <location filename="../../GUI/conf_dialog.py" line="238"/>
-        <location filename="../../GUI/mainwindow.py" line="170"/>
-        <location filename="../../GUI/mainwindow.py" line="171"/>
+        <location filename="../../GUI/mainwindow.py" line="172"/>
+        <location filename="../../GUI/mainwindow.py" line="173"/>
         <source>配置</source>
         <translation>Settings</translation>
     </message>
@@ -3383,8 +3383,8 @@ auto-saved, active after resetting search</translation>
         <translation>Rescan</translation>
     </message>
     <message>
-        <location filename="../../GUI/mainwindow.py" line="172"/>
-        <location filename="../../GUI/mainwindow.py" line="173"/>
+        <location filename="../../GUI/mainwindow.py" line="174"/>
+        <location filename="../../GUI/mainwindow.py" line="175"/>
         <source>重置搜索</source>
         <translation>Reset search</translation>
     </message>
