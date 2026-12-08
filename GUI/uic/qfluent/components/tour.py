@@ -153,6 +153,7 @@ class TourStep:
     preferred_placement: str = "auto"
     on_enter: t.Callable[[], None] | None = None
     on_leave: t.Callable[[], None] | None = None
+    on_theme_changed: t.Callable[[], None] | None = None
 
 
 def resolve_target_rect(host: QWidget, target: t.Any) -> QRect | None:
@@ -724,6 +725,8 @@ class _TourBubbleCard(QWidget):
     def _render_body(self) -> None:
         dark = _is_dark()
         accent = themeColor()
+        if not dark and accent.lightness() > 135:
+            accent = QColor("#007c86")
         accent_hex = accent.lighter(135).name() if dark else accent.darker(110).name()
         self.body_label.setText(format_tour_body_html(self._raw_body, dark=dark, accent_hex=accent_hex))
         self.body_label.updateGeometry()
@@ -853,6 +856,9 @@ class CoachmarkTourOverlay(QWidget):
     def _on_theme_changed(self, _theme=None) -> None:
         if not _qt_is_valid(self):
             return
+        step = self.current_step
+        if self.is_running and step is not None and step.on_theme_changed is not None:
+            step.on_theme_changed()
         self.bubble.apply_theme()
         self.mascot.update()
         self.update()

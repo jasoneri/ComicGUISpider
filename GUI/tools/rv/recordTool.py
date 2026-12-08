@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""rvTool interface：常驻表 + 顶部右对齐刷新按钮。
+"""recordTool interface：常驻表 + 顶部右对齐刷新按钮。
 
 表数据由 ``rv_mgr.show_index_changed`` 后台产出后填表，懒构造于进页或首次触发时。
 sauce 动作为 addonsInterface 的 sauceCell 承载，本页不含。
@@ -70,7 +70,7 @@ class _RvUiStateStore:
         cgs_cfg.save()
 
 
-# CGS003: keep type-only backend imports out of the first-paint dependency graph.
+# keep type-only backend imports out of the first-paint dependency graph.
 if t.TYPE_CHECKING:
     from utils.redViewer_tools import ShowIndex
 
@@ -99,7 +99,7 @@ class RvShowMaxTable(QWidget):
 
     # viewport 宽度变化时按此比例重标定前两列，末列由 stretchLastSection 吃剩余。
     COLUMN_RATIOS = (0.5, 0.25, 0.25)
-    # 壳最小高：布局原生最小值会顶高 rv 页，压到三分之二取整十；窗口缩到极限时表内滚动。
+    # 壳最小高：布局原生最小值会顶高 recordTool 页，压到三分之二取整十；窗口缩到极限时表内滚动。
     SHELL_MIN_HEIGHT = 70
     # extractPoint 锚点 → 菜单文案。解析为空时的提示复用它，避免两处文案漂移。
     ANCHOR_LABELS = {'artist': '作者', 'group': '汉化组', 'series': '系列名'}
@@ -107,7 +107,7 @@ class RvShowMaxTable(QWidget):
     def __init__(self, data: "ShowIndex", parent=None):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.rvInterface = parent
+        self.recordTool = parent
         self.gui = parent.gui
         layout = VBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -215,7 +215,7 @@ class RvShowMaxTable(QWidget):
                 "warning",
                 title='', content='请先选择要删除的记录',
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_LEFT,
-                duration=5000, parent=self.rvInterface
+                duration=5000, parent=self.recordTool
             )
             return False
         selected_indexes = selection_model.selectedRows()
@@ -253,7 +253,7 @@ class RvShowMaxTable(QWidget):
                 "warning",
                 title='', content='请先选择行',
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
-                duration=5000, parent=self.rvInterface.table_fv
+                duration=5000, parent=self.recordTool.table_fv
             )
             return
         elif self.gui.chooseBox.currentIndex() == 0:
@@ -261,7 +261,7 @@ class RvShowMaxTable(QWidget):
                 "warning",
                 title='', content='请先选择搜索源',
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
-                duration=5000, parent=self.rvInterface.table_fv
+                duration=5000, parent=self.recordTool.table_fv
             )
             return
         selected_indexes = selection_model.selectedRows()
@@ -294,7 +294,7 @@ class RvShowMaxTable(QWidget):
                 duration=2000, parent=self.gui.showArea)
         QTimer.singleShot(10, do)
         # 发去搜索后收起工作区窗口。
-        self.rvInterface.host_window.close()
+        self.recordTool.host_window.close()
 
     def _rebuild_search_menu(self):
         # 菜单项 = extractPoint 各锚点：命中后把当前选中行按锚点清洗再发搜索。
@@ -324,7 +324,7 @@ class RvShowMaxTable(QWidget):
                 "warning",
                 title='', content='请先在 qc.json 配置 Search.RvWebUrl（rv web 基址）',
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
-                duration=5000, parent=self.rvInterface.table_fv
+                duration=5000, parent=self.recordTool.table_fv
             )
             return
         selection_model = self.tableView.selectionModel()
@@ -333,18 +333,18 @@ class RvShowMaxTable(QWidget):
                 "warning",
                 title='', content='请先选择行',
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
-                duration=5000, parent=self.rvInterface.table_fv
+                duration=5000, parent=self.recordTool.table_fv
             )
             return
         row = selection_model.selectedRows()[0].row()
         item = self.tableView.model().item(row, 0)
         raw_name = item.data(Qt.ItemDataRole.UserRole) or item.text()
         cleaned = re.sub(r'^\((C\d+)\)\s*', '', raw_name.strip())
-        self.rvInterface.last_rv_web_query = cleaned
+        self.recordTool.last_rv_web_query = cleaned
         QDesktopServices.openUrl(QUrl(rv_web_search_url(cleaned)))
         notify.show("info", title='', content=f'已打开 rv web 搜索「{cleaned}」',
             orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
-            duration=2000, parent=self.rvInterface.table_fv)
+            duration=2000, parent=self.recordTool.table_fv)
 
     def _set_filter_context_menu(self):
         # 学 searchinput 右键菜单：FIF.HISTORY 弹 completer 历史（CompleterMenu 可搜索过滤）。
@@ -398,8 +398,8 @@ class RvShowMaxTable(QWidget):
         cgs_cfg.save()
 
 
-class RvInterface(QWidget):
-    """rvTool 页面（objectName ``rvInterface``，挂 ToolWorkspaceWindow pivot）。"""
+class RecordToolInterface(QWidget):
+    """recordTool 页面（objectName ``recordToolInterface``，挂 ToolWorkspaceWindow pivot）。"""
 
     infobar_pos = InfoBarPosition.BOTTOM_LEFT
 
@@ -410,7 +410,7 @@ class RvInterface(QWidget):
         self.host_window = host_window or parent
         self.table_fv = None        # 常驻表：懒构造，进页/首次触发才建
         self._table_source = None   # 建表所用的 ShowIndex，失效比对用
-        self.setObjectName("rvInterface")
+        self.setObjectName("recordToolInterface")
         self.init_ui()
         self.gui.rv_mgr.snapshot_changed.connect(self._on_snapshot_changed)
         self.gui.rv_mgr.show_index_changed.connect(self._on_show_index_changed)
@@ -438,7 +438,7 @@ class RvInterface(QWidget):
         self.main_layout.addWidget(self.table_host, 1, Qt.Alignment())
 
     def rv_scan(self):
-        # CGS003: conf / CgsRuleMgr / tools_res 延迟导入，避免进 interface 模块的首屏依赖图。
+        # conf / CgsRuleMgr / tools_res 延迟导入，避免进 interface 模块的首屏依赖图。
         from utils import conf
         from utils.config.rule import CgsRuleMgr
         from assets import res as _res

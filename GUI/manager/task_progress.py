@@ -15,6 +15,7 @@ from qfluentwidgets import (
     FluentIcon as FIF, TeachingTipTailPosition, ImageLabel,
     BodyLabel, StrongBodyLabel, FlowLayout,
 )
+from qfluentwidgets.common.style_sheet import setCustomStyleSheet
 
 from GUI.core.anim import ExpandCollapseOrchestrator, ContentTarget
 from GUI.core import notify
@@ -26,7 +27,13 @@ from assets import res
 from utils import conf, TaskObj, TasksObj, curr_os
 from utils.sql import SqlRecorder
 from utils.config.qc import cgs_cfg
-from GUI.tools.rv.interface import rv_web_search_url
+from GUI.tools.rv.recordTool import rv_web_search_url
+
+_COVER_OVERLAY_BTN_QSS = (
+    "TransparentToolButton { background: rgba(20, 20, 20, 0.45); border-radius: 4px; }"
+    "TransparentToolButton:hover { background: rgba(20, 20, 20, 0.68); }"
+    "TransparentToolButton:pressed { background: rgba(20, 20, 20, 0.80); }"
+)
 
 _TASK_PANEL_DEFAULTS = {
     "rate_limited": "限流重试中",
@@ -230,7 +237,7 @@ class ProgressClass(QFrame):
             btn.setFixedSize(self.ACTION_BUTTON_SIZE, self.ACTION_BUTTON_SIZE)
             btn.setIconSize(QSize(12, 12))
             if attr != "share_btn":
-                btn.setStyleSheet("background: rgba(20, 20, 20, 0.45);")
+                setCustomStyleSheet(btn, _COVER_OVERLAY_BTN_QSS, _COVER_OVERLAY_BTN_QSS)
             btn.clicked.connect(callback)
             setattr(self, attr, btn)
         self.menu_btn.hide()
@@ -1242,6 +1249,11 @@ class _TaskPanelSection:
             " background: rgba(128, 128, 128, 0.18);"
             " border-color: rgba(128, 128, 128, 0.30);"
             " }"
+            " QLabel#taskSectionCountBadge {"
+            " padding: 1px 6px;"
+            " border-radius: 9px;"
+            " background: rgba(128, 128, 128, 0.18);"
+            " }"
         )
         self.header_bar.setCursor(Qt.PointingHandCursor)
         header_row = QHBoxLayout(self.header_bar)
@@ -1252,7 +1264,7 @@ class _TaskPanelSection:
         self.arrow_label.setAlignment(Qt.AlignCenter)
         self.header = StrongBodyLabel(title, self.header_bar)
         self.count_label = CaptionLabel("(0)", self.header_bar)
-        self.count_label.setStyleSheet("padding: 1px 6px; border-radius: 9px; background: rgba(128, 128, 128, 0.18);")
+        self.count_label.setObjectName("taskSectionCountBadge")
         header_row.addWidget(self.arrow_label)
         header_row.addWidget(self.header)
         header_row.addWidget(self.count_label)

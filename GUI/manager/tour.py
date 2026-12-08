@@ -12,14 +12,17 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 from qfluentwidgets import (
     BodyLabel,
+    CaptionLabel,
     FluentIcon as FIF,
     IconWidget,
     ImageLabel,
     ProgressBar,
+    Theme,
     TransparentToggleToolButton,
     TransparentToolButton,
     VBoxLayout,
     isDarkTheme,
+    setCustomStyleSheet,
 )
 from shiboken6 import isValid
 
@@ -259,7 +262,9 @@ class _AdvExpandMock:
             return
         sections = list(getattr(adv, "_section_widgets", ()))
         self._saved = {
+            "width": self._conf_dia.width(),
             "height": self._conf_dia.height(),
+            "expanded_state": bool(getattr(adv, "_expanded_state", False)),
             "completer_max": self._conf_dia.completerEdit.maximumHeight(),
             "btn_text": self._conf_dia.advBtn.text(),
             "btn_checked": self._conf_dia.advBtn.isChecked(),
@@ -269,9 +274,13 @@ class _AdvExpandMock:
         for w in sections:
             w.setMaximumHeight(16777215)
             w.setVisible(True)
+        adv._expanded_state = True
         adv.setVisible(True)
         self._conf_dia.advBtn.setChecked(True)
         self._conf_dia.advBtn.setText(res.GUI.Uic.confDia_hide_adv_settings)
+        _activate_widget_layouts(adv, self._conf_dia)
+        if hasattr(self._conf_dia, "_sync_dialog_width"):
+            self._conf_dia._sync_dialog_width()
         self._conf_dia.resize(self._conf_dia.width(), self._conf_dia.maximumHeight())
         _activate_widget_layouts(adv, self._conf_dia)
 
@@ -285,12 +294,22 @@ class _AdvExpandMock:
             for w, was_visible, old_max in saved["sections"]:
                 w.setMaximumHeight(old_max)
                 w.setVisible(was_visible)
+            adv._expanded_state = saved["expanded_state"]
             adv.setVisible(False)
         self._conf_dia.completerEdit.setMaximumHeight(saved["completer_max"])
         self._conf_dia.advBtn.setChecked(saved["btn_checked"])
         self._conf_dia.advBtn.setText(saved["btn_text"])
-        self._conf_dia.resize(self._conf_dia.width(), saved["height"])
+        if hasattr(self._conf_dia, "_sync_dialog_width"):
+            self._conf_dia._sync_dialog_width()
+        self._conf_dia.resize(saved["width"], saved["height"])
         _activate_widget_layouts(adv, self._conf_dia)
+
+
+def _main_site_target(gui: "SpiderGUI"):
+    capsule = getattr(gui, "siteLatencyCapsule", None)
+    if capsule is not None and isValid(capsule):
+        return (gui.chooseBox, capsule)
+    return gui.chooseBox
 
 
 def _main_search_target(gui: "SpiderGUI"):
@@ -345,21 +364,23 @@ class _MockTaskCard(QFrame):
 
         self.cover_label = ImageLabel(self)
         self.cover_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.cover_label.setStyleSheet("background: rgba(0, 0, 0, 0.08); border-radius: 4px;")
+        cover_qss = "ImageLabel { background: rgba(128, 128, 128, 0.12); border-radius: 4px; }"
+        setCustomStyleSheet(self.cover_label, cover_qss, cover_qss)
         pm = QPixmap(cover_res)
         if not pm.isNull():
             self.cover_label.setImage(pm)
         self.cover_label.setFixedSize(self.COVER_WIDTH, self.COVER_HEIGHT)
 
-        self.folder_btn = TransparentToolButton(FIF.FOLDER, self.cover_label)
-        self.link_btn = TransparentToolButton(FIF.LINK, self.cover_label)
+        self.folder_btn = TransparentToolButton(FIF.FOLDER.icon(Theme.DARK), self.cover_label)
+        self.link_btn = TransparentToolButton(FIF.LINK.icon(Theme.DARK), self.cover_label)
         self.share_btn = TransparentToggleToolButton(CgsIcon.MAIN_ADD, self)
         for btn in (self.folder_btn, self.link_btn, self.share_btn):
             btn.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
             btn.setFixedSize(self.ACTION_SIZE, self.ACTION_SIZE)
             btn.setIconSize(QSize(12, 12))
+        pill_qss = "TransparentToolButton { background: rgba(20, 20, 20, 0.55); border-radius: 3px; }"
         for btn in (self.folder_btn, self.link_btn):
-            btn.setStyleSheet("background: rgba(20, 20, 20, 0.55); border-radius: 3px;")
+            setCustomStyleSheet(btn, pill_qss, pill_qss)
         self.share_btn.setVisible(show_share)
         if show_share:
             self.share_btn.setChecked(True)
@@ -377,7 +398,7 @@ class _MockTaskCard(QFrame):
         if percent >= 100:
             self.progress_bar.setCustomBarColor(light="#00ff00", dark="#00cc00")
 
-        self.title_label = QLabel(title, self)
+        self.title_label = CaptionLabel(title, self)
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.title_label.setWordWrap(False)
 
@@ -440,7 +461,9 @@ class _TaskPanelMock:
         if expand_btn is not None:
             expand_btn.setVisible(True)
 
-        if flow_layout.count() == 0:
+        task_mgr = getattr(self._gui, "task_mgr", None)
+        has_grouped_sections = bool(getattr(task_mgr, "sections", ()))
+        if flow_layout.count() == 0 and not has_grouped_sections:
             samples = (
                 ("示例本子 · 已完成", 24, 100, ":/teach.png", True),
                 ("示例连载 · 第 12 话", 36, 68, ":/ags/guide.png", False),
@@ -520,7 +543,7 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
             title=_tour_text("main_site_title"),
             body=_tour_text("main_site_body"),
             preferred_placement="top",
-            target_resolver=lambda: gui.chooseBox,
+            target_resolver=lambda: _main_site_target(gui),
         ),
         TourStep(
             step_id="main_search",
@@ -600,13 +623,11 @@ class _DescFlyoutPreviewMock:
             return self._preview
         return None
 
-    def enter(self) -> None:
-        if self._preview is not None and isValid(self._preview):
+    def apply_theme(self) -> None:
+        card = self.widget
+        if card is None:
             return
         dark = isDarkTheme()
-        card = QFrame(self._conf_dia)
-        card.setObjectName("CgsTourDescFlyoutPreview")
-        card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         bg = "#2c2c30" if dark else "#fcfcfd"
         border = "rgba(255, 255, 255, 0.14)" if dark else "rgba(15, 23, 42, 0.14)"
         text_color = "#f3f4f6" if dark else "#111827"
@@ -620,6 +641,15 @@ class _DescFlyoutPreviewMock:
             f"}}"
             f"QLabel#CgsTourDescFlyoutLabel {{ color: {text_color}; font-size: 12px; }}"
         )
+        card.update()
+
+    def enter(self) -> None:
+        if self._preview is not None and isValid(self._preview):
+            self.apply_theme()
+            return
+        card = QFrame(self._conf_dia)
+        card.setObjectName("CgsTourDescFlyoutPreview")
+        card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         vbox = QVBoxLayout(card)
         vbox.setContentsMargins(4, 5, 4, 5)
         vbox.setSpacing(3)
@@ -642,6 +672,8 @@ class _DescFlyoutPreviewMock:
             hbox.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
             hbox.addWidget(lbl, 1, Qt.AlignmentFlag.AlignVCenter)
             vbox.addWidget(row)
+        self._preview = card
+        self.apply_theme()
         card.adjustSize()
         anchor = self._conf_dia.descBtn.mapTo(self._conf_dia, QPoint(0, 0))
         w = max(card.sizeHint().width(), self._conf_dia.descBtn.width())
@@ -650,7 +682,6 @@ class _DescFlyoutPreviewMock:
         y = max(8, anchor.y() - h - 4)
         card.setGeometry(x, y, w, h)
         card.show()
-        self._preview = card
 
     def leave(self) -> None:
         if self._preview is None:
@@ -725,6 +756,7 @@ def build_conf_tour_steps(conf_dia: "ConfDialog") -> list[TourStep]:
             preferred_placement="right",
             on_enter=flyout_mock.enter,
             on_leave=flyout_mock.leave,
+            on_theme_changed=flyout_mock.apply_theme,
             target_resolver=lambda: (
                 (conf_dia.descBtn, flyout_mock.widget)
                 if flyout_mock.widget is not None
@@ -834,6 +866,7 @@ class _BrowserTourMockSession:
         self._fix_path: pathlib.Path | None = None
         self._publish_path: pathlib.Path | None = None
         self._rclick_path: pathlib.Path | None = None
+        self._cached_theme: dict[str, bool] = {}
         self._current_mode: str | None = None
         self._rclick_preview: QFrame | None = None
         self._cleaned = False
@@ -870,7 +903,8 @@ class _BrowserTourMockSession:
     def show_fix_cards(self) -> None:
         self._capture_baseline()
         self.hide_rclick_preview()
-        if self._fix_path is None or not self._fix_path.exists():
+        dark = isDarkTheme()
+        if self._fix_path is None or not self._fix_path.exists() or self._cached_theme.get("fix") != dark:
             card1 = El(None).create(
                 "tour_u1",
                 _local_asset_url("GUI/src/teach.png"),
@@ -924,12 +958,14 @@ class _BrowserTourMockSession:
             )
             fix_path.write_text(fix_html, encoding="utf-8")
             self._fix_path = self._register_temp_file(fix_path)
+            self._cached_theme["fix"] = dark
         self._load_local_html(self._fix_path, "fix")
 
     def show_publish_page(self) -> None:
         self._capture_baseline()
         self.hide_rclick_preview()
-        if self._publish_path is None or not self._publish_path.exists():
+        dark = isDarkTheme()
+        if self._publish_path is None or not self._publish_path.exists() or self._cached_theme.get("publish") != dark:
             tf = TmpFormatHtml.created_temp_html(
                 "publish",
                 bs_theme=bs_theme(),
@@ -957,31 +993,28 @@ class _BrowserTourMockSession:
             )
             pub_path.write_text(html_text, encoding="utf-8")
             self._publish_path = self._register_temp_file(pub_path)
+            self._cached_theme["publish"] = dark
         self._load_local_html(self._publish_path, "publish")
 
     def show_domain_rclick(self) -> None:
         self._capture_baseline()
-        if self._rclick_path is None or not self._rclick_path.exists():
+        dark = isDarkTheme()
+        if self._rclick_path is None or not self._rclick_path.exists() or self._cached_theme.get("rclick") != dark:
             temp_p.mkdir(exist_ok=True)
             with tempfile.NamedTemporaryFile(
                 prefix="tourRclick", suffix=".html", delete=False, dir=temp_p
             ) as fp:
-                fp.write(_build_domain_rclick_demo_html(isDarkTheme()).encode("utf-8"))
+                fp.write(_build_domain_rclick_demo_html(dark).encode("utf-8"))
                 self._rclick_path = self._register_temp_file(pathlib.Path(fp.name))
+            self._cached_theme["rclick"] = dark
         self._load_local_html(self._rclick_path, "rclick")
         self._show_rclick_preview()
 
-    def _show_rclick_preview(self) -> None:
-        if not isValid(self._browser):
-            return
-        if self._rclick_preview is not None and isValid(self._rclick_preview):
-            self._position_rclick_preview(self._rclick_preview)
-            self._rclick_preview.show()
+    def _apply_rclick_preview_theme(self) -> None:
+        card = self.rclick_preview
+        if card is None:
             return
         dark = isDarkTheme()
-        card = QFrame(self._browser)
-        card.setObjectName("CgsTourPublishRClickPreview")
-        card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         bg = "#2c2c30" if dark else "#fcfcfd"
         border = "rgba(255, 255, 255, 0.16)" if dark else "rgba(15, 23, 42, 0.16)"
         text_color = "#f3f4f6" if dark else "#111827"
@@ -997,6 +1030,29 @@ class _BrowserTourMockSession:
             f"QLabel#CgsTourPublishRClickLabel {{ color: {text_color}; font-size: 12.5px; font-weight: 600; }}"
             f"QLabel#CgsTourPublishRClickHint {{ color: {hint_color}; font-size: 11px; }}"
         )
+        card.update()
+
+    def refresh_theme(self) -> None:
+        if not isValid(self._browser):
+            return
+        if self._current_mode == "fix":
+            self.show_fix_cards()
+        elif self._current_mode == "publish":
+            self.show_publish_page()
+        elif self._current_mode == "rclick":
+            self.show_domain_rclick()
+
+    def _show_rclick_preview(self) -> None:
+        if not isValid(self._browser):
+            return
+        if self._rclick_preview is not None and isValid(self._rclick_preview):
+            self._apply_rclick_preview_theme()
+            self._position_rclick_preview(self._rclick_preview)
+            self._rclick_preview.show()
+            return
+        card = QFrame(self._browser)
+        card.setObjectName("CgsTourPublishRClickPreview")
+        card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         vbox = QVBoxLayout(card)
         vbox.setContentsMargins(6, 6, 6, 6)
         vbox.setSpacing(4)
@@ -1019,10 +1075,11 @@ class _BrowserTourMockSession:
         hbox.addWidget(lbl, 1, Qt.AlignmentFlag.AlignVCenter)
         vbox.addWidget(row)
 
+        self._rclick_preview = card
+        self._apply_rclick_preview_theme()
         card.adjustSize()
         self._position_rclick_preview(card)
         card.show()
-        self._rclick_preview = card
 
     def _position_rclick_preview(self, card: QFrame) -> None:
         view_origin = self._browser.view.mapTo(self._browser, QPoint(0, 0))
@@ -1053,6 +1110,7 @@ class _BrowserTourMockSession:
         self._fix_path = None
         self._publish_path = None
         self._rclick_path = None
+        self._cached_theme.clear()
         self._current_mode = None
         if self._cleaned:
             return
@@ -1114,6 +1172,7 @@ def build_browser_tour_steps(
             body=_tour_text("browser_toolbar_body"),
             preferred_placement="bottom",
             on_enter=sess.show_fix_cards,
+            on_theme_changed=sess.refresh_theme,
             target_resolver=lambda: (
                 browser.topHintBox,
                 browser.homeBtn,
@@ -1132,6 +1191,7 @@ def build_browser_tour_steps(
             body=_tour_text("browser_fix_cards_body"),
             preferred_placement="right",
             on_enter=sess.show_fix_cards,
+            on_theme_changed=sess.refresh_theme,
             target_resolver=lambda: _browser_fix_cards_rect(browser),
         ),
         TourStep(
@@ -1141,6 +1201,7 @@ def build_browser_tour_steps(
             body=_tour_text("browser_actions_body"),
             preferred_placement="bottom",
             on_enter=sess.show_fix_cards,
+            on_theme_changed=sess.refresh_theme,
             target_resolver=lambda: (
                 browser.copyBtn,
                 browser.ensureBtn,
@@ -1154,6 +1215,7 @@ def build_browser_tour_steps(
             body=_tour_text("browser_domain_page_body"),
             preferred_placement="top",
             on_enter=sess.show_publish_page,
+            on_theme_changed=sess.refresh_theme,
             target_resolver=lambda: _browser_domain_bars_rect(browser),
         ),
         TourStep(
@@ -1164,6 +1226,7 @@ def build_browser_tour_steps(
             preferred_placement="right",
             on_enter=sess.show_domain_rclick,
             on_leave=sess.hide_rclick_preview,
+            on_theme_changed=sess.refresh_theme,
             target_resolver=lambda: _browser_domain_rclick_rect(browser, sess),
         ),
     ]
@@ -1238,7 +1301,7 @@ class _ToolWorkspaceTourMockSession:
         if self._saved_route_key is not None or not isValid(self._win):
             return
         curr = self._win.stackedWidget.currentWidget()
-        self._saved_route_key = curr.objectName() if curr is not None else "rvInterface"
+        self._saved_route_key = curr.objectName() if curr is not None else "recordToolInterface"
 
     def _switch_to(self, widget) -> None:
         if widget is None or not isValid(self._win) or not isValid(widget):
@@ -1283,7 +1346,7 @@ class _ToolWorkspaceTourMockSession:
     def prepare_rv(self) -> None:
         self._capture_initial_route()
         self.hide_rv_search_flyout()
-        rv = self._win.rv_interface
+        rv = self._win.record_tool_interface
         self._switch_to(rv)
         need_mock = (
             rv.table_fv is None
@@ -1312,19 +1375,11 @@ class _ToolWorkspaceTourMockSession:
             rv.table_fv._apply_column_widths()
         _activate_widget_layouts(rv.table_fv, rv.table_host, rv, self._win)
 
-    def show_rv_search_flyout(self) -> None:
-        self.prepare_rv()
-        rv = self._win.rv_interface
-        if rv.table_fv is None or not isValid(rv.table_fv):
-            return
-        if self._rv_flyout is not None and isValid(self._rv_flyout):
-            self._position_rv_flyout(self._rv_flyout, rv.table_fv.searchBtn)
-            self._rv_flyout.show()
+    def refresh_rv_flyout_theme(self) -> None:
+        card = self.rv_flyout
+        if card is None:
             return
         dark = isDarkTheme()
-        card = QFrame(self._win)
-        card.setObjectName("CgsTourRvSearchFlyoutPreview")
-        card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         bg = "#2c2c30" if dark else "#fcfcfd"
         border = "rgba(255, 255, 255, 0.16)" if dark else "rgba(15, 23, 42, 0.16)"
         text_color = "#f3f4f6" if dark else "#111827"
@@ -1338,6 +1393,21 @@ class _ToolWorkspaceTourMockSession:
             f"}}"
             f"QLabel#CgsTourRvSearchFlyoutLabel {{ color: {text_color}; font-size: 12px; }}"
         )
+        card.update()
+
+    def show_rv_search_flyout(self) -> None:
+        self.prepare_rv()
+        rv = self._win.record_tool_interface
+        if rv.table_fv is None or not isValid(rv.table_fv):
+            return
+        if self._rv_flyout is not None and isValid(self._rv_flyout):
+            self.refresh_rv_flyout_theme()
+            self._position_rv_flyout(self._rv_flyout, rv.table_fv.searchBtn)
+            self._rv_flyout.show()
+            return
+        card = QFrame(self._win)
+        card.setObjectName("CgsTourRvSearchFlyoutPreview")
+        card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         vbox = QVBoxLayout(card)
         vbox.setContentsMargins(5, 5, 5, 5)
         vbox.setSpacing(2)
@@ -1360,10 +1430,11 @@ class _ToolWorkspaceTourMockSession:
             hbox.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
             hbox.addWidget(lbl, 1, Qt.AlignmentFlag.AlignVCenter)
             vbox.addWidget(row)
+        self._rv_flyout = card
+        self.refresh_rv_flyout_theme()
         card.adjustSize()
         self._position_rv_flyout(card, rv.table_fv.searchBtn)
         card.show()
-        self._rv_flyout = card
 
     def _position_rv_flyout(self, card: QFrame, search_btn) -> None:
         anchor = search_btn.mapTo(self._win, QPoint(0, 0))
@@ -1427,7 +1498,14 @@ class _ToolWorkspaceTourMockSession:
             ht.toggle_orderby()
         ht.orderby.set_current("popular")
         ht.orderbyKeyPopular.set_current("today")
-        _activate_widget_layouts(ht.orderby, ht.orderbyKeyPopular, ht.filter_card, ht, self._win)
+        _activate_widget_layouts(
+            getattr(ht, "order_detail_row", None),
+            ht.orderby,
+            ht.orderbyKeyPopular,
+            ht.filter_card,
+            ht,
+            self._win,
+        )
         for seg_group in (ht.orderby, ht.orderbyKeyPopular):
             seg = getattr(seg_group, "seg", None)
             if seg is not None and hasattr(seg, "_adjustIndicatorPos"):
@@ -1447,7 +1525,7 @@ class _ToolWorkspaceTourMockSession:
         if ht.orderbyBtn.isChecked() != saved["checked"]:
             ht.orderbyBtn.setChecked(saved["checked"])
             ht.toggle_orderby()
-        _activate_widget_layouts(ht.filter_card, ht, self._win)
+        _activate_widget_layouts(getattr(ht, "order_detail_row", None), ht.filter_card, ht, self._win)
 
     def prepare_subscribe(self, *, ensure_side_panel: bool = False) -> None:
         self._capture_initial_route()
@@ -1517,7 +1595,7 @@ class _ToolWorkspaceTourMockSession:
             self._saved_sub_side = None
 
         if win_valid and self._rv_mocked:
-            rv = getattr(self._win, "rv_interface", None)
+            rv = getattr(self._win, "record_tool_interface", None)
             if rv is not None and isValid(rv):
                 if self._rv_prev_source is not None:
                     rv._rebuild_table(self._rv_prev_source)
@@ -1536,7 +1614,7 @@ class _ToolWorkspaceTourMockSession:
 
         # Switch away before removing temporary mock tabs/pages
         if win_valid:
-            fallback = self._win.rv_interface
+            fallback = self._win.record_tool_interface
             if restore_page and self._saved_route_key:
                 for i in range(self._win.stackedWidget.count()):
                     w = self._win.stackedWidget.widget(i)
@@ -1595,7 +1673,7 @@ def _widget_rect_in(host, widget) -> QRect | None:
 
 
 def _tool_rv_table_target(win: "ToolWorkspaceWindow"):
-    rv = win.rv_interface
+    rv = win.record_tool_interface
     targets: list[t.Any] = [rv.scanBtn]
     if rv.table_fv is not None and isValid(rv.table_fv):
         tr = _widget_rect_in(win, rv.table_fv.tableView)
@@ -1605,7 +1683,7 @@ def _tool_rv_table_target(win: "ToolWorkspaceWindow"):
 
 
 def _tool_rv_search_target(win: "ToolWorkspaceWindow", session: _ToolWorkspaceTourMockSession):
-    rv = win.rv_interface
+    rv = win.record_tool_interface
     if rv.table_fv is None or not isValid(rv.table_fv):
         return rv
     targets: list[t.Any] = [rv.table_fv.delBtn, rv.table_fv.filterEdit, rv.table_fv.searchBtn]
@@ -1635,10 +1713,16 @@ def _tool_ags_queue_target(win: "ToolWorkspaceWindow"):
     ags = win.as_interface
     if ags is None or not isValid(ags):
         return win.stackedWidget
+    targets: list[t.Any] = []
+    filter_edit = getattr(ags, "filterEdit", None)
+    if filter_edit is not None and isValid(filter_edit) and filter_edit.isVisible():
+        targets.append(filter_edit)
     sr = _widget_rect_in(win, ags.selectScrollingRegion)
-    if sr is None:
+    if sr is not None:
+        targets.append(QRect(sr.left(), sr.top(), sr.width(), min(200, sr.height())))
+    if not targets:
         return ags.runBtn
-    return QRect(sr.left(), sr.top(), sr.width(), min(200, sr.height()))
+    return tuple(targets)
 
 
 def _tool_hitomi_filter_target(win: "ToolWorkspaceWindow"):
@@ -1718,6 +1802,7 @@ def build_tool_tour_steps(
             preferred_placement="top",
             on_enter=sess.show_rv_search_flyout,
             on_leave=sess.hide_rv_search_flyout,
+            on_theme_changed=sess.refresh_rv_flyout_theme,
             target_resolver=lambda: _tool_rv_search_target(workspace, sess),
         ),
         TourStep(

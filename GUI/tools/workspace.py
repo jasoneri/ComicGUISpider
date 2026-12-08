@@ -23,16 +23,16 @@ from utils.config.qc import cgs_cfg
 from utils.subscription import SubscriptionStore
 from utils.website.preprocess import site_db_path
 from GUI.tools.addons.interface import AddonsInterface
-from GUI.tools.rv.interface import RvInterface
+from GUI.tools.rv.recordTool import RecordToolInterface
 
 SUBSCRIBE_QSS_PATH = ori_path.joinpath("GUI/core/theme/subscribe.qss")
 # hitomiTool 页的挂载门：与预处理下载目标同源（utils.website.preprocess.site_db_path）
 HITOMI_DB_PATH = site_db_path("hitomi")
 
-# pivot 项固定位次（与页面何时挂入无关）：rvTool / aggrSearch / hitomiTool / midTool / 订阅 / WebDAV / addons。
+# pivot 项固定位次（与页面何时挂入无关）：recordTool / aggrSearch / hitomiTool / midTool / 订阅 / WebDAV / addons。
 # hitomiTool 与 midTool 是懒构造页（db 门 / 无生产入口），挂载时机不定，顺序由本表决定。
 PIVOT_ORDER = (
-    "rvInterface", "asInterface", "htInterface", "midInterface",
+    "recordToolInterface", "asInterface", "htInterface", "midInterface",
     "subscribeInterface", "webdavInterface", "addonsInterface",
 )
 
@@ -46,19 +46,26 @@ _LAZY_PAGE_ATTRIBUTES = {
 class _ToolTabStateStore:
     """Persist lastToolTab directly via cgs_cfg.lastToolTab."""
 
+    _LEGACY_TAB_ALIASES = {
+        "rvInterface": "recordToolInterface",
+    }
+
     @classmethod
     def get_last_tab(cls) -> str:
-        return str(cgs_cfg.lastToolTab.value or "").strip() or "rvInterface"
+        raw = str(cgs_cfg.lastToolTab.value or "").strip()
+        if not raw:
+            return "recordToolInterface"
+        return cls._LEGACY_TAB_ALIASES.get(raw, raw)
 
     @classmethod
     def set_last_tab(cls, route_key: str) -> None:
         value = str(route_key or "").strip()
         if not value:
             return
-        cgs_cfg.lastToolTab.value = value
+        cgs_cfg.lastToolTab.value = cls._LEGACY_TAB_ALIASES.get(value, value)
         cgs_cfg.save()
 
-# 竖版窗口基准（宽 > 高）：最小宽 620、默认宽 660（仅首开用，之后以记忆几何为准）、默认高占屏幕 0.85 量级；最小高按 rv 表 10 行可见反推（10×38 行高 + 206 chrome ≈ 586 → 600 留余量）。
+# 竖版窗口基准（宽 > 高）：最小宽 620、默认宽 660（仅首开用，之后以记忆几何为准）、默认高占屏幕 0.85 量级；最小高按 recordTool 表 10 行可见反推（10×38 行高 + 206 chrome ≈ 586 → 600 留余量）。
 PORTRAIT_MIN_WIDTH = 620
 PORTRAIT_DEFAULT_WIDTH = 660
 PORTRAIT_MIN_HEIGHT = 600
@@ -134,10 +141,10 @@ class ToolWorkspaceWindow(FramelessWindow):
             "subscribeInterface": self._create_subscribe_page,
             "webdavInterface": self._create_webdav_page,
         }
-        self.rv_interface = RvInterface(self.gui, self.stackedWidget, host_window=self)
+        self.record_tool_interface = RecordToolInterface(self.gui, self.stackedWidget, host_window=self)
         # addons 页常驻：页壳无 DB/扫描不吃启动，cell 懒构造在页内（首次 show 才建）。
         self.addons_interface = AddonsInterface(self.gui, self.stackedWidget, host_window=self)
-        self._add_pivot_page(self.rv_interface, "rvTool")
+        self._add_pivot_page(self.record_tool_interface, "recordTool")
         for route_key, title in (("subscribeInterface", "订阅"), ("webdavInterface", "webdav")):
             self._insert_pivot_item(route_key, title)
         self._add_pivot_page(self.addons_interface, "addons")
@@ -216,27 +223,27 @@ class ToolWorkspaceWindow(FramelessWindow):
         return True
 
     def resolve_initial_tab(self) -> str:
-        """Prioritize explicit initial_tab, then lastToolTab, else rvInterface."""
+        """Prioritize explicit initial_tab, then lastToolTab, else recordToolInterface."""
         if self._requested_initial_tab and self._is_tab_allowed_at_startup(self._requested_initial_tab):
             return self._requested_initial_tab
         candidate = _ToolTabStateStore.get_last_tab()
         if self._is_tab_allowed_at_startup(candidate):
             return candidate
-        return "rvInterface"
+        return "recordToolInterface"
 
     def _apply_initial_tab(self) -> None:
         target_key = self.resolve_initial_tab()
         page = self._resolve_page_for_key(target_key)
         if page is None:
-            page = self.rv_interface
-            target_key = "rvInterface"
+            page = self.record_tool_interface
+            target_key = "recordToolInterface"
         self.stackedWidget.setCurrentWidget(page)
         self.pivot.setCurrentItem(target_key)
 
     def _resolve_page_for_key(self, route_key: str) -> QWidget | None:
         match route_key:
-            case "rvInterface":
-                return self.rv_interface
+            case "recordToolInterface":
+                return self.record_tool_interface
             case "subscribeInterface":
                 return self._ensure_lazy_page("subscribeInterface")
             case "webdavInterface":
@@ -279,12 +286,12 @@ class ToolWorkspaceWindow(FramelessWindow):
         self.raise_()
         self.activateWindow()
         current = self.stackedWidget.currentWidget()
-        if current is not None and current.objectName() in ("rvInterface", "subscribeInterface", "webdavInterface"):
+        if current is not None and current.objectName() in ("recordToolInterface", "subscribeInterface", "webdavInterface"):
             self.gui.rv_mgr.sync_context()
         return current
 
     def show_page(self, route_key: str) -> QWidget:
-        """显示子页统一入口：常驻页（rv / addons）与懒构造页（订阅 / WebDAV / aggrSearch / hitomiTool / midTool）。
+        """显示子页统一入口：常驻页（recordTool / addons）与懒构造页（订阅 / WebDAV / aggrSearch / hitomiTool / midTool）。
 
         各页前置差异（页对象 / 挂页门 / 懒构造）在 match 分支内处理；公共尾部（切页 + 展示窗）统一执行。
         hitomi 挂页门未过（db 缺失）提示后返回 None、不入页；未知 route_key 直接 ValueError。
@@ -292,8 +299,8 @@ class ToolWorkspaceWindow(FramelessWindow):
         """
         sync_context = False
         match route_key:
-            case "rvInterface":
-                page = self.rv_interface
+            case "recordToolInterface":
+                page = self.record_tool_interface
                 sync_context = True
             case "subscribeInterface":
                 page = self._ensure_lazy_page("subscribeInterface")
