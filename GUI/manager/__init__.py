@@ -18,8 +18,8 @@ from qfluentwidgets import (
     InfoBarIcon, InfoBarPosition, StateToolTip
 )
 
-from assets import res
-from variables import PYPI_SOURCE, CGS_DOC, VER
+from utils.i18n import t
+from variables import PYPI_SOURCE, CGS_DOC, VER, cgs_doc_url
 from deploy.update import InstallerAssetUpdater, Proj, UpdateState, updater_logger
 from utils import conf, env, uv_exc, exc_p
 from GUI.core import notify
@@ -160,11 +160,13 @@ class UpdateNotifier:
 
 
 class Updater:
-    res = res.Updater
     proj = None
     version = None
     stateTooltip = None
-    changelog_url = f'{CGS_DOC}/changelog/history'
+
+    @property
+    def changelog_url(self):
+        return cgs_doc_url('/changelog/history')
 
     def __init__(self, gui):
         self.gui = gui
@@ -228,7 +230,7 @@ class Updater:
             self.gui.textBrowser.append(err_tb)
             release_url = ((self.proj.update_info if self.proj else None) or {}).get("html_url") or f"{Proj.url}/releases"
             notify.show(
-                "error", title="", content=self.res.ver_check_fail, parent=self.gui.showArea,
+                "error", title="", content=t("检查版本失败，可重试或前往releases页面查看"), parent=self.gui.showArea,
                 url=release_url, url_name="access releases", icon=InfoBarIcon.ERROR,
                 position=InfoBarPosition.BOTTOM, duration=-1,
             )
@@ -244,15 +246,15 @@ class Updater:
                 launcher.cleanup()
                 self._prepared_launcher = None
                 notify.show(
-                    "warning", title="", content=self.res.ver_check_fail, parent=self.gui.showArea,
+                    "warning", title="", content=t("检查版本失败，可重试或前往releases页面查看"), parent=self.gui.showArea,
                     url=release_url, url_name=f"<{ver}>", icon=InfoBarIcon.WARNING,
                     position=InfoBarPosition.BOTTOM, duration=-1,
                 )
                 _close_thread()
                 return
-            self._dismiss_updating_tip(self.res.finish)
+            self._dismiss_updating_tip(t("更新完毕"))
             notify.show(
-                "success", title="", content=self.res.to_update, parent=self.gui.showArea,
+                "success", title="", content=t("🚧 即将关闭主进程进行更新，重启看版本号即可判断是否更新成功"), parent=self.gui.showArea,
                 url=release_url, url_name=f"<{ver}>", icon=InfoBarIcon.SUCCESS,
                 position=InfoBarPosition.BOTTOM, duration=-1,
             )
@@ -267,7 +269,7 @@ class Updater:
                 err_parent = overlay_host if self.conf_dia.isVisible() else self.gui.showArea
                 err_pos = InfoBarPosition.TOP_LEFT if err_parent is overlay_host else InfoBarPosition.BOTTOM
                 notify.show(
-                    "error", title="", content=self.res.ver_check_fail, parent=err_parent,
+                    "error", title="", content=t("检查版本失败，可重试或前往releases页面查看"), parent=err_parent,
                     url=f"{Proj.url}/releases", url_name="access releases", icon=InfoBarIcon.ERROR,
                     position=err_pos, duration=-1,
                 )
@@ -276,7 +278,7 @@ class Updater:
             self.proj = recv
             if recv.update_flag == "local":
                 notify.show(
-                    "success", title="", content=self.res.ver_local_latest, parent=overlay_host,
+                    "success", title="", content=t("本地版本已是最新.."), parent=overlay_host,
                     url=f"https://github.com/jasoneri/ComicGUISpider/releases/tag/{recv.local_ver}",
                     url_name=f"updateInfo-<{recv.local_ver}> ", icon=InfoBarIcon.SUCCESS,
                     duration=7000, position=InfoBarPosition.TOP_LEFT,
@@ -288,9 +290,9 @@ class Updater:
 
             match recv.update_flag:
                 case "stable":
-                    title = f"📫{res.GUI.Uic.confDia_updateDialog_stable} ⭐️{recv.update_info.get('tag_name')}"
+                    title = f"📫{t('检测到最新稳定版')} ⭐️{recv.update_info.get('tag_name')}"
                 case "dev":
-                    title = f"📫{res.GUI.Uic.confDia_updateDialog_dev} 🧪{recv.update_info.get('tag_name')}"
+                    title = f"📫{t('检测到最新开发版')} 🧪{recv.update_info.get('tag_name')}"
                 case _:
                     title = ""
             self.conf_dia.updateBtn.setEnabled(True)
@@ -301,7 +303,7 @@ class Updater:
 
         self.conf_dia.updateBtn.setEnabled(False)
         overlay_host = self._conf_overlay_host()
-        self.stateTooltip = StateToolTip(self.res.ver_check, "", overlay_host)
+        self.stateTooltip = StateToolTip(t("检查版本中"), "", overlay_host)
         self.stateTooltip.move(16, 16)
         self.stateTooltip.show()
 
@@ -343,7 +345,7 @@ class Updater:
             updater_logger.exception(f"Updater handoff failed: {exc}")
             launcher.cleanup()
             notify.show(
-                "error", title="", content=self.res.ver_check_fail, parent=self.gui.showArea,
+                "error", title="", content=t("检查版本失败，可重试或前往releases页面查看"), parent=self.gui.showArea,
                 url=release_url, url_name="access releases", icon=InfoBarIcon.ERROR,
                 position=InfoBarPosition.BOTTOM, duration=-1,
             )
@@ -351,7 +353,7 @@ class Updater:
         if not launched:
             launcher.cleanup()
             notify.show(
-                "error", title="", content=self.res.ver_check_fail, parent=self.gui.showArea,
+                "error", title="", content=t("检查版本失败，可重试或前往releases页面查看"), parent=self.gui.showArea,
                 url=release_url, url_name="access releases", icon=InfoBarIcon.ERROR,
                 position=InfoBarPosition.BOTTOM, duration=-1,
             )

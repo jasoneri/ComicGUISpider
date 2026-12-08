@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN" data-preview-theme="bs_theme">
+<html lang="__html_lang__" data-preview-theme="bs_theme">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>发布页处理</title>
+    <title data-i18n="发布页处理">发布页处理</title>
     <style>
         *{margin:0;padding:0;box-sizing:border-box}
         :root{--publish-bg:#f8fafc;--publish-surface:rgba(255,255,255,.78);--publish-text:#0f172a;--publish-shadow:0 22px 48px rgba(15,23,42,.18);--input-text:#1e293b;--input-placeholder:rgba(71,85,105,0.7);--border-glass:rgba(0,0,0,0.08);--input-bg-subtle:rgba(255,255,255,0.9);--input-border-subtle:rgba(203,213,225,0.85);--pub-tag-bg:rgba(15,23,42,0.06);--pub-tag-color:#475569}
@@ -81,48 +81,48 @@
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script src="../GUI/src/preview_format/widget/publish_bar.js"></script>
 <header class="page-header">
-    <h2 class="page-title">域名管理</h2>
+    <h2 class="page-title" data-i18n="域名管理">域名管理</h2>
 </header>
 <div class="content-wrapper">
 
     <div class="title-image-row">
         <div class="titles-container">
             <div class="titles-text-block">
-                <h5 class="page-title">⚠️若要针对域名发问，先考虑清楚并排查你的网络究竟有没问题</h5>
-                <p class="page-title">方法1️⃣：按动图手动处理下，选中多少个域名就测多少个</p>
-                <p class="page-title">方法2️⃣：下方"输入域名"后点"域名检测"</p>
-                <p class="page-title">常态3️⃣：缓存可能有效，先测下本地缓存即可</p>
+                <h5 class="page-title" data-i18n="⚠️若要针对域名发问，先考虑清楚并排查你的网络究竟有没问题">⚠️若要针对域名发问，先考虑清楚并排查你的网络究竟有没问题</h5>
+                <p class="page-title" data-i18n="方法1️⃣：按动图手动处理下，选中多少个域名就测多少个">方法1️⃣：按动图手动处理下，选中多少个域名就测多少个</p>
+                <p class="page-title" data-i18n="方法2️⃣：下方&quot;输入域名&quot;后点&quot;域名检测&quot;">方法2️⃣：下方"输入域名"后点"域名检测"</p>
+                <p class="page-title" data-i18n="常态3️⃣：缓存可能有效，先测下本地缓存即可">常态3️⃣：缓存可能有效，先测下本地缓存即可</p>
             </div>
 
             <!-- 置于 titles-container 最底部的发布页工具条 -->
             <div class="btn-group-bar publish-bar" data-publish-candidates='__publish_candidates_json__'>
-                <p class="publish-bar-desc">简易发布页管理：已预填，按钮组最右点击用本地浏览器打开</p>
+                <p class="publish-bar-desc" data-i18n="简易发布页管理：已预填，按钮组最右点击用本地浏览器打开">简易发布页管理：已预填，按钮组最右点击用本地浏览器打开</p>
                 <div class="publish-controls-row">  
-                <span class="btn-label disable" title="预设模块"></span>
+                <span class="btn-label disable" title="预设模块" data-i18n-title="预设模块"></span>
                 <!-- 仿照 btn2-wrap，将输入框、清除、打开与保存整合包裹 -->
                 <div class="row-expand">
-                    <input type="text" class="publish-url-input" placeholder="✏️ 输入自定义发布页地址，优先于程序默认..." value="__user_publish_addr__">
+                    <input type="text" class="publish-url-input" placeholder="✏️ 输入自定义发布页地址，优先于程序默认..." data-i18n-placeholder="✏️ 输入自定义发布页地址，优先于程序默认..." value="__user_publish_addr__">
 
-                    <button class="inner-cancel-btn" type="button" title="清除内容"></button>
-                    <button class="icon-only save-btn" type="button" title="保存并开始检测"></button>
-                    <button class="link-btn" type="button" title="直接访问发布页地址"></button>
+                    <button class="inner-cancel-btn" type="button" title="清除" data-i18n-title="清除"></button>
+                    <button class="icon-only save-btn" type="button" title="保存并开始检测" data-i18n-title="保存并开始检测"></button>
+                    <button class="link-btn" type="button" title="直接访问发布页地址" data-i18n-title="直接访问发布页地址"></button>
                 </div></div>
             </div>
         </div>
 
         <div class="image-container">
-            <img src="https://img.comicguispider.nyc.mn/file/1765221404809_publisher.gif" alt="发布页面操作指引">
+            <img src="https://img.comicguispider.nyc.mn/file/1765221404809_publisher.gif" alt="发布页面操作指引" data-i18n-alt="发布页面操作指引">
         </div>
     </div>
 
     <!-- 底部主操作栏 (模块化微交互排布) -->
     <div class="btn-group-bar">
-        <button class="btn1" type="button">检测本地缓存</button>
+        <button class="btn1" type="button"><span data-i18n="检测本地缓存">检测本地缓存</span></button>
         <div class="btn2-wrap">
-            <input type="text" placeholder="✏️ 输入域名...">
-            <button class="send-btn" type="button">域名检测</button>
+            <input type="text" placeholder="✏️ 输入域名..." data-i18n-placeholder="✏️ 输入域名...">
+            <button class="send-btn" type="button" data-i18n="域名检测">域名检测</button>
         </div>
-        <button class="btn3" type="button" onclick="openPublishPage()">
+        <button class="btn3" type="button" onclick="openPublishPage()" data-i18n="🔗 打开发布页面">
             🔗 打开发布页面
         </button>
     </div>

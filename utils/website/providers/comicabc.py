@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 import httpx
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import t
 from utils.website.core import Cookies, Previewer, Req, Utils
 from utils.website.core.err import SiteBusinessError
 from utils.website.info import ComicabcBookInfo, Episode
@@ -231,9 +231,9 @@ class _ComicabcContract:
     update = f"{index}comic/u-1.html"
     search_url_head = f"{index}member/search.aspx?key="
     mappings = {
-        res.SPIDER.Completer.index_: popular,
-        res.SPIDER.Completer.popular: popular,
-        res.SPIDER.Completer.update: update,
+        t("首页"): popular,
+        t("热门"): popular,
+        t("更新"): update,
     }
     turn_page_info = (r"-\d+\.html",)
     headers = {

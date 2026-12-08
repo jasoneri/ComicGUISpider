@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 
-from assets import res
+from utils.i18n import t
 from utils.website.core import Previewer, Req, Utils
 
 
@@ -68,7 +68,7 @@ class TemplateUtils(Utils, Previewer):
     search_url_head = f"https://{domain}/search?q="
     list_url = f"https://{domain}/list"
     headers = {}
-    mappings = {res.SPIDER.Completer.index_: index}
+    mappings = {t("首页"): index}
     parser = TemplateParser
     reqer_cls = TemplateReqer
 

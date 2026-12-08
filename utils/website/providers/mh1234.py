@@ -7,7 +7,7 @@ from urllib.parse import quote
 import httpx
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import t
 from utils.website.core import Previewer, Req, Utils
 from utils.website.info import Episode, Mh1234BookInfo
 
@@ -21,9 +21,9 @@ class _Mh1234Contract:
     update = f"{index}/category/order/addtime"
     search_url_head = f"{index}/search/"
     mappings = {
-        res.SPIDER.Completer.index_: popular,
-        res.SPIDER.Completer.popular: popular,
-        res.SPIDER.Completer.update: update,
+        t("首页"): popular,
+        t("热门"): popular,
+        t("更新"): update,
     }
     ua_value = (
         "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 "

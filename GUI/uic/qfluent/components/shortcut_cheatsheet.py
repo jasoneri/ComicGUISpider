@@ -2,7 +2,7 @@
 """Read-only Fluent keyboard shortcut & quick-tips cheatsheet triggered by ``?`` / ``Ctrl+/``."""
 from __future__ import annotations
 
-import typing as t
+import typing
 from dataclasses import dataclass
 
 from PySide6.QtCore import QSize, Qt
@@ -33,8 +33,8 @@ from qfluentwidgets import (
 )
 from shiboken6 import isValid
 
-from assets import res as ori_res
 from GUI.uic.qfluent.components.in_window_dialog import InWindowModalLayer
+from utils.i18n import t
 
 
 @dataclass(frozen=True)
@@ -74,28 +74,27 @@ def is_editable_focus_widget(widget: QWidget | None) -> bool:
 
 def default_cgs_shortcut_sections() -> tuple[ShortcutSection, ...]:
     """Build CGS's source-verified shortcuts, gestures, and quick-input tips."""
-    tr = ori_res.GUI.Shortcuts
-    right_click = str(tr.key_right_click)
-    left_drag = str(tr.key_left_drag)
+    right_click = t("右键")
+    left_drag = t("左键拖选")
     return (
         ShortcutSection(
-            title=str(tr.group_main),
+            title=t("主界面与搜索"),
             entries=(
-                ShortcutEntry(("Enter",), str(tr.main_search_enter)),
-                ShortcutEntry(("Space", right_click), str(tr.main_search_menu)),
-                ShortcutEntry(("Ctrl+,", "Ctrl+."), str(tr.main_turn_page)),
-                ShortcutEntry((right_click,), str(tr.main_log_add_preset)),
-                ShortcutEntry(("dc:",), str(tr.main_share_code)),
+                ShortcutEntry(("Enter",), t("搜索框直接搜索并预览")),
+                ShortcutEntry(("Space", right_click), t("展开预设 / 历史 / 线上收藏")),
+                ShortcutEntry(("Ctrl+,", "Ctrl+."), t("预览结果上一页 / 下一页")),
+                ShortcutEntry((right_click,), t("选中日志文本加进当前站预设")),
+                ShortcutEntry(("dc:",), t("搜索框输入分享码直下")),
             ),
         ),
         ShortcutSection(
-            title=str(tr.group_preview),
+            title=t("预览窗与全局"),
             entries=(
-                ShortcutEntry((left_drag,), str(tr.preview_drag_select)),
-                ShortcutEntry((right_click,), str(tr.preview_context_menu)),
-                ShortcutEntry(("F12",), str(tr.preview_devtools)),
-                ShortcutEntry(("Esc",), str(tr.global_close_modal)),
-                ShortcutEntry(("?", "Ctrl+/"), str(tr.global_cheatsheet)),
+                ShortcutEntry((left_drag,), t("预览页书本 / 章节框选多选")),
+                ShortcutEntry((right_click,), t("翻页 / 订阅选择 / 保存登录")),
+                ShortcutEntry(("F12",), t("内置浏览器打开开发者工具")),
+                ShortcutEntry(("Esc",), t("关闭章节弹窗或本速查面板")),
+                ShortcutEntry(("?", "Ctrl+/"), t("打开或关闭本快捷键速查")),
             ),
         ),
     )
@@ -110,7 +109,7 @@ class ShortcutCheatsheetDialog(InWindowModalLayer):
         self,
         parent: QWidget | None = None,
         *,
-        sections: t.Sequence[ShortcutSection] | None = None,
+        sections: typing.Sequence[ShortcutSection] | None = None,
     ):
         super().__init__(parent)
         self.setObjectName("CgsShortcutCheatsheet")
@@ -121,7 +120,6 @@ class ShortcutCheatsheetDialog(InWindowModalLayer):
         self._install_toggle_shortcuts()
 
     def _build_content(self, parent: QWidget | None) -> None:
-        tr = ori_res.GUI.Shortcuts
         self.buttonGroup.hide()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._hBoxLayout.setContentsMargins(16, 10, 16, 10)
@@ -143,7 +141,7 @@ class ShortcutCheatsheetDialog(InWindowModalLayer):
         header.setSpacing(8)
         icon = IconWidget(FIF.COMMAND_PROMPT, self.widget)
         icon.setFixedSize(16, 16)
-        self.title_label = SubtitleLabel(str(tr.dialog_title), self.widget)
+        self.title_label = SubtitleLabel(t("快捷键与交互速查"), self.widget)
         self.title_label.setObjectName("CgsShortcutTitle")
         self.close_btn = TransparentToolButton(FIF.CLOSE, self.widget)
         self.close_btn.setObjectName("CgsShortcutCloseBtn")
@@ -166,7 +164,7 @@ class ShortcutCheatsheetDialog(InWindowModalLayer):
             for section in self._sections:
                 self.viewLayout.addWidget(self._build_section_card(section))
 
-        self.footer_note = CaptionLabel(str(tr.footer_hint), self.widget)
+        self.footer_note = CaptionLabel(t("按 ? · Ctrl+/ · Esc 或点击遮罩关闭"), self.widget)
         self.footer_note.setObjectName("CgsShortcutFooter")
         self.footer_note.setWordWrap(True)
         self.viewLayout.addWidget(self.footer_note)

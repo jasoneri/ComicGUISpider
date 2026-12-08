@@ -8,6 +8,7 @@ from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal, Slot
 from qfluentwidgets import InfoBarPosition
 
 from GUI.core import notify
+from utils.i18n import t
 
 from .runtime import append_browser_debug_event
 
@@ -194,7 +195,7 @@ return JSON.stringify({
                 notify.show(
                     "info",
                     title="",
-                    content="预览脚本尚未就绪，请稍后再试",
+                    content=t("预览脚本尚未就绪，请稍后再试"),
                     position=InfoBarPosition.TOP,
                     duration=2200,
                     parent=self._browser.view,
@@ -203,7 +204,7 @@ return JSON.stringify({
             notify.show(
                 "error",
                 title="",
-                content="页面脚本返回异常，请刷新预览后重试",
+                content=t("页面脚本返回异常，请刷新预览后重试"),
                 position=InfoBarPosition.TOP,
                 duration=3500,
                 parent=self._browser.view,

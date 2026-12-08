@@ -15,7 +15,7 @@ from tqdm import tqdm
 from colorama import init, Fore
 from packaging.version import parse
 
-from assets import res as ori_res
+from utils.i18n import t
 from variables import VER
 from utils import conf, get_httpx_verify
 from utils.config import conf_dir
@@ -58,7 +58,6 @@ class _LazyUpdaterLogger:
 
 
 updater_logger = _LazyUpdaterLogger()
-res = ori_res.Updater
 
 
 class ManifestNotFoundError(FileNotFoundError):
@@ -315,7 +314,7 @@ class GitHandler:
                     resp.iter_bytes(size),
                     ncols=80,
                     ascii=True,
-                    desc=f"{Fore.BLUE}[ {res.code_downloading}.. ]",
+                    desc=f"{Fore.BLUE}[ {t('下载代码文件中')}.. ]",
                 ):
                     f.write(chunk)
         return zip_file

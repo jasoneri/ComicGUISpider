@@ -5,9 +5,10 @@
 	// Visual: Sonner absolute stack (lift/scale/transition).
 	// https://emilkowal.ski/ui/building-a-toast-component
 
+	const t = (s, ...args) => { let r = (window.__CGS_I18N__ && window.__CGS_I18N__[s]) || s; args.forEach((a) => { r = r.replace('%s', String(a)); }); return r; };
 	const TOAST_STACK_ID = "cgsTaskAddedToastStack";
 	const TOAST_CLASS = "cgs-task-toast";
-	const TOAST_SUBTITLE = "已入队, 主界面任务栏查看进度";
+	const TOAST_SUBTITLE = t("已入队, 主界面任务栏查看进度");
 
 	const MAX_VISIBLE = 4;
 	const MAX_QUEUE_SIZE = 40;

@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QFileDialog
 from qfluentwidgets import InfoBarPosition
 
 from GUI.core import notify
+from utils.i18n import t
 
 
 class BrowserDownloadController(QObject):
@@ -42,7 +43,7 @@ class BrowserDownloadController(QObject):
         default_path = self._default_directory().joinpath(suggested_name)
         selected_path, _selected_filter = QFileDialog.getSaveFileName(
             self._window,
-            "选择保存位置",
+            t("选择保存位置"),
             str(default_path),
         )
         if not selected_path:
@@ -57,7 +58,7 @@ class BrowserDownloadController(QObject):
         download_item.accept()
         self._show_info(
             "success",
-            f"开始下载: {save_path.name}",
+            t("开始下载: %s", save_path.name),
             duration=2500,
         )
 
@@ -79,7 +80,7 @@ class BrowserDownloadController(QObject):
         if state == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
             self._show_info(
                 "success",
-                f"下载完成: {self._resolved_path(download_item)}",
+                t("下载完成: %s", self._resolved_path(download_item)),
                 duration=4500,
             )
             self._forget_download(download_item)
@@ -88,10 +89,13 @@ class BrowserDownloadController(QObject):
             self._forget_download(download_item)
             return
         if state == QWebEngineDownloadRequest.DownloadState.DownloadInterrupted:
-            reason = str(download_item.interruptReasonString() or "").strip() or "未知原因"
+            reason = str(download_item.interruptReasonString() or "").strip()
+            gui = getattr(self._window, "gui", None)
+            if gui is not None and hasattr(gui, "log") and reason:
+                gui.log.warning("browser download interrupted: %s", reason)
             self._show_info(
                 "error",
-                f"下载中断: {reason}",
+                t("下载已中断，请重试或查看日志"),
                 duration=6000,
             )
             self._forget_download(download_item)

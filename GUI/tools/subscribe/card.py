@@ -28,6 +28,7 @@ from qfluentwidgets import BodyLabel, CaptionLabel, FluentIcon as FIF, ImageLabe
 
 from utils import curr_os
 from utils.core import TasksObj
+from utils.i18n import t
 from utils.share.preview_gen import resolve_local_cover_path
 from utils.subscription.library import LocalLibraryStore
 from variables import SPIDERS
@@ -181,7 +182,7 @@ class SubscribeCard(QFrame):
         self.folder_btn.setFixedSize(QSize(*CARD_ACTION_SIZE))
         self.folder_btn.setIconSize(QSize(*CARD_ACTION_ICON))
         self.folder_btn.setEnabled(bool(self._local_path))
-        self.folder_btn.setToolTip("打开本地目录" if self._local_path else "本地目录不可用")
+        self.folder_btn.setToolTip(t("打开本地目录") if self._local_path else t("本地目录不可用"))
         self.folder_btn.clicked.connect(self._open_folder)
 
         self.link_btn = ToolButton(self.cover_label)
@@ -190,7 +191,7 @@ class SubscribeCard(QFrame):
         self.link_btn.setFixedSize(QSize(*CARD_ACTION_SIZE))
         self.link_btn.setIconSize(QSize(*CARD_ACTION_ICON))
         self.link_btn.setEnabled(bool(self._site_url))
-        self.link_btn.setToolTip("打开源站" if self._site_url else "源站链接不可用")
+        self.link_btn.setToolTip(t("打开源站") if self._site_url else t("源站链接不可用"))
         self.link_btn.clicked.connect(self._open_site)
 
         # ComfyJobCard delBtn: red DELETE icon, top-right chip row (rightmost).
@@ -199,7 +200,7 @@ class SubscribeCard(QFrame):
         self.del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.del_btn.setFixedSize(QSize(*CARD_ACTION_SIZE))
         self.del_btn.setIconSize(QSize(*CARD_ACTION_ICON))
-        self.del_btn.setToolTip("取消订阅并移除本地收藏")
+        self.del_btn.setToolTip(t("取消订阅并移除本地收藏"))
         self.del_btn.clicked.connect(self._on_delete_clicked)
 
         self._apply_action_chrome()

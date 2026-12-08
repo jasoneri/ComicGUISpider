@@ -395,9 +395,11 @@ class BrowserRequestInterceptor(QWebEngineUrlRequestInterceptor):
             if not raw:
                 return False
             parsed = urlsplit(raw if "://" in raw else f"https://{raw}")
+            normalized_path = _normalize_browser_path(parsed.path)
+            allowed_paths = (self._monitor_vote_page_path, f"/en{self._monitor_vote_page_path}")
             return (
                 _normalize_browser_origin(raw) in self._monitor_vote_allowed_origins
-                and _normalize_browser_path(parsed.path) == self._monitor_vote_page_path
+                and normalized_path in allowed_paths
             )
         if not self._monitor_vote_header_name or not self._monitor_vote_header_value:
             return False

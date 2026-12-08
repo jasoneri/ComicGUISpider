@@ -16,7 +16,7 @@ from GUI.manager.preview.manga import MangaPreviewFeature
 from GUI.manager.preview.ero import EroPreviewFeature
 from GUI.manager.preview.fix import FixPreviewFeature
 from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
-from assets import res as ori_res
+from utils.i18n import t
 from utils import curr_os, select
 from utils.website import GuiSiteRuntime
 from variables import SPIDERS, Spider
@@ -299,7 +299,7 @@ class PreviewMgr:
         active = self._active
         if not hasattr(active, "_show_online_fav"):
             self.gui.say(
-                font_color("当前站点预览类型不支持线上收藏网格", cls="theme-warning"),
+                font_color(t("当前站点预览类型不支持线上收藏网格"), cls="theme-warning"),
                 ignore_http=True,
             )
             return
@@ -318,12 +318,12 @@ class PreviewMgr:
         )
         self._active_keyword = keyword
         self._target_page = 1
-        if keyword == ori_res.GUI.local_fav:
+        if keyword == t("本地收藏"):
             self._active._show_local_fav()
             self.gui.flow_stage = GUIFlowStage.SEARCHED
             self.gui.update_search_ui(request=PreviewRequestState.Idle)
             return
-        if keyword == ori_res.GUI.online_fav and hasattr(self._active, "_show_online_fav"):
+        if keyword == t("线上收藏") and hasattr(self._active, "_show_online_fav"):
             # 线上收藏: 与右键同一 fetch 入口 → 正式网格 (manga/form/ero), 不发起 search worker
             self.gui.update_search_ui(request=PreviewRequestState.Idle)
             self.gui._fetch_online_favorites()
@@ -388,7 +388,7 @@ class PreviewMgr:
             self.gui.clean_preview()
         self.gui.pageEdit.setValue(self._current_page)
         self.gui.update_search_ui(request=PreviewRequestState.Idle)
-        self.gui.say(f"<br>{'✈' * 15}<br>{font_color(ori_res.SPIDER.SayToGui.frame_book_print_retry_tip, cls='theme-err', size=4)}", 
+        self.gui.say(f"<br>{'✈' * 15}<br>{font_color(t('什么意思？唔……就是你搜的在放✈(飞机)<br>翻页的话就是这页之后没列表了，非翻页的话看看浏览器链接是否也没 / 重开换种姿势再搜'), cls='theme-err', size=4)}", 
                      ignore_http=True)
 
     def _on_search_done(self, generation, _keyword, site_index, books):

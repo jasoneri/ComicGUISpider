@@ -59,13 +59,13 @@ from qfluentwidgets import (
     TransparentToggleToolButton,
 )
 
-from assets import res
 from GUI.core import notify
 from GUI.core.theme import theme_mgr
 from GUI.core.timer import safe_single_shot
 from utils import conf
 import utils.config as _cfg_mod
 from utils.config.qc import cgs_cfg
+from utils.i18n import t
 from utils.website.preprocess import site_db_path
 from variables import DEFAULT_COMPLETER, Spider
 
@@ -77,6 +77,17 @@ TAG_MARK_COLORS: tuple[tuple[str, str], ...] = (
     ("蓝", "#3b82f6"),
     ("紫", "#a855f7"),
 )
+
+
+def _tag_mark_color_options() -> tuple[tuple[str, str], ...]:
+    return (
+        (t("无色"), ""),
+        (t("红"), "#ef4444"),
+        (t("橙"), "#f59e0b"),
+        (t("绿"), "#22c55e"),
+        (t("蓝"), "#3b82f6"),
+        (t("紫"), "#a855f7"),
+    )
 
 
 def _hitomi_mark_colors(is_dark: bool | None = None) -> tuple[str, str, str]:
@@ -205,7 +216,7 @@ class TagMarkEditorDialog(QDialog):
         super().__init__(parent)
         self.tag = str(tag)
         self.setObjectName("HitomiTagMarkDialog")
-        self.setWindowTitle(f"编辑标签 · {self.tag}")
+        self.setWindowTitle(t("编辑标签 · %s", self.tag))
         self.setModal(True)
         self.setMinimumWidth(320)
 
@@ -216,9 +227,9 @@ class TagMarkEditorDialog(QDialog):
 
         status_row = QHBoxLayout()
         status_row.setSpacing(8)
-        self.follow_btn = TransparentTogglePushButton("关注", self)
+        self.follow_btn = TransparentTogglePushButton(t("关注"), self)
         self.follow_btn.setObjectName("HitomiTagFollowBtn")
-        self.block_btn = TransparentTogglePushButton("屏蔽", self)
+        self.block_btn = TransparentTogglePushButton(t("屏蔽"), self)
         self.block_btn.setObjectName("HitomiTagBlockBtn")
         self.follow_btn.toggled.connect(self._on_follow_toggled)
         self.block_btn.toggled.connect(self._on_block_toggled)
@@ -232,7 +243,7 @@ class TagMarkEditorDialog(QDialog):
         self.color_group = QButtonGroup(self)
         self.color_group.setExclusive(True)
         self.color_buttons: dict[str, TransparentTogglePushButton] = {}
-        for label, hex_val in TAG_MARK_COLORS:
+        for label, hex_val in _tag_mark_color_options():
             btn = TransparentTogglePushButton(label, self)
             btn.setCheckable(True)
             self.color_group.addButton(btn)
@@ -242,9 +253,9 @@ class TagMarkEditorDialog(QDialog):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        self.clear_btn = PushButton("清除", self)
+        self.clear_btn = PushButton(t("清除"), self)
         self.clear_btn.clicked.connect(self._clear_all)
-        self.save_btn = PrimaryPushButton("保存", self)
+        self.save_btn = PrimaryPushButton(t("保存"), self)
         self.save_btn.clicked.connect(self.accept)
         btn_row.addWidget(self.clear_btn)
         btn_row.addStretch(1)
@@ -476,18 +487,18 @@ class HitomiInterface(QWidget):
 
         # order toggle 行：两图标 toggle 右对齐
         self.removeBtn = TransparentToggleToolButton(FIF.REMOVE_FROM, self.filter_card)
-        self.removeBtn.setToolTip(res.GUI.Tools.hitomi_tip_remove)
+        self.removeBtn.setToolTip(t("不使用tags，将强制使用排序"))
         self.removeBtn.clicked.connect(self.toggle_remove)
         self.orderbyBtn = TransparentToggleToolButton(FIF.SCROLL, self.filter_card)
-        self.orderbyBtn.setToolTip(res.GUI.Tools.hitomi_tip_orderby)
+        self.orderbyBtn.setToolTip(t("[date:added] 无tag时等于index，有tag时相当于默认排序"))
         self.orderbyBtn.clicked.connect(self.toggle_orderby)
         order_row = QHBoxLayout()
         order_row.setContentsMargins(0, 0, 0, 0)
         order_row.setSpacing(6)
-        self.syncFollowPresetBtn = PushButton(FIF.PIN, "关注词写入预设", self.filter_card)
+        self.syncFollowPresetBtn = PushButton(FIF.PIN, t("关注词写入预设"), self.filter_card)
         self.syncFollowPresetBtn.setObjectName("HitomiSyncFollowPresetBtn")
         self.syncFollowPresetBtn.clicked.connect(self.sync_followed_tags_to_presets)
-        self.applyBlockedCheck = CheckBox("应用屏蔽词 (-tag)", self.filter_card)
+        self.applyBlockedCheck = CheckBox(t("应用屏蔽词 (-tag)"), self.filter_card)
         self.applyBlockedCheck.setObjectName("HitomiApplyBlockedCheck")
         self.applyBlockedCheck.setChecked(True)
         self.applyBlockedCheck.stateChanged.connect(lambda _s: self.update_output())
@@ -497,7 +508,7 @@ class HitomiInterface(QWidget):
         order_row.addWidget(self.applyBlockedCheck)
         order_row.addWidget(self.tag_sync_status)
         order_row.addStretch(1)
-        self.resetFilterBtn = PushButton(FIF.BROOM, "重置筛选", self.filter_card)
+        self.resetFilterBtn = PushButton(FIF.BROOM, t("重置筛选"), self.filter_card)
         self.resetFilterBtn.setObjectName("HitomiResetFilterBtn")
         self.resetFilterBtn.clicked.connect(self.reset_filters)
         order_row.addWidget(self.resetFilterBtn)
@@ -591,21 +602,21 @@ class HitomiInterface(QWidget):
         row1.addStretch(1)
         row1.addWidget(self.output_count)
 
-        self.markTagBtn = PushButton(FIF.TAG, "标记", self.action_bar)
+        self.markTagBtn = PushButton(FIF.TAG, t("标记"), self.action_bar)
         self.markTagBtn.setObjectName("HitomiMarkTagBtn")
-        self.markTagBtn.setAccessibleName("标记标签")
+        self.markTagBtn.setAccessibleName(t("标记标签"))
         self.markTagBtn.clicked.connect(lambda _checked=False: self.open_tag_mark_editor())
         self.copyBtn = ToolButton(FIF.COPY)
         self.copyBtn.clicked.connect(self.copy_path)
         self.searchDownToolBtn = DropDownToolButton(FIF.SEARCH)
-        self.searchDownToolBtn.setToolTip(res.GUI.Tools.hitomi_tip_search)
+        self.searchDownToolBtn.setToolTip(t("在网站中搜索选中的tag"))
         self.globe_menu = RoundMenu(parent=self)
         self.set_globe_menu()
         self.svBtn = PrimaryToolButton(FIF.SAVE)
-        self.svBtn.setToolTip(res.GUI.Tools.hitomi_tip_sv)
+        self.svBtn.setToolTip(t("保存到预设"))
         self.svBtn.clicked.connect(self.save)
         self.sendBtn = PrimaryToolButton(FIF.SEND, self)
-        self.sendBtn.setToolTip(res.GUI.Tools.hitomi_tip_send)
+        self.sendBtn.setToolTip(t("发送到输入框"))
         self.sendBtn.clicked.connect(self.send)
         row2 = QHBoxLayout()
         row2.setContentsMargins(0, 0, 0, 0)
@@ -677,16 +688,16 @@ class HitomiInterface(QWidget):
         follow_hex, block_hex, neutral_hex = _hitomi_mark_colors()
         badge_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         if status == "follow":
-            badge_item.setText("★ 关注")
+            badge_item.setText(t("★ 关注"))
             badge_item.setForeground(QColor(color or follow_hex))
         elif status == "block":
-            badge_item.setText("⊘ 屏蔽")
+            badge_item.setText(t("⊘ 屏蔽"))
             badge_item.setForeground(QColor(color or block_hex))
         elif color:
-            badge_item.setText("● 标色")
+            badge_item.setText(t("● 标色"))
             badge_item.setForeground(QColor(color))
         else:
-            badge_item.setText("标记")
+            badge_item.setText(t("标记"))
             badge_item.setForeground(QColor(neutral_hex))
 
     def _refresh_tag_mark_theme(self, _theme=None) -> None:
@@ -735,7 +746,7 @@ class HitomiInterface(QWidget):
         """
         mark_map = marks or {}
         model = QStandardItemModel()
-        model.setHorizontalHeaderLabels(["tag", "num", "标记"])
+        model.setHorizontalHeaderLabels(["tag", "num", t("标记")])
         for entry in tmp_map:
             tag_item = QStandardItem(entry)
             scoped = TagMarkStore.scoped_key(entry, category) if category else entry
@@ -839,7 +850,7 @@ class HitomiInterface(QWidget):
         """Sync all 'follow' Hitomi tags into Hitomi completer presets and cgs_cfg state."""
         tokens = self.followed_search_tokens()
         if not tokens:
-            self.tag_sync_status.setText("暂无已关注标签")
+            self.tag_sync_status.setText(t("暂无已关注标签"))
             return []
         existing = list(conf.completer.get(Spider.HITOMI, DEFAULT_COMPLETER.get(Spider.HITOMI) or []))
         for token in reversed(tokens):
@@ -853,7 +864,7 @@ class HitomiInterface(QWidget):
         ui_state["followed_presets"] = list(tokens)
         cgs_cfg.hitomiUiState.value = ui_state
         cgs_cfg.save()
-        self.tag_sync_status.setText(f"已同步 {len(tokens)} 个关注预设")
+        self.tag_sync_status.setText(t("已同步 %s 个关注预设", len(tokens)))
         return tokens
 
     def reset_filters(self) -> None:
@@ -937,7 +948,7 @@ class HitomiInterface(QWidget):
         self.gui.searchinput.setText(self.output_mgr.actual)
         notify.show(
             "success",
-            title='', content=res.GUI.Tools.hitomi_info_sended,
+            title='', content=t("已发送到搜索框，程序最适配urlencode值无需担心"),
             orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
             duration=4000, parent=self.gui.showArea
         )
@@ -950,7 +961,7 @@ class HitomiInterface(QWidget):
         QApplication.clipboard().setText(self.output_mgr.actual)
         notify.show(
             "success",
-            title='', content=res.GUI.Tools.hitomi_info_copied,
+            title='', content=t("已复制，注意为 urldecode"),
             orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_LEFT,
             duration=4000, parent=self
         )
@@ -965,7 +976,7 @@ class HitomiInterface(QWidget):
         conf.update()
         notify.show(
             "success",
-            title='', content=res.GUI.Tools.hitomi_info_sved,
+            title='', content=t("已保存 urlencode 后的值到预设之首"),
             orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_LEFT,
             duration=4000, parent=self
         )
@@ -973,7 +984,7 @@ class HitomiInterface(QWidget):
     def set_globe_menu(self):
         self.globe_menu.clear()
         sites = [
-            ('https://mzh.moegirl.org/index.php?search=', '萌娘百科'),
+            ('https://mzh.moegirl.org/index.php?search=', t("萌娘百科")),
             ('https://myanimelist.net/search/all?q=', 'MyAnimeList'),
             ('https://www.anime-planet.com/', 'Anime-Planet'),
             ('https://danbooru.donmai.us/posts?tags=', 'Danbooru'),

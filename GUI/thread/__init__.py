@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from utils.redViewer_tools import ScanContext
 from utils.website.info import InfoMinix
-from assets import res
+from utils.i18n import t
 from deploy.update import Proj
 from GUI.core.font import font_color
 from utils.protocol import JobAcceptedEvent, LogEvent, ProcessStateEvent, TasksObjEvent, BarProgressEvent, JobFinishedEvent, ErrorEvent, BackoffEvent
@@ -48,7 +48,7 @@ class ClipTasksThread(QThread):
                         self.info_signal.emit(book)
                         return _idx, book
                     except Exception as e:
-                        err_msg = rf"{res.GUI.Clip.get_info_error}({url}): [{type(e).__name__}] {str(e)}"
+                        err_msg = rf"{t('获取信息失败')}({url}): [{type(e).__name__}] {str(e)}"
                         self.gui.log.exception(e)
                         self.gui.say(font_color(err_msg + '<br>', cls='theme-err'), ignore_http=True)
                         return _idx, None
@@ -86,8 +86,8 @@ class ClipTasksThread(QThread):
         self.total = total
         if not total:
             self.total_signal.emit({})
-            self.gui.say(font_color(res.GUI.Clip.all_fail, cls='theme-err'), ignore_http=True)
-            self.gui.say(font_color(rf"<br>{res.GUI.Clip.view_log} [{conf.log_path}\GUI.log]", cls='theme-err', size=3))
+            self.gui.say(font_color(t("没有一个成功的任务，如http错误请更新配置如代理/cookies后重新运行此功能，若总是失败提issue"), cls='theme-err'), ignore_http=True)
+            self.gui.say(font_color(rf"<br>{t('在日志文件查看详细报错堆栈')} [{conf.log_path}\GUI.log]", cls='theme-err', size=3))
         else:
             self.msleep(1200 if len(self.total) == 1 else 350)
             self.check_condition_and_run_js()

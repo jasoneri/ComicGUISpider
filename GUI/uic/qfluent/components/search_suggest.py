@@ -33,7 +33,8 @@ from qfluentwidgets.common.style_sheet import updateDynamicStyle
 
 from GUI.core.theme import theme_mgr
 from GUI.core.theme.qss_template import read_templated_qss_tokens, render_templated_qss_section
-from utils import conf, ori_path
+from utils import ori_path
+from utils.i18n import t
 from utils.site_search_help import get_site_search_help, resolve_site_help_key
 
 _ROW_HEIGHT = 33
@@ -92,8 +93,6 @@ class SearchSuggestMenu(RoundMenu):
         panel_layout.setContentsMargins(0, 0, 0, 0)
         panel_layout.setSpacing(0)
 
-        is_en = conf.lang == "en_US"
-
         self.pivot_host = QWidget(self._panel)
         self.pivot_host.setObjectName("searchSuggestPivotHost")
         pivot_layout = QHBoxLayout(self.pivot_host)
@@ -102,8 +101,8 @@ class SearchSuggestMenu(RoundMenu):
         self.pivot = Pivot(self.pivot_host)
         self.pivot.setFocusPolicy(Qt.NoFocus)
         self.pivot.setFixedHeight(34)
-        hist_item = self.pivot.addItem("history", "History" if is_en else "搜索历史")
-        preset_item = self.pivot.addItem("presets", "Presets" if is_en else "搜索预设")
+        hist_item = self.pivot.addItem("history", t("搜索历史"))
+        preset_item = self.pivot.addItem("presets", t("搜索预设"))
         self.pivot.setItemFontSize(14)
         for item in (hist_item, preset_item):
             if item is not None:
@@ -136,12 +135,12 @@ class SearchSuggestMenu(RoundMenu):
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(6)
         self.preset_title_label = StrongBodyLabel(
-            "Current Site Presets" if is_en else "当前站点搜索预设",
+            t("当前站点搜索预设"),
             self.preset_page,
         )
         self.add_preset_btn = TransparentPushButton(
             FluentIcon.ADD,
-            "Add Current" if is_en else "加入当前词",
+            t("加入当前词"),
             self.preset_page,
         )
         self.add_preset_btn.setObjectName("searchHelpAddPresetBtn")
@@ -160,7 +159,7 @@ class SearchSuggestMenu(RoundMenu):
         preset_layout.addLayout(self._preset_bar_holder)
 
         self.preset_empty_label = CaptionLabel(
-            "No presets for this site yet" if is_en else "当前站点暂无搜索预设",
+            t("当前站点暂无搜索预设"),
             self.preset_page,
         )
         preset_layout.addWidget(self.preset_empty_label)
@@ -171,11 +170,11 @@ class SearchSuggestMenu(RoundMenu):
         preset_layout.addWidget(self._preset_divider)
 
         self.syntax_title_label = StrongBodyLabel(
-            "Search Syntax Quick Reference" if is_en else "搜索语法速查",
+            t("搜索语法速查"),
             self.preset_page,
         )
         self.syntax_subtitle_label = CaptionLabel(
-            "Click any example to fill the search box" if is_en else "点击任一示例直接填入搜索框",
+            t("点击任一示例直接填入搜索框"),
             self.preset_page,
         )
         preset_layout.addWidget(self.syntax_title_label)
@@ -271,13 +270,10 @@ class SearchSuggestMenu(RoundMenu):
         if key != self._last_syntax_key or not self._syntax_buttons:
             self._last_syntax_key = key
             examples = get_site_search_help(site)
-            is_en = conf.lang == "en_US"
-            if is_en:
-                title_suffix = "General" if key == "default" else key
-                self.syntax_title_label.setText(f"Search Syntax · {title_suffix}")
-            else:
-                title_suffix = "通用语法" if key == "default" else key
-                self.syntax_title_label.setText(f"搜索语法速查 · {title_suffix}")
+            title_suffix = t("通用语法") if key == "default" else key
+            self.syntax_title_label.setText(
+                t("搜索语法速查 · %s", title_suffix)
+            )
 
             for btn in self._syntax_buttons:
                 self._syntax_items_layout.removeWidget(btn)
@@ -299,7 +295,7 @@ class SearchSuggestMenu(RoundMenu):
         if self._preset_bar is not None:
             if site_idx > 0:
                 if presets is not None:
-                    sig = (site_idx, tuple(str(t).strip() for t in presets if str(t).strip()))
+                    sig = (site_idx, tuple(str(term).strip() for term in presets if str(term).strip()))
                     if sig != self._last_preset_sig or tuple(self._preset_bar.chip_terms()) != sig[1]:
                         self._preset_bar.set_site_presets(site_idx, presets)
                         self._last_preset_sig = (site_idx, tuple(self._preset_bar.chip_terms()))

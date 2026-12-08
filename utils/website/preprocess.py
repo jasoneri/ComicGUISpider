@@ -7,8 +7,7 @@ import typing as t
 
 import httpx
 
-from assets import res
-from utils import conf, ori_path
+from utils import conf, i18n, ori_path
 from utils.core import ManagedAsset
 from utils.network.doh import build_http_transport
 from variables import Spider
@@ -245,7 +244,7 @@ async def _preprocess_ehentai(gui_site_runtime: "GuiSiteRuntime", *, conf_state=
     cookies_ready = bool(conf_state.cookies.get("ehentai"))
     if not cookies_ready:
         return PreprocessResult(ready=False, block_search=True,
-            messages=(_message("error", res.EHentai.COOKIES_NOT_SET, channel="infobar"),),
+            messages=(_message("error", i18n.t("访问 exhentai 必须设置`cookies-eh`"), channel="infobar"),),
             state_flags={"cookies_ready": False, "access_ready": False})
 
     verified_runtime = await PreprocessRuntimeProbe(gui_site_runtime).verified_runtime()
@@ -253,7 +252,7 @@ async def _preprocess_ehentai(gui_site_runtime: "GuiSiteRuntime", *, conf_state=
     provider_domain = gui_site_runtime.provider_cls.domain
     if verified_runtime is None:
         return PreprocessResult(ready=False, block_search=True,
-            messages=(_message("error", res.EHentai.ACCESS_FAIL, channel="custom", url=provider_index, url_name=gui_site_runtime.name),),
+            messages=(_message("error", i18n.t("当前`cookies-eh`或`配置代理`或`全局代理`等环境无法访问<br>请前往网站访问排查（尚不支持该网站墙内直连）"), channel="custom", url=provider_index, url_name=gui_site_runtime.name),),
             state_flags={"cookies_ready": True, "access_ready": False})
 
     attach_runtime_action = _action("attach_ehentai_runtime", runtime=verified_runtime)
@@ -278,7 +277,7 @@ async def _preprocess_test_index(gui_site_runtime: "GuiSiteRuntime") -> Preproce
     if not access_ready:
         return PreprocessResult(
             ready=False, block_search=True,
-            messages=(_message("error", "", channel="custom", text_key="ACCESS_FAIL", 
+            messages=(_message("error", i18n.t("当前`配置代理`或`全局代理`等环境无法访问<br>请前往网站访问排查（尚不支持该网站墙内直连）"), channel="custom",
                 url=gui_site_runtime.provider_cls.index, url_name=gui_site_runtime.name),),
             state_flags={"access_ready": False},
         )
@@ -312,7 +311,7 @@ class SiteDatabasePreprocess:
         if access_ready:
             self.messages.append(_message("success", f"<br>✅ {self.name} access pass"))
         else:
-            self.messages.append(_message("error", "", channel="custom", text_key="ACCESS_FAIL",
+            self.messages.append(_message("error", i18n.t("当前`配置代理`或`全局代理`等环境无法访问<br>请前往网站访问排查（尚不支持该网站墙内直连）"), channel="custom",
                 url=self.gui_site_runtime.provider_cls.index, url_name=self.gui_site_runtime.name))
 
         asset_result = await self.asset_cache.ensure()

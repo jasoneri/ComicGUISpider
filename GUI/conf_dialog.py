@@ -19,10 +19,10 @@ from qfluentwidgets import (
 )
 import uncurl
 
-from assets import res
-from variables import SPIDERS, SPIDERS_LABELS, COOKIES_PLACEHOLDER, COOKIES_SUPPORT, LANG, CGS_DOC
+from variables import SPIDERS, SPIDERS_LABELS, COOKIES_PLACEHOLDER, COOKIES_SUPPORT, LANG, CGS_DOC, cgs_doc_url
 from utils import conf, convert_punctuation as cp, exc_p, curr_os, ori_path
 from utils.config.rule import CgsRuleMgr
+from utils.i18n import t
 from GUI.thread import ProjUpdateThread
 from GUI.uic.conf_dia import Ui_Dialog as Ui_ConfDialog
 from GUI.manager import Updater
@@ -42,7 +42,7 @@ from GUI.uic.qfluent.components.cookie_card import CookieCardWidget, CookieCardF
 
 class SvPathCard(PushSettingCard):
     def __init__(self, parent=None):
-        super().__init__(res.GUI.Uic.sv_path_desc_tip, FIF.DOWNLOAD, res.GUI.Uic.sv_path_desc, "D:/Comic", parent)
+        super().__init__(t("选择目录"), FIF.DOWNLOAD, t("存储路径"), "D:/Comic", parent)
         self.conf_dia = parent
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.titleLabel.setMinimumWidth(68)
@@ -60,7 +60,7 @@ class SvPathCard(PushSettingCard):
         self.clicked.connect(self._onSelectFolder)
 
     def _onSelectFolder(self):
-        folder = QFileDialog.getExistingDirectory(self, res.GUI.Uic.sv_path_desc_tip)
+        folder = QFileDialog.getExistingDirectory(self, t("选择目录"))
         if folder:
             wanted_p = pathlib.Path(folder)
             cgs_path = exc_p
@@ -68,8 +68,8 @@ class SvPathCard(PushSettingCard):
             drive_flag = len(wanted_p.parts) == 1 and wanted_p.drive
             if cgs_flag or drive_flag:
                 notify.show(
-                    "error", title="", content=res.GUI.Uic.confDia_svPathWarning, parent=self.conf_dia,
-                    url=f"{CGS_DOC}/config/#配置项-对应-yml-字段", url_name="conf desc",
+                    "error", title="", content=t("设置存储路径失败，点击右侧查阅规则"), parent=self.conf_dia,
+                    url=cgs_doc_url("/config/#配置项-对应-yml-字段", en_path="/config/#config-fields"), url_name="conf desc",
                     position=InfoBarPosition.TOP, duration=-1, icon=InfoBarIcon.ERROR)
                 return
             self.setContent(folder)
@@ -138,25 +138,25 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.langBox.setCurrentIndex(-1)
         self.pypiSourceBox = ComboBox(Dialog)
         self.pypiSourceBox.setObjectName("pypiSourceBox")
-        _translate = QtCore.QCoreApplication.translate
-        self.label_2.setText(_translate("Dialog", res.GUI.Uic.confDia_labelLogLevel))
-        self.label_4.setText(_translate("Dialog", res.GUI.Uic.confDia_labelProxy))
-        self.label_completer.setText(_translate("Dialog", res.GUI.Uic.confDia_labelPreset))
-        self.clip_read_numLabel.setText(_translate("Dialog", res.GUI.Uic.confDia_labelClipNum))
-        self.dledHandleLabel.setText(_translate("Dialog", res.GUI.Uic.confDia_dledHandle))
-        self.concurr_numLabel.setText(_translate("Dialog", res.GUI.Uic.confDia_labelConcurrNum))
+        Dialog.setWindowTitle(t("配置"))
+        self.label_2.setText(t("日志等级"))
+        self.label_4.setText(t("代理"))
+        self.label_completer.setText(t("预设"))
+        self.clip_read_numLabel.setText(t("读取条数"))
+        self.dledHandleLabel.setText(t("后处理"))
+        self.concurr_numLabel.setText(t("并发数"))
         self.pypiSourceBox.addItem("")
         self.pypiSourceBox.addItem("")
         self.pypiSourceBox.addItem("")
         self.pypiSourceBox.addItem("")
-        self.pypiSourceBox.setItemText(0, _translate("Dialog", "pypi"))
-        self.pypiSourceBox.setItemText(1, _translate("Dialog", "清华源"))
-        self.pypiSourceBox.setItemText(2, _translate("Dialog", "阿里源"))
-        self.pypiSourceBox.setItemText(3, _translate("Dialog", "华为源"))
+        self.pypiSourceBox.setItemText(0, "pypi")
+        self.pypiSourceBox.setItemText(1, t("清华源"))
+        self.pypiSourceBox.setItemText(2, t("阿里源"))
+        self.pypiSourceBox.setItemText(3, t("华为源"))
         self.dledHandleBox.addItem("")
         self.dledHandleBox.addItem("")
-        self.dledHandleBox.setItemText(0, _translate("Dialog", "-"))
-        self.dledHandleBox.setItemText(1, _translate("Dialog", ".cbz"))
+        self.dledHandleBox.setItemText(0, "-")
+        self.dledHandleBox.setItemText(1, ".cbz")
         self.dledHandleBox.setCurrentIndex(0)
         
         for k, ui_key in LANG.items():
@@ -181,7 +181,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.cookieCard.hide()
         self.cookiesEdit.textChanged.connect(self._sync_cookie_card)
         self.cookieFlyoutBtn.clicked.connect(self._open_cookie_flyout)
-        tip = QtCore.QCoreApplication.translate("Dialog", F"idx corresponds/序号对应：\n{json.dumps(SPIDERS)}")
+        tip = t("序号对应：%s", f"\n{json.dumps(SPIDERS)}")
         self.completerEdit.setToolTip(tip)
         self.label_completer.setToolTip(tip)
 
@@ -204,7 +204,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.dohController = DoHButtonController(self.dohBtn, parent=self)
 
     def insert_btn(self):
-        self.clipDbBtn = PrimaryPushButton(FIF.FOLDER_ADD, res.GUI.Uic.confDia_labelClipDb)
+        self.clipDbBtn = PrimaryPushButton(FIF.FOLDER_ADD, t("剪贴板db"))
         self.clipDbBtn.setMinimumWidth(max(108, self.clipDbBtn.sizeHint().width()))
         self.clipLayout.setSpacing(8)
         self.clipLayout.insertWidget(0, self.clipDbBtn)
@@ -220,37 +220,37 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             sp = self.bottom_btn_horizontalLayout.itemAt(i).spacerItem()
             if sp is not None:
                 sp.changeSize(4, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
-        self.descBtn = PrimarySplitPushButton(FIF.LIBRARY, res.GUI.Uic.confDia_descBtn, self)
+        self.descBtn = PrimarySplitPushButton(FIF.LIBRARY, t("使用手册"), self)
         self.descBtn.setSizePolicy(QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed))
         self.descBtn.setMaximumHeight(32)
         self.desc_menu = RoundMenu(parent=self)
         self.desc_menu.addAction(Action(
             FIF.HOME,
-            res.GUI.Uic.confDia_guideMain,
+            t("回放指引 · 主界面"),
             triggered=self._replay_main_tour,
         ))
         self.desc_menu.addAction(Action(
             FIF.SETTING,
-            res.GUI.Uic.confDia_guideConf,
+            t("回放指引 · 配置窗"),
             triggered=lambda: self.start_tour(replay=True),
         ))
         self.desc_menu.addAction(Action(
             FIF.GLOBE,
-            res.GUI.Uic.confDia_guideBrowser,
+            t("回放指引 · 预览窗"),
             triggered=self._replay_browser_tour,
         ))
         self.desc_menu.addAction(Action(
             FIF.APPLICATION,
-            res.GUI.Uic.confDia_guideTool,
+            t("回放指引 · 工具箱"),
             triggered=self._replay_tool_tour,
         ))
         self.descBtn.setFlyout(self.desc_menu)
-        self.updateBtn = PushButton(FIF.UPDATE, res.GUI.Uic.confDia_updateBtn)
+        self.updateBtn = PushButton(FIF.UPDATE, t("检查更新"))
         self.updateBtn.setSizePolicy(QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed))
         self.updateBtn.setMaximumSize(QtCore.QSize(110, 32))
-        self.monitorBtn = PushButton(CgsIcon.CONFIG_MONITOR, res.GUI.Uic.confDia_monitorBtn)
-        self.supportBtn = TransparentPushButton(FIF.GAME, res.GUI.Uic.confDia_supportBtn)
-        self.siteChoiceBtn = TransparentPushButton(FIF.VIEW, res.GUI.Uic.confDia_siteChoiceBtn)
+        self.monitorBtn = PushButton(CgsIcon.CONFIG_MONITOR, t("状态"))
+        self.supportBtn = TransparentPushButton(FIF.GAME, t("潘多拉之盒"))
+        self.siteChoiceBtn = TransparentPushButton(FIF.VIEW, t("选站显隐"))
         self.serverModeBtn = TransparentPushButton(FIF.MINIMIZE, "CGS Server")
 
         self.bottom_btn_horizontalLayout.insertWidget(0, self.supportBtn)
@@ -278,17 +278,16 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.siteStatusLine.hide()
         self.clearSiteStatusBtn.hide()
 
-        is_en = getattr(conf, "lang", "zh_CN") == "en_US"
         self.compactHeaderBtn = TogglePushButton(
-            FIF.LAYOUT, "Compact Mini Deck" if is_en else "紧凑悬浮舱", self
+            FIF.LAYOUT, t("紧凑悬浮舱"), self
         )
         self.compactHeaderBtn.setObjectName("compactHeaderBtn")
         self.groupBySiteBtn = TogglePushButton(
-            FIF.APPLICATION, "Group by Site" if is_en else "任务面板按站点分组", self
+            FIF.APPLICATION, t("任务面板按站点分组"), self
         )
         self.groupBySiteBtn.setObjectName("groupBySiteBtn")
 
-        self.advBtn = TransparentPushButton(FIF.MORE, res.GUI.Uic.confDia_show_adv_settings, self)
+        self.advBtn = TransparentPushButton(FIF.MORE, t("点击展开其他设置"), self)
         self._adv_content = ExpandSettings(self)
         self.expandLayout.insertWidget(0, self.advBtn)
         self.expandLayout.addWidget(self._adv_content)
@@ -301,7 +300,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
 
     def bind_logic(self):
         def _open_docs(_p=""):
-            self.gui.open_url_by_browser(f"{CGS_DOC}{_p}")
+            self.gui.open_url_by_browser(cgs_doc_url(_p))
         self.descBtn.clicked.connect(lambda: _open_docs(""))
         self.monitorBtn.clicked.connect(lambda: _open_docs("/deploy/monitor"))
         self.logPathBtn.clicked.connect(lambda: curr_os.open_folder(ori_path.joinpath("log")))
@@ -334,7 +333,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         def _tip_lang_change(idx):
             if self.langBox.itemData(idx) != conf.lang:
                 notify.show(
-                    "success", title="", content=res.GUI.ui_lang_need_reboot,
+                    "success", title="", content=t("⚠️ui语言设置需保存配置并关闭程序后重启才生效"),
                     position=InfoBarPosition.TOP,
                     duration=5000, parent=self
                 )
@@ -352,7 +351,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
 
             match n_dledHandle:
                 case ".cbz":
-                    _meta_tip = res.GUI.Uic.confDia_n_dledHandle
+                    _meta_tip = t("适配平台例如：ComicRack, Komga, kavita\n保存并重置搜索后生效")
                 case _:
                     _meta_tip = ""
             if _meta_tip:
@@ -370,22 +369,17 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
                     position=InfoBarPosition.TOP,
                     duration=4000, parent=self
                 )
-        self.isDeduplicate.toggled.connect(partial(_tip_on, tip_content=res.GUI.Uic.confDia_tip_deduplicate_on))
-        self.addUuid.toggled.connect(partial(_tip_on, tip_content=res.GUI.Uic.confDia_tip_adduuid_on))
-        self.kbShowDhb.checkedChanged.connect(partial(_tip_on, tip_content=res.GUI.Uic.confDia_tip_kbshowdhb_on))
+        self.isDeduplicate.toggled.connect(partial(_tip_on, tip_content=t("「去重模式」需保存并重置搜索后生效")))
+        self.addUuid.toggled.connect(partial(_tip_on, tip_content=t("「增加标识」需保存并重置搜索后生效")))
+        self.kbShowDhb.checkedChanged.connect(partial(_tip_on, tip_content=t("「展示拷贝单行本」需保存并重置搜索后生效\n注意章节选择时的序号变化")))
         def _on_compact_header(checked: bool):
             cgs_cfg.compactHeader.value = bool(checked)
             cgs_cfg.save()
             if hasattr(self.gui, "apply_compact_header"):
                 self.gui.apply_compact_header(bool(checked))
             if checked:
-                msg = (
-                    "Compact mini deck enabled"
-                    if getattr(conf, "lang", "zh_CN") == "en_US"
-                    else "已开启紧凑悬浮舱模式"
-                )
                 notify.show(
-                    "success", title="", content=msg,
+                    "success", title="", content=t("已开启紧凑悬浮舱模式"),
                     position=InfoBarPosition.TOP, duration=3000, parent=self,
                 )
 
@@ -396,13 +390,8 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             if task_mgr is not None and hasattr(task_mgr, "set_grouped"):
                 task_mgr.set_grouped(bool(checked))
             if checked:
-                msg = (
-                    "Task panel grouped by site"
-                    if getattr(conf, "lang", "zh_CN") == "en_US"
-                    else "已开启任务面板按站点分组"
-                )
                 notify.show(
-                    "success", title="", content=msg,
+                    "success", title="", content=t("已开启任务面板按站点分组"),
                     position=InfoBarPosition.TOP, duration=3000, parent=self,
                 )
 
@@ -423,7 +412,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         cgs_cfg.preprocess_verdicts.clear()
         self.refresh_site_status_btn()
         notify.show(
-            "success", title="", content=res.GUI.Uic.confDia_cleared_site_status, duration=3000, parent=self,
+            "success", title="", content=t("已清除站点预处理状态，下次选择站点将重新检测"), duration=3000, parent=self,
             position=InfoBarPosition.TOP
         )
 
@@ -551,11 +540,11 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         site = self.cookiesBox.currentText() or conf.cookies.current_type
         diag = self.cookieCard.set_raw_text(site, self.cookiesEdit.toPlainText())
         if diag.status == "ok":
-            self.cookieFlyoutBtn.setText("🟢 已就绪")
+            self.cookieFlyoutBtn.setText(t("🟢 已就绪"))
         elif diag.status == "missing":
-            self.cookieFlyoutBtn.setText("🟡 缺字段")
+            self.cookieFlyoutBtn.setText(t("🟡 缺字段"))
         else:
-            self.cookieFlyoutBtn.setText("📋 导入")
+            self.cookieFlyoutBtn.setText(t("📋 导入"))
 
     def _open_cookie_flyout(self):
         site = self.cookiesBox.currentText() or conf.cookies.current_type
@@ -659,7 +648,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
                         cookie_data = parse_cookies_text(cookies_str)
             except (SyntaxError, ValueError, AssertionError) as e:
                 self.cookiesEdit.setText("")
-                raise SyntaxError(res.GUI.cookies_copy_err)
+                raise SyntaxError(t("格式错误，请看清楚最新gif的操作重新复制"))
         else:
             cookie_data = {}
 

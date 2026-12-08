@@ -22,11 +22,9 @@ from qfluentwidgets import (
     SegmentedWidget,
 )
 
-from assets import res as ori_res
 from GUI.core import notify
 from GUI.uic.qfluent.components.in_window_dialog import InWindowModalLayer
-
-uic_res = ori_res.GUI.Uic
+from utils.i18n import t
 
 MODE_CMD = "cmd"       # 命令行
 MODE_BIN = "bin"       # 执行二进制
@@ -55,8 +53,8 @@ class CustomCellDialog(InWindowModalLayer):
         self._custom_icon = ""
         self._prev_icon_index = 0
         self.widget.setMinimumWidth(480)
-        self.yesButton.setText("创建")
-        self.cancelButton.setText("取消")
+        self.yesButton.setText(t("创建"))
+        self.cancelButton.setText(t("取消"))
 
         box = QVBoxLayout()
         box.setSpacing(10)
@@ -64,30 +62,30 @@ class CustomCellDialog(InWindowModalLayer):
 
         self.nameEdit = LineEdit()
         self.nameEdit.setClearButtonEnabled(True)
-        self.nameEdit.setPlaceholderText("例如 komga")
-        box.addLayout(self._row("名称", self.nameEdit))
+        self.nameEdit.setPlaceholderText(t("例如 komga"))
+        box.addLayout(self._row(t("名称"), self.nameEdit))
 
         self.iconBox = ComboBox()
         for icon in ICON_OPTIONS:
-            self.iconBox.addItem(Path(icon).stem or "无图标", userData=icon)
+            self.iconBox.addItem(Path(icon).stem or t("无图标"), userData=icon)
             if icon:
                 self.iconBox.setItemIcon(self.iconBox.count() - 1, QIcon(QPixmap(icon)))
-        self.iconBox.addItem("自定义图片…", userData=CUSTOM_ICON)
+        self.iconBox.addItem(t("自定义图片…"), userData=CUSTOM_ICON)
         self.iconBox.currentIndexChanged.connect(self._on_icon_changed)
-        box.addLayout(self._row("图标", self.iconBox))
+        box.addLayout(self._row(t("图标"), self.iconBox))
 
         self.modeSeg = SegmentedWidget(self)
-        self.modeSeg.addItem(routeKey=MODE_CMD, text="命令行", onClick=lambda *_: self._sync_mode())
-        self.modeSeg.addItem(routeKey=MODE_BIN, text="执行二进制", onClick=lambda *_: self._sync_mode())
+        self.modeSeg.addItem(routeKey=MODE_CMD, text=t("命令行"), onClick=lambda *_: self._sync_mode())
+        self.modeSeg.addItem(routeKey=MODE_BIN, text=t("执行二进制"), onClick=lambda *_: self._sync_mode())
         self.modeSeg.setCurrentItem(MODE_CMD)
-        box.addLayout(self._row("执行方式", self.modeSeg))
+        box.addLayout(self._row(t("执行方式"), self.modeSeg))
 
         self.cmdEdit = LineEdit()
         self.cmdEdit.setClearButtonEnabled(True)
-        self.cmdEdit.setPlaceholderText("例如 komga serve D:/komga/library")
-        box.addLayout(self._row("命令行", self.cmdEdit))
+        self.cmdEdit.setPlaceholderText(t("例如 komga serve D:/komga/library"))
+        box.addLayout(self._row(t("命令行"), self.cmdEdit))
 
-        self.binCard = PushSettingCard("选择文件", FIF.FOLDER, "执行文件", "未选择", self.widget)
+        self.binCard = PushSettingCard(t("选择文件"), FIF.FOLDER, t("执行文件"), t("未选择"), self.widget)
         self.binCard.clicked.connect(self._pick_bin)
         box.addWidget(self.binCard)
 
@@ -120,7 +118,7 @@ class CustomCellDialog(InWindowModalLayer):
         QTimer.singleShot(0, self, lambda: self._pick_custom_icon(index))
 
     def _pick_custom_icon(self, index: int):
-        file, _ = QFileDialog.getOpenFileName(self, "选择图标图片", "", IMAGE_FILTER)
+        file, _ = QFileDialog.getOpenFileName(self, t("选择图标图片"), "", IMAGE_FILTER)
         if not file:
             self.iconBox.blockSignals(True)
             self.iconBox.setCurrentIndex(self._prev_icon_index)
@@ -132,7 +130,7 @@ class CustomCellDialog(InWindowModalLayer):
         self.iconBox.setItemIcon(index, QIcon(QPixmap(file)))
 
     def _pick_bin(self):
-        file, _ = QFileDialog.getOpenFileName(self, uic_res.sv_path_desc_tip)
+        file, _ = QFileDialog.getOpenFileName(self, t("选择目录"))
         if not file:
             return
         self._bin_path = file
@@ -142,17 +140,17 @@ class CustomCellDialog(InWindowModalLayer):
     def validate(self) -> bool:
         name = self.nameEdit.text().strip()
         if not name:
-            return self._reject_form("请填写名称")
+            return self._reject_form(t("请填写名称"))
         if name in self._taken_names:
-            return self._reject_form(f"名称「{name}」已存在")
+            return self._reject_form(t("名称「%s」已存在", name))
         if self.modeSeg.currentRouteKey() == MODE_CMD:
             if not self.cmdEdit.text().strip():
-                return self._reject_form("请填写命令行")
+                return self._reject_form(t("请填写命令行"))
             self.cell_data = dict(name=name, icon=self._current_icon(), mode=MODE_CMD,
                                   cmd=self.cmdEdit.text().strip(), path="")
         else:
             if not self._bin_path:
-                return self._reject_form("请选择执行文件")
+                return self._reject_form(t("请选择执行文件"))
             self.cell_data = dict(name=name, icon=self._current_icon(), mode=MODE_BIN,
                                   cmd="", path=self._bin_path)
         return True
@@ -175,20 +173,20 @@ class CommandEditDialog(InWindowModalLayer):
         super().__init__(parent)
         self.command = ""
         self.widget.setMinimumWidth(420)
-        self.yesButton.setText("Save")
-        self.cancelButton.setText("Cancel")
+        self.yesButton.setText(t("保存"))
+        self.cancelButton.setText(t("取消"))
 
         self.edit = LineEdit()
         self.edit.setClearButtonEnabled(True)
         self.edit.setText(command)
-        self.edit.setPlaceholderText("e.g. komga serve D:/komga/library")
+        self.edit.setPlaceholderText(t("例如 komga serve D:/komga/library"))
         self.viewLayout.addWidget(self.edit)
         self.set_initial_focus_target(self.edit)
 
     def validate(self) -> bool:
         text = self.edit.text().strip()
         if not text:
-            notify.show("warning", title="", content="命令行不能为空", parent=self,
+            notify.show("warning", title="", content=t("请填写命令行"), parent=self,
                         position=InfoBarPosition.TOP, duration=2500)
             return False
         self.command = text

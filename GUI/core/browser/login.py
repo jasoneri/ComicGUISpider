@@ -9,6 +9,7 @@ from qfluentwidgets import InfoBarIcon, InfoBarPosition
 from GUI.core import notify
 from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
 from utils import conf
+from utils.i18n import t
 
 
 class LoginPhase(str, Enum):
@@ -123,8 +124,8 @@ class BrowserLoginController(QObject):
         self._wire_capture()
         self._phase = LoginPhase.Capturing
         self._window.window_mode.enter_plain_page_mode(
-            window_title="登录",
-            ensure_tooltip="保存 Cookies 并关闭浏览器",
+            window_title=t("登录"),
+            ensure_tooltip=t("保存 Cookies 并关闭浏览器"),
         )
         self._window.set_login_banner_visible(True)
         self.apply_context_menu()
@@ -224,25 +225,23 @@ class BrowserLoginController(QObject):
         required_cookies: tuple[str, ...],
     ) -> bool:
         if not cookies:
-            self._warn("未提取到 cookies，请确认已登录后再点“保存 Cookies 并关闭浏览器”")
+            self._warn(t("未提取到 cookies，请确认已登录后再点“保存 Cookies 并关闭浏览器”"))
             return False
 
         if required_cookies:
             missing = missing_required_cookies(cookies, required_cookies)
             if missing:
                 self._warn(
-                    f"登录态不完整，缺少必填 cookies: {', '.join(missing)}。"
-                    f"请确认已登录并访问站点页面获取完整登录态后再保存"
-                    f"（exhentai 需访问 exhentai.org 由服务器下发 igneous）"
+                    t(
+                        "登录态不完整，缺少必填 cookies: %s。请确认已登录并访问站点页面获取完整登录态后再保存（exhentai 需访问 exhentai.org 由服务器下发 igneous）",
+                        ", ".join(missing),
+                    )
                 )
                 return False
 
         existing = conf.cookies.get(provider_name) or {}
         if is_cookie_collection_degraded(cookies, existing):
-            self._warn(
-                f"检测到未登录状态(仅收集到 {len(cookies)} 个 cookies)，"
-                f"已保留现有完整登录态，请登录后再保存"
-            )
+            self._warn(t("检测到未登录状态(仅收集到 %s 个 cookies)，已保留现有完整登录态，请登录后再保存", len(cookies)))
             return False
 
         conf.cookies.switch(provider_name)

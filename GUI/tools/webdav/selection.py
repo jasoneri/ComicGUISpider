@@ -8,7 +8,8 @@ from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QTree
 from qfluentwidgets import (FluentIcon as FIF, InfoBarPosition, PushButton, SearchLineEdit, TogglePushButton,
                             ToolButton, TreeWidget)
 
-from .entries import (MODE_DOUJIN, STATUS_TOOLTIP, UploadState, UploadStatus, map_snapshot)
+from utils.i18n import t
+from .entries import (MODE_DOUJIN, UploadState, UploadStatus, map_snapshot, status_tooltip)
 
 
 class WebdavLibraryTree(QWidget):
@@ -37,21 +38,21 @@ class WebdavLibraryTree(QWidget):
         self._fs_checked_key = None
         self._fs_checked_keys = ()
         self._fs_checked_probe = {}
-        self.show_uploaded_btn = TogglePushButton(FIF.VIEW, "仅展示已上传书籍", self)
-        self.show_uploaded_btn.setToolTip("按书判定：书内有任一话上传记录，整本仍可见（含未上传章节）")
-        self.show_uploaded_btn.setAccessibleName("仅展示已上传书籍")
+        self.show_uploaded_btn = TogglePushButton(FIF.VIEW, t("仅展示已上传书籍"), self)
+        self.show_uploaded_btn.setToolTip(t("按书判定：书内有任一话上传记录，整本仍可见（含未上传章节）"))
+        self.show_uploaded_btn.setAccessibleName(t("仅展示已上传书籍"))
         self.filter_edit = SearchLineEdit(self)
-        self.filter_edit.setPlaceholderText("筛选漫画 / 章节")
-        self.filter_edit.setAccessibleName("筛选漫画和章节")
-        self.select_btn = PushButton(FIF.CHECKBOX, "勾选筛选结果", self)
+        self.filter_edit.setPlaceholderText(t("筛选漫画 / 章节"))
+        self.filter_edit.setAccessibleName(t("筛选漫画 / 章节"))
+        self.select_btn = PushButton(FIF.CHECKBOX, t("勾选筛选结果"), self)
         self.clear_btn = ToolButton(FIF.CLOSE, self)
-        self.clear_btn.setToolTip("清空勾选")
-        self.clear_btn.setAccessibleName("清空勾选")
+        self.clear_btn.setToolTip(t("清空勾选"))
+        self.clear_btn.setAccessibleName(t("清空勾选"))
         self.show_uploaded_btn.hide()
         self.select_btn.hide()
         self.clear_btn.hide()
         self.tree = TreeWidget(self)
-        self.tree.setHeaderLabels(["漫画 / 章节", "格式", "状态"])
+        self.tree.setHeaderLabels([t("漫画 / 章节"), t("格式"), t("状态")])
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tree.setDragEnabled(False)
@@ -90,7 +91,7 @@ class WebdavLibraryTree(QWidget):
         `fs_token` 为数据版本令牌：同一令牌的重复投影复用上轮逐条 stat 结果（R-7），
         传 None 表示每次都重做校验（一次性投影 / 测试场景）。
         """
-        self.tree.setHeaderLabels(["本子 / 章节" if mode == MODE_DOUJIN else "漫画 / 章节", "格式", "状态"])
+        self.tree.setHeaderLabels([t("本子 / 章节") if mode == MODE_DOUJIN else t("漫画 / 章节"), t("格式"), t("状态")])
         current = self.tree.currentItem()
         current_key = current.data(0, Qt.ItemDataRole.UserRole) if current else None
         current_is_group = current is not None and current.parent() is None
@@ -133,7 +134,7 @@ class WebdavLibraryTree(QWidget):
         self.tree.verticalScrollBar().setValue(scroll)
         removed = len(previous - self._checked)
         if removed:
-            notify.show("warning", title='', content=f"已移除 {removed} 项失效选择", position=InfoBarPosition.TOP,
+            notify.show("warning", title='', content=t("已移除 %s 项失效选择", removed), position=InfoBarPosition.TOP,
                             duration=4000, parent=self.window() or self)
 
     def _apply_history(self, mode, fs_token=None):
@@ -158,7 +159,7 @@ class WebdavLibraryTree(QWidget):
         except (sqlite3.Error, OSError) as exc:
             # 读库失败必须可见（E-S1）：树内即示 InfoBar.error，信号交宿主落日志；历史按空降级。
             self.history_failed.emit(str(exc))
-            notify.show("error", title='', content="上传历史读取失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content=t("上传历史读取失败，请查看日志"), position=InfoBarPosition.TOP,
                           duration=8000, parent=self.window() or self)
             self.conflicts_detected.emit(0, 0)
             return
@@ -226,11 +227,11 @@ class WebdavLibraryTree(QWidget):
             for key in self._group_entries[group_key]:
                 entry = self.entries[key]
                 state = self._statuses.get(key, UploadState(UploadStatus.PENDING))
-                item = QTreeWidgetItem([entry.title, "CBZ" if entry.kind == "cbz" else "目录",
+                item = QTreeWidgetItem([entry.title, "CBZ" if entry.kind == "cbz" else t("目录"),
                                         entry.error_text or state.text()])
                 item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
                 item.setData(0, Qt.ItemDataRole.UserRole, key)
-                item.setToolTip(2, state.reason or STATUS_TOOLTIP.get(state.status, ""))
+                item.setToolTip(2, state.reason or status_tooltip(state.status))
                 if entry.is_uploadable:
                     item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                     item.setCheckState(0, Qt.CheckState.Checked if key in self._checked else Qt.CheckState.Unchecked)
@@ -307,4 +308,4 @@ class WebdavLibraryTree(QWidget):
                 if item is None:
                     continue
                 item.setText(2, self.entries[key].error_text or state.text())
-                item.setToolTip(2, state.reason or STATUS_TOOLTIP.get(state.status, ""))
+                item.setToolTip(2, state.reason or status_tooltip(state.status))

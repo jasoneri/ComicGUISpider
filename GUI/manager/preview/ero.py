@@ -2,7 +2,7 @@ import json
 
 from PySide6.QtCore import QThreadPool
 
-from assets import res as ori_res
+from utils.i18n import t
 from utils import conf
 from utils.preview import PreviewHtml
 from utils.subscription.library import LocalLibraryStore
@@ -51,7 +51,7 @@ class EroPreviewFeature:
             book.idx = idx
         self._mgr._is_local_mode = True
         self._mgr._current_page = 1
-        self._mgr._active_keyword = ori_res.GUI.online_fav
+        self._mgr._active_keyword = t("线上收藏")
         self.publish(books)
 
     def _show_local_fav(self):
@@ -80,13 +80,13 @@ class EroPreviewFeature:
             self._mgr.follow.after_library_added(str(book_key), book)
 
     def _check_lc_completer_exists(self):
-        keyword = ori_res.GUI.local_fav
+        keyword = t("本地收藏")
         completer_list = conf.completer.get(self._mgr.site_index)
         self._fav_completer_exists = bool(completer_list and keyword in completer_list)
 
     def _ensure_local_fav_completer(self):
         idx = self._mgr.site_index
-        keyword = ori_res.GUI.local_fav
+        keyword = t("本地收藏")
         completer_list = conf.completer.get(idx)
         if completer_list is None:
             completer_list = list(DEFAULT_COMPLETER.get(idx, []))
@@ -98,7 +98,7 @@ class EroPreviewFeature:
 
     def _ensure_online_fav_completer(self):
         idx = self._mgr.site_index
-        keyword = ori_res.GUI.online_fav
+        keyword = t("线上收藏")
         completer_list = conf.completer.get(idx)
         if completer_list is None:
             completer_list = list(DEFAULT_COMPLETER.get(idx, []))

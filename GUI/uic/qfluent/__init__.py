@@ -9,8 +9,8 @@ from qfluentwidgets import (
 from qfluentwidgets.components.widgets.line_edit import CompleterMenu
 from GUI.core import notify
 from GUI.core.timer import safe_single_shot
-from assets import res as ori_res
 from utils import conf, curr_os
+from utils.i18n import t
 from variables import DEFAULT_COMPLETER, SPIDERS
 from .components import *
 
@@ -21,8 +21,6 @@ __all__ = [
     'resolve_menu_pos',
     'exec_menu_at_cursor',
 ]
-
-res = ori_res.GUI.Uic
 
 
 def resolve_menu_pos(menu, event=None, *, cursor_pos: QPoint | None = None) -> QPoint:
@@ -116,7 +114,8 @@ def _convert_menu(native_menu, menu_builder=None, icon_map=None):
     return fluent_menu
 
 
-_ANCHOR_LABELS = {'artist': '作者', 'group': '汉化组', 'series': '系列名'}
+def _anchor_labels() -> dict[str, str]:
+    return {'artist': t("作者"), 'group': t("汉化组"), 'series': t("系列名")}
 
 
 def _resolve_context_book(gui, book_key: str):
@@ -206,7 +205,7 @@ class MonkeyPatch:
             undo_action = Action(FluentIcon.CANCEL, text=self.tr("Cancel"), triggered=self.undo)
             paste_action = Action(FluentIcon.PASTE, text=self.tr("Paste"), triggered=self.paste)
             select_all_action = Action(self.tr("Select all"), triggered=self.selectAll)
-            show_completer = Action(FluentIcon.ALIGNMENT, text=self.tr(res.menu_show_completer),
+            show_completer = Action(FluentIcon.ALIGNMENT, text=t("展开预设"),
                                     triggered=_showCompleterMenu)
             if not extra_actions and not sub_menu:
                 menu.addAction(show_completer)
@@ -241,7 +240,7 @@ class MonkeyPatch:
             fluent_menu.addAction(select_all_action)
             if selected_text and site_idx > 0:
                 fluent_menu.addSeparator()
-                custom_action = Action(text="将选中文本加进预设",
+                custom_action = Action(text=t("将选中文本加进预设"),
                     triggered=lambda: MonkeyPatch.add_to_completer(selected_text, site_idx, gui))
                 fluent_menu.addAction(custom_action)
             _exec_menu(fluent_menu, event)
@@ -267,15 +266,15 @@ class MonkeyPatch:
                     browserWindow.gui.previousPageBtn.click()
 
             fluent_menu = RoundMenu(parent=web_view)
-            next_page_action = Action(FluentIcon.PAGE_RIGHT, web_view.tr(res.menu_next_page),
+            next_page_action = Action(FluentIcon.PAGE_RIGHT, t("下一页"),
                                       triggered=lambda: route_turn("next"), shortcut='Ctrl+.')
-            previous_page_action = Action(FluentIcon.PAGE_LEFT, web_view.tr(res.menu_prev_page),
+            previous_page_action = Action(FluentIcon.PAGE_LEFT, t("上一页"),
                                           triggered=lambda: route_turn("prev"), shortcut='Ctrl+,')
             fluent_menu.addAction(next_page_action)
             fluent_menu.addAction(previous_page_action)
             fluent_menu.addSeparator()
-            subscribe_text = "退出订阅选择" if browserWindow.subscription.selection_active else "订阅选择模式"
-            subscribe_mode_action = Action(CgsIcon.TOOL_RSS, web_view.tr(subscribe_text),
+            subscribe_text = t("退出订阅选择") if browserWindow.subscription.selection_active else t("订阅选择模式")
+            subscribe_mode_action = Action(CgsIcon.TOOL_RSS, subscribe_text,
                                            triggered=browserWindow.subscription.toggle_selection)
             fluent_menu.addAction(subscribe_mode_action)
 
@@ -310,7 +309,7 @@ class MonkeyPatch:
                         notify.show(
                             "warning",
                             title="",
-                            content=f"未能从「{book_name}」提取{label}",
+                            content=t("未能从「%s」提取%s", book_name, label),
                             orient=Qt.Horizontal,
                             is_closable=True,
                             position=InfoBarPosition.TOP,
@@ -323,7 +322,7 @@ class MonkeyPatch:
                         notify.show(
                             "warning",
                             title="",
-                            content="请先选择搜索源",
+                            content=t("请先选择搜索源"),
                             orient=Qt.Horizontal,
                             is_closable=True,
                             position=InfoBarPosition.TOP,
@@ -335,7 +334,7 @@ class MonkeyPatch:
                     notify.show(
                         "success",
                         title="",
-                        content=f"已将{label}「{term}」加入搜索预设",
+                        content=t("已将%s「%s」加入搜索预设", label, term),
                         orient=Qt.Horizontal,
                         is_closable=True,
                         position=InfoBarPosition.TOP,
@@ -343,9 +342,9 @@ class MonkeyPatch:
                         parent=web_view,
                     )
 
-                preset_submenu = RoundMenu("加入搜索预设", parent=fluent_menu)
+                preset_submenu = RoundMenu(t("加入搜索预设"), parent=fluent_menu)
                 preset_submenu.setIcon(FluentIcon.TAG)
-                for point, label in _ANCHOR_LABELS.items():
+                for point, label in _anchor_labels().items():
                     preset_submenu.addAction(
                         Action(label, triggered=lambda _=False, p=point, lbl=label: add_anchor_preset(p, lbl))
                     )
@@ -365,7 +364,7 @@ class MonkeyPatch:
                         fluent_menu.addAction(
                             Action(
                                 FluentIcon.FOLDER,
-                                "打开本地目录",
+                                t("打开本地目录"),
                                 triggered=lambda _=False, target=target_dir: curr_os.open_folder(target),
                             )
                         )
@@ -389,7 +388,7 @@ class MonkeyPatch:
 
         def custom_menu():
             fluent_menu = RoundMenu(parent=web_view)
-            save_action = Action(FluentIcon.SAVE, web_view.tr("保存 Cookies 并关闭浏览器"),
+            save_action = Action(FluentIcon.SAVE, t("保存 Cookies 并关闭浏览器"),
                                  triggered=browserWindow.login_controller.collect_and_save)
             fluent_menu.addAction(save_action)
             fluent_menu.addSeparator()
@@ -433,7 +432,7 @@ class MonkeyPatch:
         def custom_context_menu(self, event):
             selected_text = _selected_web_text(self)
             fluent_menu = RoundMenu(parent=self)
-            test_action = Action(FluentIcon.COMMAND_PROMPT, text="选中内地域名进行检测", triggered=lambda: gui.publish_mgr.start_domain_test(selected_text))
+            test_action = Action(FluentIcon.COMMAND_PROMPT, text=t("选中内地域名进行检测"), triggered=lambda: gui.publish_mgr.start_domain_test(selected_text))
             test_action.setEnabled(bool(selected_text))
             fluent_menu.addAction(test_action)
             _exec_menu(fluent_menu, event)

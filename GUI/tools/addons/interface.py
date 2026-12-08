@@ -53,18 +53,16 @@ from qfluentwidgets import (
     VBoxLayout,
 )
 
-from assets import res as ori_res
 from GUI.core import notify
 from GUI.core.theme.button_variant import apply_button_variant
 from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
 from utils import conf, curr_os
 from utils.config.qc import cgs_cfg
+from utils.i18n import t
 from utils.uv_tools import AcggrUvRuntime
 from variables import PYPI_SOURCE
 from .dialog import MODE_BIN, CommandEditDialog, CustomCellDialog
 from .remap_dialog import RemapRulesDialog
-
-tools_res = ori_res.GUI.Tools
 
 # —— cell 设计系统：所有排布只改放置、不改比例 ——
 CELL_SIZE = 147                                 # 正方形边长（恒定）
@@ -215,12 +213,12 @@ class RvCell(ToolCell):
         self.bg.lower()
 
         self.dlBtn.setIcon(FIF.DOWNLOAD)
-        self.dlBtn.setToolTip(tools_res.rv_deploy_desc)
-        self.dlBtn.setAccessibleName(tools_res.rv_deploy_desc)
+        self.dlBtn.setToolTip(t("rV 下载"))
+        self.dlBtn.setAccessibleName(t("rV 下载"))
         self.clearBtn.setIcon(FIF.BROOM)
-        self.clearBtn.setToolTip(tools_res.rv_tip_broom)
-        self.clearBtn.setAccessibleName(tools_res.rv_tip_broom)
-        self.setToolTip(tools_res.rv_tip_run)
+        self.clearBtn.setToolTip(t("清除已配置的rV脚本"))
+        self.clearBtn.setAccessibleName(t("清除已配置的rV脚本"))
+        self.setToolTip(t("运行rV脚本"))
         self._sync_clear_state()
 
         self.dlBtn.clicked.connect(self.deploy)
@@ -241,10 +239,10 @@ class RvCell(ToolCell):
         if _TmpCurrOs is not _WinOS:
             notify.show(
                 "info",
-                title='', content=tools_res.rv_nonwin_guide,
+                title='', content=t("非 Windows 平台请参考文档使用命令行部署并运行 redViewer"),
                 parent=self,
                 url="https://rv.101114105.xyz/deploy/#%E2%8C%98-2-%E5%91%BD%E4%BB%A4%E8%A1%8C-%E9%83%A8%E7%BD%B2-%E8%BF%90%E8%A1%8C%E2%80%94%E5%A4%9A%E5%90%88%E4%B8%80%E8%84%9F%E6%9C%AC",
-                url_name=tools_res.rv_deploy_desc,
+                url_name=t("rV 下载"),
                 icon=InfoBarIcon.INFORMATION,
                 position=InfoBarPosition.BOTTOM,
                 duration=-1,
@@ -253,7 +251,7 @@ class RvCell(ToolCell):
 
         rv_script = conf.rv_script
         if not (rv_script and str(rv_script) != "." and rv_script.is_file() and rv_script.suffix == _TmpCurrOs.file_type):
-            file, _ = QFileDialog.getOpenFileName(self, ori_res.GUI.Uic.sv_path_desc_tip, "", _TmpCurrOs.script_type)
+            file, _ = QFileDialog.getOpenFileName(self, t("选择目录"), "", _TmpCurrOs.script_type)
             if not file:
                 return
             conf.update(rv_script=file)
@@ -316,7 +314,10 @@ class SauceCell(BuiltinLogicCell):
     """saucenao 以图搜源格。可见性由 ``AddonsInterface.set_sauce_visible`` 驱动。"""
 
     bg_resource = ":/tools/saucenao.png"
-    tool_tip = tools_res.search_by_pic
+
+    @property
+    def tool_tip(self) -> str:
+        return t("以图搜索")
 
     def activate(self):
         def callback():
@@ -325,7 +326,7 @@ class SauceCell(BuiltinLogicCell):
             target = bro.view.mapToGlobal(bro.view.rect().bottomLeft())
             target.setX(target.x() + 18)
             target.setY(target.y() - 18)
-            guide = BodyLabel(tools_res.search_by_pic_guide)
+            guide = BodyLabel(t("1) 选择图片后点击搜索，等 saucenao 出结果。\n2) （隐藏可点击展开）选择(标题)文本，然后右键点击菜单项`Search by saucenao`。\n3) 文本将自动发送回主界面搜索框并进行搜索。\n注：saucenao 转如图的 ascii2d 有奇效"))
             img = ImageLabel()
             img.setImage(QPixmap(":/tools/ascii2d.png"))
             notify.show("info", title='', content='', parent=bro.view, icon=InfoBarIcon.INFORMATION, duration=7000,
@@ -348,13 +349,13 @@ class ACGGRCell(ToolCell):
         self.bg.lower()
 
         self.dlBtn.setIcon(FIF.DOWNLOAD)
-        self.dlBtn.setToolTip("安装 / 更新 acggr")
-        self.dlBtn.setAccessibleName("安装 acggr")
+        self.dlBtn.setToolTip(t("安装 / 更新 acggr"))
+        self.dlBtn.setAccessibleName(t("安装 / 更新 acggr"))
         self.clearBtn.setIcon(FIF.BROOM)
-        self.clearBtn.setToolTip("卸载 acggr")
-        self.clearBtn.setAccessibleName("卸载 acggr")
-        self.setToolTip("运行 acggr")
-        self.setAccessibleName("运行 acggr")
+        self.clearBtn.setToolTip(t("卸载 acggr"))
+        self.clearBtn.setAccessibleName(t("卸载 acggr"))
+        self.setToolTip(t("运行 acggr"))
+        self.setAccessibleName(t("运行 acggr"))
         self._sync_clear_state()
 
         self.dlBtn.clicked.connect(self.deploy)
@@ -368,10 +369,12 @@ class ACGGRCell(ToolCell):
         try:
             self._runtime.deploy(index_url)
         except OSError as exc:
+            import logging
+            logging.getLogger(__name__).warning("acggr uv install failed: %s", exc)
             notify.show(
                 "error",
                 title="",
-                content=f"无法启动 uv 安装：{exc}",
+                content=t("无法启动 uv 安装，请查看日志"),
                 parent=self._infobar_host(),
                 position=InfoBarPosition.TOP,
                 duration=4500,
@@ -381,11 +384,13 @@ class ACGGRCell(ToolCell):
         try:
             self._runtime.uninstall()
         except (OSError, RuntimeError) as exc:
+            import logging
+            logging.getLogger(__name__).warning("acggr uninstall failed: %s", exc)
             self._sync_clear_state()
             notify.show(
                 "warning",
                 title="",
-                content=f"卸载 acggr 失败：{exc}",
+                content=t("卸载 acggr 失败，请查看日志"),
                 parent=self._infobar_host(),
                 position=InfoBarPosition.TOP,
                 duration=4500,
@@ -395,7 +400,7 @@ class ACGGRCell(ToolCell):
         notify.show(
             "success",
             title="",
-            content="已卸载 acggr",
+            content=t("已卸载 acggr"),
             parent=self._infobar_host(),
             position=InfoBarPosition.TOP,
             duration=2500,
@@ -407,7 +412,7 @@ class ACGGRCell(ToolCell):
             notify.show(
                 "warning",
                 title="",
-                content="尚未安装 acggr，请先点击右上角下载按钮安装",
+                content=t("尚未安装 acggr，请先点击右上角下载按钮安装"),
                 parent=self._infobar_host(),
                 position=InfoBarPosition.TOP,
                 duration=3500,
@@ -417,10 +422,12 @@ class ACGGRCell(ToolCell):
         try:
             self._runtime.launch()
         except OSError as exc:
+            import logging
+            logging.getLogger(__name__).warning("acggr launch failed: %s", exc)
             notify.show(
                 "error",
                 title="",
-                content=f"启动 acggr 失败：{exc}",
+                content=t("启动 acggr 失败，请查看日志"),
                 parent=self._infobar_host(),
                 position=InfoBarPosition.TOP,
                 duration=4500,
@@ -456,8 +463,8 @@ class _CellMask(QWidget):
         offset = (CELL_SIZE - MASK_BTN_SIZE) // 2
         self.closeBtn.setGeometry(offset, offset, MASK_BTN_SIZE, MASK_BTN_SIZE)
         self.closeBtn.setCursor(Qt.PointingHandCursor)
-        self.closeBtn.setToolTip("删除此 cell")
-        self.closeBtn.setAccessibleName("删除")
+        self.closeBtn.setToolTip(t("删除此 cell"))
+        self.closeBtn.setAccessibleName(t("删除"))
         self.closeBtn.installEventFilter(ToolTipFilter(self.closeBtn))
         self.closeBtn.clicked.connect(self.close_clicked)
 
@@ -495,11 +502,11 @@ class CustomCell(ToolCell):
 
         # bin 模式配文件夹图标、命令行模式配终端图标（qfw 无 FIF.COMMAND）
         self.dlBtn.setIcon(FIF.FOLDER if self.data.get("mode") == MODE_BIN else FIF.COMMAND_PROMPT)
-        self.dlBtn.setAccessibleName("选择执行指定")
+        self.dlBtn.setAccessibleName(t("执行方式"))
         self.clearBtn.setIcon(FIF.BROOM)
-        self.clearBtn.setToolTip("清除已配置的执行文件/命令行（cell 保留，只清执行指定）")
-        self.clearBtn.setAccessibleName("清除")
-        self.setToolTip("运行")
+        self.clearBtn.setToolTip(t("清除已配置的执行文件/命令行（cell 保留，只清执行指定）"))
+        self.clearBtn.setAccessibleName(t("清除"))
+        self.setToolTip(t("运行"))
 
         # 底部标签：执行指定（bin 模式文件名含后缀 / cmd 模式全文）
         self.nameLabel = BodyLabel(self)
@@ -569,8 +576,8 @@ class CustomCell(ToolCell):
 
     def _execute_label(self) -> str:
         if self.data.get("mode") == MODE_BIN:
-            return Path(self.data["path"]).name if self.data.get("path") else "选择执行文件"
-        return "命令行"
+            return Path(self.data["path"]).name if self.data.get("path") else t("选择执行文件")
+        return t("命令行")
 
     def _is_configured(self) -> bool:
         return bool(self.data.get("path") if self.data.get("mode") == MODE_BIN else self.data.get("cmd"))
@@ -589,7 +596,7 @@ class CustomCell(ToolCell):
     def pick_execute(self):
         """bin 模式选/换执行文件；cmd 模式编辑命令行。改动经 changed 落盘。"""
         if self.data.get("mode") == MODE_BIN:
-            file, _ = QFileDialog.getOpenFileName(self, ori_res.GUI.Uic.sv_path_desc_tip)
+            file, _ = QFileDialog.getOpenFileName(self, t("选择目录"))
             if not file:
                 return
             self.data["path"] = file
@@ -633,14 +640,14 @@ class CustomCell(ToolCell):
         if self.data.get("mode") == MODE_BIN:
             path = Path(self.data["path"])
             if not path.is_file():
-                notify.show("warning", title="", content=f"执行文件不存在：{path}", parent=self,
+                notify.show("warning", title="", content=t("执行文件不存在：%s", path), parent=self,
                                 position=InfoBarPosition.TOP, duration=4000)
                 return
             subprocess.Popen([str(path)], cwd=str(path.parent), start_new_session=True)
         else:
             cmd = self.data.get("cmd") or ""
             if not cmd:
-                notify.show("warning", title="", content="命令行为空", parent=self,
+                notify.show("warning", title="", content=t("请填写命令行"), parent=self,
                                 position=InfoBarPosition.TOP, duration=4000)
                 return
             # 与 rvCell.run 同款脱离参数（Windows 下 DETACHED_PROCESS 免得闪控制台窗）
@@ -670,16 +677,16 @@ class MgrCell(QFrame):
         self.addBtn = TransparentToolButton(FIF.ADD)
         self.addBtn.setIconSize(QSize(40, 40))
         self.addBtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.addBtn.setToolTip("添加自定义 cell")
-        self.addBtn.setAccessibleName("添加")
+        self.addBtn.setToolTip(t("添加自定义 cell"))
+        self.addBtn.setAccessibleName(t("添加"))
         self.addBtn.installEventFilter(ToolTipFilter(self.addBtn))
         self.addBtn.clicked.connect(self.clicked.emit)
         col.addWidget(self.addBtn, 1, Qt.Alignment())
         self.rmBtn = ToggleToolButton(FIF.DELETE)
         self.rmBtn.setIconSize(QSize(40, 40))
         self.rmBtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.rmBtn.setToolTip("清理管理模式（再点退出）")
-        self.rmBtn.setAccessibleName("清理管理")
+        self.rmBtn.setToolTip(t("清理管理模式（再点退出）"))
+        self.rmBtn.setAccessibleName(t("清理管理模式（再点退出）"))
         self.rmBtn.installEventFilter(ToolTipFilter(self.rmBtn))
         self.rmBtn.toggled.connect(self.manage_toggled)
         # 激活态浅红 = subscribe.qss 的 danger 按钮变种（色板规则集中在 qss，py 只标记）
@@ -733,9 +740,9 @@ class AddonsInterface(QWidget):
         toolbar = QHBoxLayout(self.toolbar_shell)
         toolbar.setContentsMargins(12, 6, 12, 6)
         toolbar.setSpacing(8)
-        toolbar.addWidget(CaptionLabel("标题映射规则", self.toolbar_shell))
+        toolbar.addWidget(CaptionLabel(t("标题映射规则"), self.toolbar_shell))
         toolbar.addStretch(1)
-        self.remapRulesBtn = PushButton(FIF.EDIT, "映射规则", self.toolbar_shell)
+        self.remapRulesBtn = PushButton(FIF.EDIT, t("映射规则"), self.toolbar_shell)
         self.remapRulesBtn.setObjectName("AddonsRemapRulesBtn")
         self.remapRulesBtn.clicked.connect(lambda _checked=False: self.open_remap_rules_dialog())
         toolbar.addWidget(self.remapRulesBtn)

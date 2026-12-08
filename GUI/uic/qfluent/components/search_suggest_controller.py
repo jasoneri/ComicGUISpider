@@ -17,23 +17,15 @@ from PySide6.QtWidgets import QApplication
 
 from qfluentwidgets.components.widgets.line_edit import LineEdit
 
-from assets import res
-from assets.res import TranslationNamespace
 from GUI.uic.qfluent.components.preset_chips import PresetChipsBar
 from GUI.uic.qfluent.components.search_suggest import SearchSuggestMenu, SuggestEntry
-from utils import conf
 from utils.config.qc import cgs_cfg
+from utils.i18n import t
 from utils.search_suggest import apply_suggest_completion, parse_suggest_query, rank_matches
 from utils.website.preprocess import site_db_path
 from variables import SPIDERS, Spider
 
 _logger = logging.getLogger(__name__)
-
-
-def _resolve_section_label(value: str, zh_fallback: str, en_fallback: str) -> str:
-    if isinstance(value, TranslationNamespace):
-        return en_fallback if conf.lang == "en_US" else zh_fallback
-    return value
 
 
 class SearchSuggestController(QObject):
@@ -105,7 +97,7 @@ class SearchSuggestController(QObject):
         site_index, site_badge = self._current_site_info()
         history = cgs_cfg.search.get_history()
         if history:
-            hist_title = _resolve_section_label(res.GUI.Uic.suggest_section_history, "历史", "History")
+            hist_title = t("历史")
             sections = [(hist_title, _history_entries(history, badge=site_badge))]
             self.menu.set_suggestions(sections, omit_single_header=True)
         else:
@@ -212,7 +204,7 @@ class SearchSuggestController(QObject):
                     if not raw_t:
                         continue
                     st = info.get("status", "none")
-                    badge = "★ 关注" if st == "follow" else ("⊘ 屏蔽" if st == "block" else "标记")
+                    badge = t("★ 关注") if st == "follow" else (t("⊘ 屏蔽") if st == "block" else t("标记"))
                     raw_tags[raw_t] = badge
                 for matched in rank_matches(clean, list(raw_tags.keys()))[:15]:
                     if matched not in seen:
@@ -290,8 +282,8 @@ class SearchSuggestController(QObject):
                 presets=self._presets,
             )
         self._matched_trailing_token = False
-        hist_title = _resolve_section_label(res.GUI.Uic.suggest_section_history, "历史", "History")
-        preset_title = _resolve_section_label(res.GUI.Uic.suggest_section_preset, "预设", "Presets")
+        hist_title = t("历史")
+        preset_title = t("预设")
         if not query:
             if not history:
                 if has_pivot:
@@ -339,13 +331,13 @@ class SearchSuggestController(QObject):
             for cand in (*matched_history, *matched_presets)
         )
         if matched_tags and not has_substr_primary:
-            sections.append(("标签建议", matched_tags))
+            sections.append((t("标签建议"), matched_tags))
         if matched_history:
             sections.append((hist_title, _history_entries(matched_history, badge=site_badge)))
         if matched_presets:
             sections.append((preset_title, _preset_entries(matched_presets, badge=site_badge)))
         if matched_tags and has_substr_primary:
-            sections.append(("标签建议", matched_tags))
+            sections.append((t("标签建议"), matched_tags))
         self.menu.set_active_tab("history")
         self._popup_sections(sections, omit_single_header=False)
 

@@ -7,7 +7,7 @@ sauce 动作为 addonsInterface 的 sauceCell 承载，本页不含。
 from __future__ import annotations
 
 import re
-import typing as t
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QEvent, QSignalBlocker, QTimer, QStringListModel, QUrl
 from PySide6.QtGui import QDesktopServices, QStandardItem, QStandardItemModel
@@ -35,6 +35,7 @@ from qfluentwidgets.components.widgets.line_edit import CompleterMenu
 from GUI.core import notify
 from GUI.uic.qfluent import MonkeyPatch
 from GUI.uic.qfluent.components.cust import FilterEdit
+from utils.i18n import t
 from utils.zh_conv import zh_match
 
 
@@ -71,7 +72,7 @@ class _RvUiStateStore:
 
 
 # keep type-only backend imports out of the first-paint dependency graph.
-if t.TYPE_CHECKING:
+if TYPE_CHECKING:
     from utils.redViewer_tools import ShowIndex
 
 
@@ -102,7 +103,9 @@ class RvShowMaxTable(QWidget):
     # 壳最小高：布局原生最小值会顶高 recordTool 页，压到三分之二取整十；窗口缩到极限时表内滚动。
     SHELL_MIN_HEIGHT = 70
     # extractPoint 锚点 → 菜单文案。解析为空时的提示复用它，避免两处文案漂移。
-    ANCHOR_LABELS = {'artist': '作者', 'group': '汉化组', 'series': '系列名'}
+    @staticmethod
+    def _anchor_labels() -> dict[str, str]:
+        return {'artist': t("作者"), 'group': t("汉化组"), 'series': t("系列名")}
 
     def __init__(self, data: "ShowIndex", parent=None):
         super().__init__(parent)
@@ -117,15 +120,15 @@ class RvShowMaxTable(QWidget):
         layout.addWidget(self.tableView, 1, Qt.Alignment())
 
         second_row = QHBoxLayout()
-        self.delBtn = PrimaryPushButton(FIF.DELETE, "删除选中记录", self)
+        self.delBtn = PrimaryPushButton(FIF.DELETE, t("删除选中记录"), self)
         self.delBtn.clicked.connect(self.delete_selected_record)
         self.searchBtn = PrimarySplitToolButton(FIF.SEARCH, self)
         self.searchBtn.clicked.connect(lambda: self.send_selected_record())
         self.search_menu = RoundMenu(parent=self)
         self._rebuild_search_menu()
         self.filterEdit = FilterEdit(self)
-        self.filterEdit.setPlaceholderText("筛选漫画名")
-        self.filterEdit.setToolTip("按漫画名筛选表格行")
+        self.filterEdit.setPlaceholderText(t("筛选漫画名"))
+        self.filterEdit.setToolTip(t("按漫画名筛选表格行"))
         self.filterEdit.custSignal.connect(self._apply_filter)
         self.filterEdit.clearSignal.connect(self._clear_filter)
         self._filter_history = QStringListModel(self._load_filter_history(), self)
@@ -162,7 +165,7 @@ class RvShowMaxTable(QWidget):
             # Python 包装对象被 GC 回收会在回收线程（可能是后台读库线程）析构 C++ 模型，
             # 而视图仍持有其裸指针——非 GUI 线程析构 Qt 对象会直接访问违例。
             self._table_model = QStandardItemModel(self.tableView)
-            self._table_model.setHorizontalHeaderLabels(["漫画", "已阅最新章节", "已下载最新章节"])
+            self._table_model.setHorizontalHeaderLabels([t("漫画"), t("已阅最新章节"), t("已下载最新章节")])
             self.tableView.setModel(self._table_model)
             self.tableView.horizontalHeader().sortIndicatorChanged.connect(self._on_sort_indicator_changed)
         model = self._table_model
@@ -213,7 +216,7 @@ class RvShowMaxTable(QWidget):
         if not selection_model.hasSelection():
             notify.show(
                 "warning",
-                title='', content='请先选择要删除的记录',
+                title='', content=t("请先选择要删除的记录"),
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_LEFT,
                 duration=5000, parent=self.recordTool
             )
@@ -251,7 +254,7 @@ class RvShowMaxTable(QWidget):
         if not selection_model.hasSelection():
             notify.show(
                 "warning",
-                title='', content='请先选择行',
+                title='', content=t("请先选择行"),
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
                 duration=5000, parent=self.recordTool.table_fv
             )
@@ -259,7 +262,7 @@ class RvShowMaxTable(QWidget):
         elif self.gui.chooseBox.currentIndex() == 0:
             notify.show(
                 "warning",
-                title='', content='请先选择搜索源',
+                title='', content=t("请先选择搜索源"),
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
                 duration=5000, parent=self.recordTool.table_fv
             )
@@ -277,18 +280,18 @@ class RvShowMaxTable(QWidget):
             else:
                 # 锚点取不到值时仍退回原名按标题搜，但提示要说清是哪个锚点缺失，
                 # 不能让人以为搜的就是作者/汉化组/系列名。
-                missing_anchor = self.ANCHOR_LABELS.get(point, point)
+                missing_anchor = self._anchor_labels().get(point, point)
         def do():
             self.gui.searchinput.setText(book_name)
             if missing_anchor:
-                notify.show("warning", title='', content=f'「{book_name}」不存在{missing_anchor}，已退回按漫画名搜索',
+                notify.show("warning", title='', content=t("「%s」不存在%s，已退回按漫画名搜索", book_name, missing_anchor),
                     orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
                     duration=3000, parent=self.gui.showArea)
                 return
-            cont = '已发至输入框，自行调整再点击搜索'
+            cont = t("已发至输入框，可自行调整后再搜索")
             if self.gui.rv_tools.ero != 1:
                 # TODO: self.gui.mpreviewBtn.click()
-                cont = f'''「{book_name}」已发至输入框可自行调整'''
+                cont = f"{book_name} · {cont}"
             notify.show("info", title='', content=cont,
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
                 duration=2000, parent=self.gui.showArea)
@@ -299,12 +302,12 @@ class RvShowMaxTable(QWidget):
     def _rebuild_search_menu(self):
         # 菜单项 = extractPoint 各锚点：命中后把当前选中行按锚点清洗再发搜索。
         self.search_menu.clear()
-        for point, label in self.ANCHOR_LABELS.items():
+        for point, label in self._anchor_labels().items():
             self.search_menu.addAction(
                 Action(label, triggered=lambda _, p=point: self.send_selected_record(p))
             )
         # rv web 基址已配置才启用（qc.py rvWebUrl）。
-        self._rv_web_action = Action('在 rv 中打开', triggered=self.open_in_rv_web)
+        self._rv_web_action = Action(t("在 rv 中打开"), triggered=self.open_in_rv_web)
         self._rv_web_action.setEnabled(self._rv_web_url() is not None)
         self.search_menu.addAction(self._rv_web_action)
         self.searchBtn.setFlyout(self.search_menu)
@@ -322,7 +325,7 @@ class RvShowMaxTable(QWidget):
         if url is None:
             notify.show(
                 "warning",
-                title='', content='请先在 qc.json 配置 Search.RvWebUrl（rv web 基址）',
+                title='', content=t("请先在 qc.json 配置 Search.RvWebUrl（rv web 基址）"),
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
                 duration=5000, parent=self.recordTool.table_fv
             )
@@ -331,7 +334,7 @@ class RvShowMaxTable(QWidget):
         if not selection_model.hasSelection():
             notify.show(
                 "warning",
-                title='', content='请先选择行',
+                title='', content=t("请先选择行"),
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
                 duration=5000, parent=self.recordTool.table_fv
             )
@@ -342,7 +345,7 @@ class RvShowMaxTable(QWidget):
         cleaned = re.sub(r'^\((C\d+)\)\s*', '', raw_name.strip())
         self.recordTool.last_rv_web_query = cleaned
         QDesktopServices.openUrl(QUrl(rv_web_search_url(cleaned)))
-        notify.show("info", title='', content=f'已打开 rv web 搜索「{cleaned}」',
+        notify.show("info", title='', content=t("已打开 rv web 搜索「%s」", cleaned),
             orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
             duration=2000, parent=self.recordTool.table_fv)
 
@@ -361,7 +364,7 @@ class RvShowMaxTable(QWidget):
 
         history_action = Action(
             FIF.HISTORY,
-            text="输入历史",
+            text=t("输入历史"),
             triggered=show_history_completer,
         )
         history_action.setEnabled(bool(self._filter_history.stringList()))
@@ -423,8 +426,7 @@ class RecordToolInterface(QWidget):
         row1 = QHBoxLayout()
         row1.addStretch(1)
         self.scanBtn = ToolButton(FIF.SYNC)
-        from assets import res as _res
-        self.scanBtn.setAccessibleName(_res.GUI.Tools.rv_scan_local)
+        self.scanBtn.setAccessibleName(t("扫描本地"))
         row1.addWidget(self.scanBtn)
         self.main_layout.addLayout(row1)
         self.scanBtn.clicked.connect(self.rv_scan)
@@ -438,12 +440,11 @@ class RecordToolInterface(QWidget):
         self.main_layout.addWidget(self.table_host, 1, Qt.Alignment())
 
     def rv_scan(self):
-        # conf / CgsRuleMgr / tools_res 延迟导入，避免进 interface 模块的首屏依赖图。
+        # conf / CgsRuleMgr 延迟导入，避免进 interface 模块的首屏依赖图。
         from utils import conf
         from utils.config.rule import CgsRuleMgr
-        from assets import res as _res
         if not CgsRuleMgr.exists(conf.sv_path):
-            notify.show("warning", title='', content=_res.GUI.Tools.rv_notCgsRule,
+            notify.show("warning", title='', content=t("尚未初始 .cgsRule.json\n扫描形式将跟随配置窗口当前的`后处理`所设模式"),
                 position=InfoBarPosition.TOP_RIGHT, duration=4000, parent=self)
         self.gui.rv_mgr.start_scan(show_progress=True, parent_widget=self, pos=self.infobar_pos)
 
@@ -468,7 +469,7 @@ class RecordToolInterface(QWidget):
 
     def _on_show_index_failed(self, message):
         # 读库失败必须可见：日志在 RVManager 落，这里给页面级提示，不静默留空表。
-        notify.show("error", title='', content='本地阅读记录读取失败，请查看日志',
+        notify.show("error", title='', content=t("本地阅读记录读取失败，请查看日志"),
             position=self.infobar_pos, duration=8000, parent=self)
 
     def _sync_table(self):

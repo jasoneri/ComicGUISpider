@@ -3,8 +3,8 @@ from copy import deepcopy
 from GUI.core.timer import safe_single_shot
 from PySide6.QtWidgets import QApplication
 
-from assets import res
 from utils import curr_os, ori_path
+from utils.i18n import t
 
 
 class CopyUnfinished:
@@ -32,5 +32,6 @@ class TextUtils:
         <p><font class="theme-tip">%s</font></p>
         <hr><p></p>
     </div></div>
-    """ % (res.GUI.DESC1 % rf'file:///{ori_path.joinpath("assets/config_icon.png")}', 
-           res.GUI.DESC2)
+    """ % (t('1、首次使用点击<img src="%s" height="25" style="background-color: rgb(0, 255, 255);border-radius: 7px;">按钮，看配置窗口左下的`使用手册`',
+             rf'file:///{ori_path.joinpath("assets/config_icon.png")}'),
+           t("2、使用出现问题时先查阅 <a href='https://cgs.101114105.xyz/faq/'>📖FAQ/额外说明</a> 文档排查"))

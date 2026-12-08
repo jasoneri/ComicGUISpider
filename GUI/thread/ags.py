@@ -3,7 +3,7 @@ import traceback
 from PySide6.QtCore import QThread, Signal
 from utils import PresetHtmlEl
 from utils.ags import SearchKey
-from assets import res
+from utils.i18n import t
 
 
 class AggrSearchThread(QThread):
@@ -85,7 +85,7 @@ class AggrSearchThread(QThread):
             except asyncio.CancelledError:
                 return {}
             except Exception as e:
-                err_msg = rf"{res.GUI.Clip.get_info_error}({search_keyword}): [{type(e).__name__}] {str(e)}"
+                err_msg = rf"{t('获取信息失败')}({search_keyword}): [{type(e).__name__}] {str(e)}"
                 if self._active:
                     self.error_signal.emit(err_msg, traceback.format_exc())
                 return {}

@@ -13,10 +13,11 @@ from GUI.manager.async_task import AsyncTaskManager, TaskConfig
 from GUI.uic.qfluent.components.flyout_kit import CustomFlyout
 from GUI.uic.qfluent.components.icons import CgsIcon
 from utils import conf
+from utils.i18n import get_language, t
 from utils.redViewer_tools import Handler
 from utils.webdav import ProbeStage, WebdavHistoryStore, build_upload_rows, probe_webdav
-from .entries import (MODE_DOUJIN, MODE_MANGA, MODE_OF_SCAN, SCAN_MODE_OF, STATUS_TEXT, UploadState, UploadStatus,
-                     map_episodes)
+from .entries import (MODE_DOUJIN, MODE_MANGA, MODE_OF_SCAN, SCAN_MODE_OF, UploadState, UploadStatus,
+                     map_episodes, status_text)
 from .push_worker import WebdavPushThread
 from .selection import WebdavLibraryTree
 from .settings import WebdavSettings
@@ -32,24 +33,39 @@ class PushState(StrEnum):
     READY = "ready"
 
 
-PUSH_STATE_TIP = {
-    PushState.PUSHING: "上传进行中",
-    PushState.PROBING: "读写测试进行中",
-    PushState.SETTINGS_DIRTY: "先保存当前设置",
-    PushState.NO_ENDPOINT: "填写并保存 WebDAV 地址",
-    PushState.SCANNING: "扫描中，暂不可上传",
-    PushState.NO_SNAPSHOT: "需要有效的扫描结果",
-    PushState.READY: "勾选需要上传的漫画或章节",
-}
+def push_state_tip(state: PushState) -> str:
+    match state:
+        case PushState.PUSHING:
+            return t("上传进行中")
+        case PushState.PROBING:
+            return t("读写测试进行中")
+        case PushState.SETTINGS_DIRTY:
+            return t("先保存当前设置")
+        case PushState.NO_ENDPOINT:
+            return t("填写并保存 WebDAV 地址")
+        case PushState.SCANNING:
+            return t("扫描中，暂不可上传")
+        case PushState.NO_SNAPSHOT:
+            return t("需要有效的扫描结果")
+        case PushState.READY:
+            return t("勾选需要上传的漫画或章节")
+    return ""
+
 
 # 探测失败按阶段告知，不解析异常文案。
-PROBE_STAGE_NOTICE = {
-    ProbeStage.ROOT: "读取目录失败",
-    ProbeStage.WRITE: "写入失败",
-    ProbeStage.READ: "回读失败",
-    ProbeStage.CLEANUP: "清理失败",
-    ProbeStage.DONE: "读写测试未完成",
-}
+def probe_stage_notice(stage: ProbeStage) -> str:
+    match stage:
+        case ProbeStage.ROOT:
+            return t("读取目录失败")
+        case ProbeStage.WRITE:
+            return t("写入失败")
+        case ProbeStage.READ:
+            return t("回读失败")
+        case ProbeStage.CLEANUP:
+            return t("清理失败")
+        case ProbeStage.DONE:
+            return t("读写测试未完成")
+    return ""
 
 
 def _reason_line(text: str) -> str:
@@ -71,10 +87,10 @@ class WebdavHistoryFlyout(FlyoutViewBase):
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(6)
         if not batches:
-            layout.addWidget(CaptionLabel("暂无上传记录", self))
+            layout.addWidget(CaptionLabel(t("暂无上传记录"), self))
             return
         self.tree = TreeWidget(self)
-        self.tree.setHeaderLabels(["内容", "格式", "结果"])
+        self.tree.setHeaderLabels([t("内容"), t("格式"), t("结果")])
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tree.setUniformRowHeights(True)
@@ -93,8 +109,8 @@ class WebdavHistoryFlyout(FlyoutViewBase):
             for index, batch in enumerate(batches):
                 header = batch.header
                 row = QTreeWidgetItem([
-                    f"「batch.{header.id}」 {header.started_at} · 上传 {header.pushed} · "
-                    f"跳过 {header.skipped} · 失败 {header.failed} · {header.mode}"])
+                    t("「batch.%s」 %s · 上传 %s · 跳过 %s · 失败 %s · %s",
+                      header.id, header.started_at, header.pushed, header.skipped, header.failed, header.mode)])
                 row.setFlags(Qt.ItemFlag.ItemIsEnabled)
                 row.setData(0, Qt.ItemDataRole.UserRole, header.id)
                 # 无条目无失败的批次（如中止批）不给展开箭头，避免点了什么都不出现。
@@ -119,16 +135,16 @@ class WebdavHistoryFlyout(FlyoutViewBase):
             for record in batch.items[:self.MAX_ITEMS]:
                 item = QTreeWidgetItem([
                     f"{record.book} · {record.ep}" if record.ep else record.book,
-                    "CBZ" if record.kind == "cbz" else "目录",
-                    STATUS_TEXT[UploadStatus.PUSHED] if record.result == "pushed" else STATUS_TEXT[UploadStatus.SKIPPED],
+                    "CBZ" if record.kind == "cbz" else t("目录"),
+                    status_text(UploadStatus.PUSHED) if record.result == "pushed" else status_text(UploadStatus.SKIPPED),
                 ])
                 item.setFlags(Qt.ItemFlag.ItemIsEnabled)
                 item.setToolTip(0, record.relative_path)
                 row.addChild(item)
             if len(batch.items) > self.MAX_ITEMS:
-                row.addChild(self._note(f"共 {len(batch.items)} 项，仅显示前 {self.MAX_ITEMS}"))
+                row.addChild(self._note(t("共 %s 项，仅显示前 %s", len(batch.items), self.MAX_ITEMS)))
             if batch.header.failed:
-                row.addChild(self._note(f"失败 {batch.header.failed} 项 · 明细见日志"))
+                row.addChild(self._note(t("失败 %s 项 · 明细见日志", batch.header.failed)))
 
     @staticmethod
     def _note(text: str) -> QTreeWidgetItem:
@@ -168,31 +184,31 @@ class WebdavInterface(QWidget):
         self.root_label = CaptionLabel(self)
         # 状态机切换 UI：仅未选站点（context.mode=None）时可见；已选站点时模式钉死，UI 隐藏不占位。
         self.mode_widget = SegmentedWidget(self)
-        self.mode_widget.setAccessibleName("上传分类")
+        self.mode_widget.setAccessibleName(t("本地书库"))
         # 焦点落在分段项本身（容器 NoFocus），Tab 链直接连到这两项。
         self._mode_items = [
-            self.mode_widget.addItem(MODE_MANGA, "漫画", onClick=lambda: self._on_mode_changed(MODE_MANGA)),
-            self.mode_widget.addItem(MODE_DOUJIN, "本子", onClick=lambda: self._on_mode_changed(MODE_DOUJIN)),
+            self.mode_widget.addItem(MODE_MANGA, t("漫画"), onClick=lambda: self._on_mode_changed(MODE_MANGA)),
+            self.mode_widget.addItem(MODE_DOUJIN, t("本子"), onClick=lambda: self._on_mode_changed(MODE_DOUJIN)),
         ]
         self.mode_widget.hide()
         # 计数一律用 pill 徽标：总条目常驻，勾选数 0 时隐藏（徽标宽度由 adjustSize 自适应，不手写尺寸）。
         self.total_badge = InfoBadge.info("—", self)
-        self.total_badge.setAccessibleName("本地书库条目总数")
+        self.total_badge.setAccessibleName(t("本地书库"))
         # 冲突预演汇总（本地删除/修改）：常驻徽标替代弹窗（R-H5），计数归零隐藏。
         self.conflict_badge = InfoBadge.attension("", self)
-        self.conflict_badge.setAccessibleName("本地文件冲突计数")
+        self.conflict_badge.setAccessibleName(t("本地书库"))
         self.conflict_badge.hide()
         self.selection_badge = InfoBadge.attension("", self)
-        self.selection_badge.setAccessibleName("已勾选数量")
+        self.selection_badge.setAccessibleName(t("上传选中"))
         self.selection_badge.hide()
-        self.refresh_btn = PrimaryPushButton(FIF.SYNC, "重新扫描", self)
-        self.refresh_btn.setToolTip("重建本地书库索引")
-        self.refresh_btn.setAccessibleName("刷新扫描")
-        self.push_btn = PrimaryPushButton(CgsIcon.UPLOAD, "上传选中", self)
-        self.retry_btn = PushButton(CgsIcon.MAIN_REPAIR, "重推失败项", self)
+        self.refresh_btn = PrimaryPushButton(FIF.SYNC, t("重新扫描"), self)
+        self.refresh_btn.setToolTip(t("重建本地书库索引"))
+        self.refresh_btn.setAccessibleName(t("重新扫描"))
+        self.push_btn = PrimaryPushButton(CgsIcon.UPLOAD, t("上传选中"), self)
+        self.retry_btn = PushButton(CgsIcon.MAIN_REPAIR, t("重推失败项"), self)
         self.history_btn = ToolButton(FIF.HISTORY, self)
-        self.history_btn.setAccessibleName("上传历史")
-        self.history_btn.setToolTip("查看已上传批次记录")
+        self.history_btn.setAccessibleName(t("查看已上传批次记录"))
+        self.history_btn.setToolTip(t("查看已上传批次记录"))
         # 上次失败批次的常驻提醒（R-H8）：挂在按钮上的徽标，打开 flyout 即已读清除，不弹 InfoBar。
         self.history_badge = InfoBadge.attension("", self.history_btn)
         self.history_badge.hide()
@@ -230,7 +246,7 @@ class WebdavInterface(QWidget):
         conn_layout = QVBoxLayout(conn_card)
         conn_layout.setContentsMargins(14, 10, 14, 10)
         conn_layout.setSpacing(6)
-        conn_layout.addWidget(StrongBodyLabel("连接配置", conn_card))
+        conn_layout.addWidget(StrongBodyLabel(t("连接配置"), conn_card))
         conn_layout.addWidget(self.settings)
         root.addWidget(conn_card)
 
@@ -242,7 +258,7 @@ class WebdavInterface(QWidget):
         library_layout.setSpacing(6)
         head_row = QHBoxLayout()
         head_row.setSpacing(8)
-        head_row.addWidget(StrongBodyLabel("本地书库", library_card))
+        head_row.addWidget(StrongBodyLabel(t("本地书库"), library_card))
         head_row.addWidget(self.total_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         head_row.addWidget(self.conflict_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         head_row.addWidget(self.selection_badge, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -334,7 +350,7 @@ class WebdavInterface(QWidget):
         except (sqlite3.Error, OSError) as exc:
             self._library_ready = False
             self.gui.log.error(f"书库索引读取失败: {exc}")
-            notify.show("error", title='', content="书库索引读取失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content=t("书库索引读取失败，请查看日志"), position=InfoBarPosition.TOP,
                           duration=8000, parent=self.window())
             self.library.set_entries((), mode)
             return
@@ -357,7 +373,7 @@ class WebdavInterface(QWidget):
         self._failed = []
         # 构造期那次投影不再代表当前上下文：首显必须重投影。
         self._projected_context = None
-        notify.show("warning", title='', content="扫描范围已改变，旧选择已清空", position=InfoBarPosition.TOP,
+        notify.show("warning", title='', content=t("扫描范围已改变，旧选择已清空"), position=InfoBarPosition.TOP,
                         duration=4000, parent=self.window())
         self._update_actions()
 
@@ -372,12 +388,12 @@ class WebdavInterface(QWidget):
         self._projected_context = manager.context
         root = str(conf.sv_path)
         ready = self._library_ready
-        self.total_badge.setText(f"{len(self.library.entries)} 项" if ready else "—")
+        self.total_badge.setText(t("%s 项", len(self.library.entries)) if ready else "—")
         self.total_badge.adjustSize()
         self.root_label.setText(f"{root or '—'}")
         self.root_label.setToolTip(root)
         self.refresh_btn.setEnabled(not manager.busy)
-        self.refresh_btn.setToolTip("扫描中" if manager.busy else "重建本地书库索引")
+        self.refresh_btn.setToolTip(t("扫描中") if manager.busy else t("重建本地书库索引"))
         # 启动反馈（R-H8）：本会话首次投影时触发一次；切 tab / 切模式 / 重扫不重发。
         if ready and not self._history_notified:
             self._history_notified = True
@@ -390,12 +406,12 @@ class WebdavInterface(QWidget):
             batch = self.history.latest_done_batch()
         except (sqlite3.Error, OSError) as exc:
             self.gui.log.error(f"上传历史读取失败: {exc}")
-            notify.show("error", title='', content="上传历史读取失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content=t("上传历史读取失败，请查看日志"), position=InfoBarPosition.TOP,
                           duration=8000, parent=self.window())
             return
         if batch is not None and batch.failed:
             self.history_badge.setText(f"⚠️{batch.failed}")
-            self.history_btn.setToolTip(f"上次上传 batch.{batch.id} · 失败 {batch.failed} 项 · 点击查看")
+            self.history_btn.setToolTip(t("上次上传 batch.%s · 失败 %s 项 · 点击查看", batch.id, batch.failed))
             self.history_badge.show()
             # 延迟一拍定位：本方法可能在窗口 layout 完成前被调用（构造期首次投影）。
             QTimer.singleShot(0, self._place_history_badge)
@@ -408,14 +424,14 @@ class WebdavInterface(QWidget):
 
     def _clear_history_badge(self):
         self.history_badge.hide()
-        self.history_btn.setToolTip("查看已上传批次记录")
+        self.history_btn.setToolTip(t("查看已上传批次记录"))
 
     def _show_history_flyout(self):
         try:
             batches = self.history.batches_with_items(WebdavHistoryFlyout.MAX_BATCHES)
         except (sqlite3.Error, OSError) as exc:
             self.gui.log.error(f"上传历史读取失败: {exc}")
-            notify.show("error", title='', content="上传历史读取失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content=t("上传历史读取失败，请查看日志"), position=InfoBarPosition.TOP,
                           duration=5000, parent=self.window())
             return
         CustomFlyout.make(WebdavHistoryFlyout(batches), target=self.history_btn, parent=self.window())
@@ -431,14 +447,14 @@ class WebdavInterface(QWidget):
             self.conflict_badge.setText(f"⚠️{missing + modified}")
             self.conflict_badge.adjustSize()
             self.conflict_badge.setToolTip(
-                f"{missing} 项本地文件已删除 · {modified} 项本地已修改（与上传记录不符）\n"
-                "如为外部改动，可点右上角刷新重新扫描")
+                t("%s 项本地文件已删除 · %s 项本地已修改（与上传记录不符）\n如为外部改动，可点右上角刷新重新扫描", missing, modified)
+            )
             self.conflict_badge.show()
         else:
             self.conflict_badge.hide()
 
     def _scan_failed(self, message):
-        notify.show("error", title='', content="扫描失败，请查看日志", position=InfoBarPosition.TOP,
+        notify.show("error", title='', content=t("扫描失败，请查看日志"), position=InfoBarPosition.TOP,
                       duration=8000, parent=self.window())
         self.gui.log.error(message)
         self._scan_state_changed()
@@ -449,11 +465,11 @@ class WebdavInterface(QWidget):
         self._update_selection_badge()
         can_push = state == PushState.READY and bool(self.library.selected_entries())
         self.push_btn.setEnabled(can_push)
-        self.push_btn.setToolTip("" if can_push else PUSH_STATE_TIP[state])
+        self.push_btn.setToolTip("" if can_push else push_state_tip(state))
         same_batch = self.settings.saved_config == self._batch_config and manager.context == self._batch_context
         self.retry_btn.setVisible(bool(self._failed))
         self.retry_btn.setEnabled(state == PushState.READY and same_batch)
-        self.retry_btn.setToolTip("" if state == PushState.READY else PUSH_STATE_TIP[state])
+        self.retry_btn.setToolTip("" if state == PushState.READY else push_state_tip(state))
         self.settings.test_btn.setEnabled(not self.has_active_work())
         self.settings.set_probing(self._probe_busy)
         # 批次进行中改配置：一次性告知「下一批生效」；开关 tooltip 常驻同一信息供回看。
@@ -463,7 +479,7 @@ class WebdavInterface(QWidget):
             self._pending_notified = False
         elif pending and not self._pending_notified:
             self._pending_notified = True
-            notify.show("warning", title='', content="上传进行中，本批仍用原配置；改动将在下一批生效",
+            notify.show("warning", title='', content=t("上传进行中，本批仍用原配置；改动将在下一批生效"),
                             position=InfoBarPosition.TOP, duration=5000, parent=self.window())
 
     def _push_state(self) -> PushState:
@@ -488,19 +504,20 @@ class WebdavInterface(QWidget):
         if not checked:
             self.selection_badge.hide()
             return
-        parts = [f"已选 {checked}"]
+        parts = [t("已选 %s", checked)]
         if hidden:
-            parts.append(f"含筛选外 {hidden}")
+            parts.append(t("含筛选外 %s", hidden))
         if missing:
-            parts.append(f"含失效 {missing}")
+            parts.append(t("含失效 %s", missing))
         self.selection_badge.setText(" · ".join(parts))
         self.selection_badge.setLevel(InfoLevel.WARNING if hidden or missing else InfoLevel.ATTENTION)
         tips = []
         if hidden:
-            tips.append("整书勾选包含被筛选隐藏的章节")
+            tips.append(t("整书勾选包含被筛选隐藏的章节"))
         if missing:
-            tips.append("已勾选项含本地缺失（外部删除/改动），推送时将失败")
-        self.selection_badge.setToolTip("；".join(tips) or f"已勾选 {checked} 项")
+            tips.append(t("已勾选项含本地缺失（外部删除/改动），推送时将失败"))
+        sep = "；" if get_language() == "zh_CN" else "; "
+        self.selection_badge.setToolTip(sep.join(tips) or t("已勾选 %s 项", checked))
         self.selection_badge.adjustSize()
         self.selection_badge.show()
 
@@ -519,28 +536,30 @@ class WebdavInterface(QWidget):
         ))
         if not started:
             self._probe_busy = False
-            notify.show("error", title='', content="读写测试未启动，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content=t("读写测试未启动，请查看日志"), position=InfoBarPosition.TOP,
                           duration=5000, parent=self.window())
             self._update_actions()
 
     def _probe_finished(self, result):
         self._probe_busy = False
         if self.settings.draft() != self._probe_config:
-            notify.show("success", title='', content="结果来自旧配置，当前配置未测试", position=InfoBarPosition.TOP,
+            notify.show("success", title='', content=t("结果来自旧配置，当前配置未测试"), position=InfoBarPosition.TOP,
                             duration=3000, parent=self.window())
             self._update_actions()
             return
         if result.ok:
             # 测试通过即自动保存：复用 svBtn 的保存流程与其"配置已保存"InfoBar
             self.settings.svBtn.click()
-            notify.show("success", title='', content="读写可用 · 测试文件已清理", position=InfoBarPosition.TOP,
+            notify.show("success", title='', content=t("读写可用 · 测试文件已清理"), position=InfoBarPosition.TOP,
                             duration=3000, parent=self.window())
             self._update_actions()
             return
-        notice = PROBE_STAGE_NOTICE[result.stage]
+        sep = "；" if get_language() == "zh_CN" else "; "
+        notice_parts = [probe_stage_notice(result.stage)]
         if result.residual_path:
-            notice += f"；测试文件保留在 {result.residual_path}"
-        notice += "，请查看日志"
+            notice_parts.append(t("测试文件保留在 %s", result.residual_path))
+        notice_parts.append(t("请查看日志了解详情"))
+        notice = sep.join(notice_parts)
         self.gui.log.error(str(result.error))
         notify.show("error", title='', content=notice, position=InfoBarPosition.TOP, duration=5000, parent=self.window())
         self._update_actions()
@@ -549,7 +568,7 @@ class WebdavInterface(QWidget):
         """任务层异常（探测自身没跑起来），不是探测结果。"""
         self._probe_busy = False
         self.gui.log.error(message)
-        notify.show("error", title='', content="读写测试异常终止，请查看日志", position=InfoBarPosition.TOP,
+        notify.show("error", title='', content=t("读写测试异常终止，请查看日志"), position=InfoBarPosition.TOP,
                       duration=5000, parent=self.window())
         self._update_actions()
 
@@ -571,7 +590,7 @@ class WebdavInterface(QWidget):
         except (sqlite3.Error, OSError) as exc:
             self._batch_id, self._batch_mode = None, None
             self.gui.log.error(f"上传历史批次开启失败: {exc}")
-            notify.show("error", title='', content="上传历史记录失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content=t("上传历史记录失败，请查看日志"), position=InfoBarPosition.TOP,
                           duration=5000, parent=self.window())
         self._thread = WebdavPushThread(self.gui, self._push_batch, config=self._batch_config)
         self._thread.progress.connect(self._on_progress)
@@ -611,7 +630,7 @@ class WebdavInterface(QWidget):
             self.history.finish_batch(batch_id, pushed=pushed, skipped=skipped, failed=failed, landed=landed)
         except (sqlite3.Error, OSError) as exc:
             self.gui.log.error(f"上传历史批次落库失败: {exc}")
-            notify.show("error", title='', content="上传历史记录失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content=t("上传历史记录失败，请查看日志"), position=InfoBarPosition.TOP,
                           duration=5000, parent=self.window())
 
     def _on_succeeded(self, result):
@@ -626,7 +645,7 @@ class WebdavInterface(QWidget):
         self._settle_batch(result)
         self.entry_progress.setValue(self.entry_progress.maximum())
         pushed, skipped, failed = len(result["pushed"]), len(result["skipped"]), len(result["failed"])
-        summary = f"上传 {pushed} · 同大小跳过 {skipped} · 失败 {failed}"
+        summary = t("上传 %s · 同大小跳过 %s · 失败 %s", pushed, skipped, failed)
         if failed:
             notify.show("error", title='', content=summary, position=InfoBarPosition.TOP, duration=8000, parent=self.window())
             self.gui.log.error("\n\n".join(item["reason"] for item in result["failed"]))
@@ -636,10 +655,11 @@ class WebdavInterface(QWidget):
     def _on_failed(self, exc):
         self._failed = list(self._push_batch)
         batch = self._batch_id or 0
+        self.gui.log.error("webdav push batch aborted: %s", exc)
         self.library.set_statuses({entry["local_path"]: UploadState(UploadStatus.FAILED, type(exc).__name__, batch=batch)
                                    for entry in self._push_batch})
         self._settle_batch(None, failed_all=len(self._push_batch))
-        notify.show("error", title='', content=f"批次中止 · {type(exc).__name__} · 待重推 {len(self._failed)} 项",
+        notify.show("error", title='', content=t("批次中止 · 待重推 %s 项", len(self._failed)),
                       position=InfoBarPosition.TOP, duration=8000, parent=self.window())
 
     def _on_thread_finished(self):
@@ -651,8 +671,8 @@ class WebdavInterface(QWidget):
         return self._thread is not None or self._probe_busy
 
     def server_mode_switch_blockers(self) -> list[str]:
-        blockers = ["WebDAV 上传进行中"] if self._thread is not None else []
-        return blockers + (["WebDAV 读写测试进行中"] if self._probe_busy else [])
+        blockers = [t("WebDAV 上传进行中")] if self._thread is not None else []
+        return blockers + ([t("WebDAV 读写测试进行中")] if self._probe_busy else [])
 
     def shutdown(self) -> None:
         # 宿主关闭只隐藏单例；RV 订阅随 QObject 销毁自动释放，不能在隐藏时断开。

@@ -40,6 +40,7 @@ from GUI.core import notify
 from GUI.uic.qfluent.components.flyout_kit import CustomTeachingTip
 from GUI.uic.qfluent.components.icons import CgsIcon
 from GUI.uic.qfluent.components.site_toggle_grid import SiteToggleGrid
+from utils.i18n import t
 from utils.subscription import (
     DEFAULT_CUSTOMNAME,
     DEFAULT_TZ_OFFSET,
@@ -116,15 +117,15 @@ class SubscribeSidePanel(QFrame):
 
         card_head = QHBoxLayout()
         card_head.setSpacing(4)
-        card_head.addWidget(StrongBodyLabel("调度周期", self.card_conf_frame))
+        card_head.addWidget(StrongBodyLabel(t("调度周期"), self.card_conf_frame))
         card_head.addStretch(1)
         self.prev_card_btn = TransparentToolButton(FIF.LEFT_ARROW, self.card_conf_frame)
         self.prev_card_btn.setObjectName("SubscribePrevCardBtn")
-        self.prev_card_btn.setAccessibleName("上一部")
+        self.prev_card_btn.setAccessibleName(t("上一部"))
         self.prev_card_btn.clicked.connect(lambda: self._host.select_prev_card())
         self.next_card_btn = TransparentToolButton(FIF.RIGHT_ARROW, self.card_conf_frame)
         self.next_card_btn.setObjectName("SubscribeNextCardBtn")
-        self.next_card_btn.setAccessibleName("下一部")
+        self.next_card_btn.setAccessibleName(t("下一部"))
         self.next_card_btn.clicked.connect(lambda: self._host.select_next_card())
         card_head.addWidget(self.prev_card_btn)
         card_head.addWidget(self.next_card_btn)
@@ -196,7 +197,7 @@ class SubscribeSidePanel(QFrame):
         time_row.addStretch(1)
         card_conf_layout.addLayout(time_row)
 
-        self.card_reset_check_btn = PushButton("恢复默认周期", self.card_conf_frame)
+        self.card_reset_check_btn = PushButton(t("恢复默认周期"), self.card_conf_frame)
         self.card_reset_check_btn.setObjectName("SubscribeCardResetCheckBtn")
         self.card_reset_check_btn.setEnabled(False)
         self.card_reset_check_btn.clicked.connect(self._on_card_reset_check_clicked)
@@ -206,12 +207,12 @@ class SubscribeSidePanel(QFrame):
 
         self.card_tags_edit = LineEdit(self.card_conf_frame)
         self.card_tags_edit.setObjectName("SubscribeCardTagsEdit")
-        self.card_tags_edit.setPlaceholderText("标签（逗号分隔）")
+        self.card_tags_edit.setPlaceholderText(t("标签（逗号分隔）"))
         self.card_tags_edit.setEnabled(False)
         self.card_tags_edit.textEdited.connect(self._mark_side_dirty)
         self.card_subdir_edit = LineEdit(self.card_conf_frame)
         self.card_subdir_edit.setObjectName("SubscribeCardSubdirEdit")
-        self.card_subdir_edit.setPlaceholderText("子目录分类")
+        self.card_subdir_edit.setPlaceholderText(t("子目录分类"))
         self.card_subdir_edit.setEnabled(False)
         self.card_subdir_edit.textEdited.connect(self._mark_side_dirty)
         card_conf_layout.addWidget(self.card_tags_edit)
@@ -227,11 +228,11 @@ class SubscribeSidePanel(QFrame):
         global_layout.setContentsMargins(10, 10, 10, 10)
         global_layout.setSpacing(8)
 
-        global_layout.addWidget(StrongBodyLabel("绑定档案", self.global_frame))
+        global_layout.addWidget(StrongBodyLabel(t("绑定档案"), self.global_frame))
         profile_header = QHBoxLayout()
         profile_header.setSpacing(6)
         self.profile_combo = EditableComboBox(self.global_frame)
-        self.profile_combo.setPlaceholderText("档案名")
+        self.profile_combo.setPlaceholderText(t("档案名"))
         self.profile_combo.currentIndexChanged.connect(self._on_profile_index_changed)
         self.profile_combo.currentTextChanged.connect(self._mark_side_dirty)
         self.profile_delete_btn = TransparentToolButton(FIF.DELETE, self.global_frame)
@@ -243,7 +244,7 @@ class SubscribeSidePanel(QFrame):
         self._add_side_divider(global_layout, self.global_frame)
 
         # Site proxy: full-width PushButton opens flyout (ConfDialog.siteChoiceBtn parity)
-        self.site_proxy_btn = PushButton(FIF.VPN, "站点代理", self.global_frame)
+        self.site_proxy_btn = PushButton(FIF.VPN, t("站点代理"), self.global_frame)
         self.site_proxy_btn.setObjectName("SubscribeSiteProxyBtn")
         self.site_proxy_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.site_proxy_btn.clicked.connect(self._show_site_proxy_tip)
@@ -257,7 +258,7 @@ class SubscribeSidePanel(QFrame):
         self.profile_default_toggle_btn.clicked.connect(self._toggle_profile_default_section)
         profile_default_header = QHBoxLayout()
         profile_default_header.setSpacing(6)
-        profile_default_header.addWidget(StrongBodyLabel("默认调度周期", self.global_frame), 1)
+        profile_default_header.addWidget(StrongBodyLabel(t("默认调度周期"), self.global_frame), 1)
         profile_default_header.addWidget(self.profile_default_toggle_btn, 0)
         global_layout.addLayout(profile_default_header)
 
@@ -318,13 +319,13 @@ class SubscribeSidePanel(QFrame):
 
         self._add_side_divider(global_layout, self.global_frame)
 
-        global_layout.addWidget(StrongBodyLabel("分享链", self.global_frame))
+        global_layout.addWidget(StrongBodyLabel(t("分享链"), self.global_frame))
         publish_row = QHBoxLayout()
         publish_row.setSpacing(6)
-        self.share_card_label = CaptionLabel("未发布", self.global_frame)
+        self.share_card_label = CaptionLabel(t("未发布"), self.global_frame)
         self.share_card_label.setObjectName("SubscribePublishStatus")
         self.share_card_label.setWordWrap(True)
-        self.publish_share_card_btn = PushButton(CgsIcon.MAIN_SHARE, "发布", self.global_frame)
+        self.publish_share_card_btn = PushButton(CgsIcon.MAIN_SHARE, t("发布"), self.global_frame)
         self.publish_share_card_btn.clicked.connect(self._publish_share_card_from_button)
         publish_row.addWidget(self.share_card_label, 1)
         publish_row.addWidget(self.publish_share_card_btn, 0)
@@ -333,7 +334,7 @@ class SubscribeSidePanel(QFrame):
 
         self._add_side_divider(global_layout, self.global_frame)
 
-        self.follow_section_title = StrongBodyLabel("订阅源", self.global_frame)
+        self.follow_section_title = StrongBodyLabel(t("订阅源"), self.global_frame)
         self.follow_section_title.setObjectName("SubscribeFollowSectionTitle")
         global_layout.addWidget(self.follow_section_title)
         self.follow_list = ListWidget(self.global_frame)
@@ -366,7 +367,7 @@ class SubscribeSidePanel(QFrame):
         follow_in_layout.setSpacing(6)
         self.follow_bid_edit = LineEdit(self.follow_input_host)
         self.follow_bid_edit.setObjectName("SubscribeFollowBidEdit")
-        self.follow_bid_edit.setPlaceholderText("粘贴 follow bid")
+        self.follow_bid_edit.setPlaceholderText(t("粘贴 follow bid"))
         self.follow_bid_edit.returnPressed.connect(self._add_follow_soft)
         self.follow_add_btn = ToolButton(FIF.ADD, self.follow_input_host)
         self.follow_add_btn.setObjectName("SubscribeFollowAddBtn")
@@ -388,7 +389,7 @@ class SubscribeSidePanel(QFrame):
 
         self._add_side_divider(global_layout, self.global_frame)
 
-        self.side_save_btn = PrimaryPushButton(FIF.SAVE, "保存配置", self.global_frame)
+        self.side_save_btn = PrimaryPushButton(FIF.SAVE, t("保存配置"), self.global_frame)
         self.side_save_btn.setObjectName("SubscribeSideSaveBtn")
         self.side_save_btn.clicked.connect(self._save_side_panel_config)
         global_layout.addWidget(self.side_save_btn, 0)
@@ -415,7 +416,7 @@ class SubscribeSidePanel(QFrame):
         if self._loading:
             return
         self._side_dirty = True
-        self.side_save_btn.setText("保存配置 *")
+        self.side_save_btn.setText(f"{t('保存配置')} *")
 
     def _site_key_for_index(self, site_index: int) -> str:
         return normalize_site_proxy_key(str(SPIDERS.get(int(site_index)) or ""))
@@ -656,7 +657,7 @@ class SubscribeSidePanel(QFrame):
             self._host.config = self._host.store.load()
             set_active_subscription_customname(self._host.store.customname)
             self._side_dirty = False
-            self.side_save_btn.setText("保存配置")
+            self.side_save_btn.setText(t("保存配置"))
             self._reload_profile_combo()
             self._load_profile_check_into_widgets()
             self._reload_site_proxy_grid()
@@ -665,7 +666,7 @@ class SubscribeSidePanel(QFrame):
             notify.show(
                 "success",
                 title="",
-                content=f"已保存 · {self._host.store.customname}",
+                content=t("已保存 · %s", self._host.store.customname),
                 orient=Qt.Horizontal,
                 position=InfoBarPosition.BOTTOM,
                 duration=2000,
@@ -990,7 +991,7 @@ class SubscribeSidePanel(QFrame):
     def _on_profile_delete(self) -> None:
         name = str(self.profile_combo.currentText() or "").strip()
         if not name or name == DEFAULT_CUSTOMNAME:
-            self._host._show_error("default 档案不可删除")
+            self._host._show_error(t("default 档案不可删除"))
             return
         path = self._host.store.rebind(name).path
         if path.exists():
@@ -1000,7 +1001,7 @@ class SubscribeSidePanel(QFrame):
         notify.show(
             "info",
             title="",
-            content=f"已删除档案 {name}，已切回 default",
+            content=t("已删除档案 %s，已切回 default", name),
             orient=Qt.Horizontal,
             position=InfoBarPosition.BOTTOM,
             duration=2500,
@@ -1028,7 +1029,7 @@ class SubscribeSidePanel(QFrame):
             notify.show(
                 "info",
                 title="",
-                content="该 bid 已在列表中",
+                content=t("该 bid 已在列表中"),
                 orient=Qt.Horizontal,
                 position=InfoBarPosition.BOTTOM,
                 duration=1800,
@@ -1098,7 +1099,7 @@ class SubscribeSidePanel(QFrame):
             return
         follow = self._host.config.follows[row]
         # Output mode: label only (no dual inputs).
-        name = str(follow.alias or "").strip() or "未命名"
+        name = str(follow.alias or "").strip() or t("未命名")
         self.follow_detail_label.setText(f"{name}\n{follow.bid}")
         self.follow_detail_label.show()
         self.follow_remove_btn.show()
@@ -1123,25 +1124,26 @@ class SubscribeSidePanel(QFrame):
             if publish is not None:
                 bid = str(publish.bid or "").strip()
                 posted_at = publish.share_card.posted_at if publish.share_card else ""
+                published_text = t("已发布")
                 if posted_at:
-                    self.share_card_label.setText(f"已发布 · {posted_at[:16]}")
+                    self.share_card_label.setText(f"{published_text} · {posted_at[:16]}")
                 elif bid:
-                    self.share_card_label.setText(f"已发布 · {bid[:12]}…")
+                    self.share_card_label.setText(f"{published_text} · {bid[:12]}…")
                 else:
-                    self.share_card_label.setText("已发布")
-                self.share_card_label.setToolTip(bid or "已发布")
+                    self.share_card_label.setText(published_text)
+                self.share_card_label.setToolTip(bid or published_text)
                 self.publish_share_card_btn.setEnabled(False)
-                self.publish_share_card_btn.setText("已发布")
+                self.publish_share_card_btn.setText(published_text)
             else:
-                self.share_card_label.setText("未发布")
+                self.share_card_label.setText(t("未发布"))
                 self.share_card_label.setToolTip("")
                 self.publish_share_card_btn.setEnabled(True)
-                self.publish_share_card_btn.setText("发布")
+                self.publish_share_card_btn.setText(t("发布"))
             self._staged_card_drafts.clear()
             self._render_follows()
             self._sync_card_conf_panel(self._host._selected_card_key)
             self._side_dirty = False
-            self.side_save_btn.setText("保存配置")
+            self.side_save_btn.setText(t("保存配置"))
         finally:
             self._loading = False
 
@@ -1170,18 +1172,21 @@ class SubscribeSidePanel(QFrame):
         self._host.task_mgr.execute_simple_task(
             self._host.publish_share_card,
             success_callback=self._on_share_card_published,
-            tooltip_title="订阅分享",
-            tooltip_content="发布分享卡片",
-            success_message="分享链已发布",
+            tooltip_title=t("订阅分享"),
+            tooltip_content=t("发布分享卡片"),
+            success_message=t("分享链已发布"),
             task_id=f"subscription_share_card_{self._host.store.customname}",
             show_success_info=False,
         )
 
     def _on_share_card_published(self, result) -> None:
+        msg_id = str(getattr(result, "discord_message_id", "") or "").strip()
+        published_msg = t("分享链已发布")
+        content = f"{published_msg} {msg_id}" if msg_id else published_msg
         notify.show(
             "success",
             title="",
-            content=f"分享链已发布 {result.discord_message_id}",
+            content=content,
             orient=Qt.Horizontal,
             position=InfoBarPosition.BOTTOM,
             duration=3000,

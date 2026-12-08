@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, Signal
 
-from assets import res as ori_res
+from utils.i18n import t
 from utils import conf
 from utils.chore import set_author_ahead
 from utils.core import sanitize_for_path
@@ -169,7 +169,7 @@ def resolve_local_book_dir(
     names = tuple(dict.fromkeys(name for name in (clean_name, author_ahead) if name))
     if not names:
         return None
-    ero_root = root.joinpath(str(ori_res.SPIDER.ERO_BOOK_FOLDER))
+    ero_root = root.joinpath(t("_本子"))
     top_parents = [root, ero_root]
     one_level_parents = [
         *[sub for sub in _list_subdirs(root, _dir_cache) if sub != ero_root],

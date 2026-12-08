@@ -12,6 +12,7 @@ from shiboken6 import isValid
 from GUI.uic.qfluent.components.flyout_kit import CustomTeachingTip
 from utils import conf
 from utils.config.qc import cgs_cfg
+from utils.i18n import t
 from utils.site_latency import LatencyResult, build_proxy_url, probe_site_latency, resolve_site_probe_url
 from variables import SPIDERS
 
@@ -79,17 +80,16 @@ class SiteLatencyCapsule(ToolButton):
             self.setIcon(FIF.WIFI.icon(color=QColor(color_hex)))
 
     def status_summary_text(self) -> str:
-        is_en = conf.lang == "en_US"
         if self._state == "probing" or self._last_result is None:
-            return "Probing…" if is_en else "测速中…"
+            return t("测速中…")
         result = self._last_result
         if result.status == "bad" and (result.latency_ms is None or result.loss_rate >= 1.0):
             if result.error in ("", "timeout"):
-                return "Timeout" if is_en else "超时"
-            return "Unreachable" if is_en else "不可达"
+                return t("超时")
+            return t("不可达")
         if result.latency_ms is not None:
             return f"{result.latency_ms}ms"
-        return "Timeout" if is_en else "超时"
+        return t("超时")
 
     def _sync_tip_status_label(self) -> None:
         lbl = self._tip_status_label
@@ -194,7 +194,6 @@ class SiteLatencyCapsule(ToolButton):
 
     def _open_menu(self) -> None:
         self._close_tip()
-        is_en = conf.lang == "en_US"
         tip_parent = self.gui if self.gui is not None else self.window()
 
         status_lbl = BodyLabel(self.status_summary_text(), tip_parent)
@@ -204,7 +203,7 @@ class SiteLatencyCapsule(ToolButton):
         retest_btn.setObjectName("latencyRetestBtn")
         retest_btn.clicked.connect(self.retest)
 
-        proxy_btn = TogglePushButton(FIF.GLOBE, "Proxy" if is_en else "开启代理", tip_parent)
+        proxy_btn = TogglePushButton(FIF.GLOBE, t("开启代理"), tip_parent)
         proxy_btn.setObjectName("latencyProxyToggleBtn")
         proxy_btn.setChecked(bool(conf.proxies))
 

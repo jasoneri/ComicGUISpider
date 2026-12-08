@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from qfluentwidgets import InfoBarPosition
 
 from GUI.core import notify
+from utils.i18n import t
 
 from GUI.core.font import font_color
 
@@ -173,7 +174,7 @@ class InfoBarExceptionPresenter:
         notify.show(
             "error",
             title="",
-            content=f"{record.summary}。详情见日志：{record.log_path}",
+            content=f"{record.summary}\n{t('请查看日志了解详情')} ({record.log_path})",
             parent=target,
             position=InfoBarPosition.TOP,
             duration=-1,

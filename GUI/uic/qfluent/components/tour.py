@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 import os
-import typing as t
+import typing
 from dataclasses import dataclass
 
 from PySide6.QtCore import (
@@ -59,9 +59,9 @@ from qfluentwidgets import (
     themeColor,
 )
 
-from assets import res
 from GUI.core.theme import theme_mgr
 from utils import ori_path
+from utils.i18n import t
 
 try:
     from shiboken6 import isValid as _qt_is_valid
@@ -91,17 +91,6 @@ _COMPACT_HOST_HEIGHT = 420
 
 def _is_dark() -> bool:
     return bool(theme_mgr.is_dark)
-
-
-def _tour_res(attr: str, fallback: str) -> str:
-    tour_ns = getattr(res.GUI, "Tour", None)
-    if tour_ns is None:
-        return fallback
-    val = getattr(tour_ns, attr, "")
-    text = str(val or "")
-    if not text or text.startswith("GUI.Tour."):
-        return fallback
-    return text
 
 
 def format_tour_body_html(text: str, *, dark: bool, accent_hex: str) -> str:
@@ -147,16 +136,16 @@ class TourStep:
     step_id: str
     title: str
     body: str
-    target_resolver: t.Callable[[], t.Any]
-    icon: t.Any = None
+    target_resolver: typing.Callable[[], typing.Any]
+    icon: typing.Any = None
     hint: str = ""
     preferred_placement: str = "auto"
-    on_enter: t.Callable[[], None] | None = None
-    on_leave: t.Callable[[], None] | None = None
-    on_theme_changed: t.Callable[[], None] | None = None
+    on_enter: typing.Callable[[], None] | None = None
+    on_leave: typing.Callable[[], None] | None = None
+    on_theme_changed: typing.Callable[[], None] | None = None
 
 
-def resolve_target_rect(host: QWidget, target: t.Any) -> QRect | None:
+def resolve_target_rect(host: QWidget, target: typing.Any) -> QRect | None:
     """Compute the union bounding rect of one or more visible widgets / host QRects."""
     if target is None or not _qt_is_valid(host):
         return None
@@ -589,17 +578,17 @@ class _TourBubbleCard(QWidget):
         self.dots = _TourStepDots(self._body_container)
         self.dots.step_clicked.connect(self.step_selected.emit)
 
-        self.skip_btn = TransparentPushButton(_tour_res("action_skip", "跳过"), self._body_container)
+        self.skip_btn = TransparentPushButton(t("跳过"), self._body_container)
         self.skip_btn.setObjectName("CgsTourSkipBtn")
         self.skip_btn.setFixedHeight(28)
         self.skip_btn.clicked.connect(self.skip_clicked.emit)
 
-        self.prev_btn = PushButton(_tour_res("action_prev", "上一步"), self._body_container)
+        self.prev_btn = PushButton(t("上一步"), self._body_container)
         self.prev_btn.setObjectName("CgsTourPrevBtn")
         self.prev_btn.setFixedHeight(28)
         self.prev_btn.clicked.connect(self.prev_clicked.emit)
 
-        self.next_btn = PrimaryPushButton(_tour_res("action_next", "下一步"), self._body_container)
+        self.next_btn = PrimaryPushButton(t("下一步"), self._body_container)
         self.next_btn.setObjectName("CgsTourNextBtn")
         self.next_btn.setFixedHeight(28)
         self.next_btn.clicked.connect(self.next_clicked.emit)
@@ -664,11 +653,11 @@ class _TourBubbleCard(QWidget):
         self.dots.set_progress(index, total)
         self.prev_btn.setVisible(index > 0)
         is_last = index >= total - 1
-        self.skip_btn.setText(_tour_res("action_skip", "跳过"))
+        self.skip_btn.setText(t("跳过"))
         self.skip_btn.setVisible(not is_last)
-        self.prev_btn.setText(_tour_res("action_prev", "上一步"))
+        self.prev_btn.setText(t("上一步"))
         self.next_btn.setText(
-            _tour_res("action_finish", "开始使用") if is_last else _tour_res("action_next", "下一步")
+            t("开始使用") if is_last else t("下一步")
         )
 
     def apply_theme(self) -> None:
@@ -806,7 +795,7 @@ class CoachmarkTourOverlay(QWidget):
         self._index = -1
         self._spotlight_rect: QRectF | None = None
         self._target_spotlight: QRectF | None = None
-        self._on_complete: t.Callable[[str], None] | None = None
+        self._on_complete: typing.Callable[[str], None] | None = None
 
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -883,9 +872,9 @@ class CoachmarkTourOverlay(QWidget):
 
     def start(
         self,
-        steps: t.Sequence[TourStep],
+        steps: typing.Sequence[TourStep],
         *,
-        on_complete: t.Callable[[str], None] | None = None,
+        on_complete: typing.Callable[[str], None] | None = None,
     ) -> bool:
         """Start the tour from step 0. Returns False if ``steps`` is empty."""
         step_list = list(steps)

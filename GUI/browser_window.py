@@ -34,7 +34,7 @@ from GUI.core.timer import safe_single_shot
 from GUI.uic.browser import Ui_browser
 from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
 from GUI.tools import CopyUnfinished
-from assets import res
+from utils.i18n import t
 from variables import CGS_DOC
 
 _SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
@@ -275,7 +275,7 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         super(BrowserWindow, self).showEvent(event)
         if not self.window_mode.uses_page_scan and self._should_show_cf_challenge_tip():
             notify.show(
-                "info", title='', content=res.GUI.BrowserWindow_cf_challenge_tip,
+                "info", title='', content=t("cf验证需要人工点击，请耐心等待(空白页则刷新)\n之后首页出现会自动退回界面，全程不要主动关闭内置浏览器"),
                 parent=self, icon=InfoBarIcon.INFORMATION, position=InfoBarPosition.BOTTOM_LEFT, duration=-1,
             )
         if self._first_show:
@@ -332,13 +332,21 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
             _.to_clip()
             notify.show(
                 "success",
-                title='Copied Tip', content=self.gui.res.copied_tip % _.length,
+                title='Copied Tip', content=t("后台将复制[%s]条到剪贴板", _.length),
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.TOP,
                 duration=2500, parent=self.view
             )
 
         self.copyBtn.clicked.connect(copy_unfinished_tasks)
-        self.addressEdit.setPlaceholderText("输入链接后回车")
+        self.setWindowTitle(t("内置浏览器"))
+        self.topHintBox.setToolTip(t("窗口置顶"))
+        self.homeBtn.setToolTip(t("回到初始页"))
+        self.backBtn.setToolTip(t("后退"))
+        self.forwardBtn.setToolTip(t("前进"))
+        self.refreshBtn.setToolTip(t("刷新页面"))
+        self.copyBtn.setToolTip(t("复制未完成"))
+        self.ensureBtn.setToolTip(t("下载所选"))
+        self.addressEdit.setPlaceholderText(t("输入链接后回车"))
         self.addressEdit.custSignal.connect(self._handle_address_submit)
         self.webContentHost = QWidget(self)
         self.webContentLayout = QVBoxLayout(self.webContentHost)
@@ -356,9 +364,9 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         banner_lay = QHBoxLayout(self.loginSaveBannerBar)
         banner_lay.setContentsMargins(12, 6, 12, 6)
         banner_lay.setSpacing(10)
-        banner_lay.addWidget(CaptionLabel("完成网页登录后，点击右侧保存当前站点 Cookies", self.loginSaveBannerBar))
+        banner_lay.addWidget(CaptionLabel(t("完成网页登录后，点击右侧保存当前站点 Cookies"), self.loginSaveBannerBar))
         banner_lay.addStretch(1)
-        self.loginSaveBannerBtn = PrimaryPushButton(FIF.SAVE, "保存 Cookies", self.loginSaveBannerBar)
+        self.loginSaveBannerBtn = PrimaryPushButton(FIF.SAVE, t("保存 Cookies"), self.loginSaveBannerBar)
         self.loginSaveBannerBtn.setObjectName("loginSaveBannerBtn")
         self.loginSaveBannerBtn.setFixedWidth(176)
         self.loginSaveBannerBtn.hide()

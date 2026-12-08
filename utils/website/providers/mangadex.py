@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 import httpx
 
-from assets import res
+from utils.i18n import get_language, t
 from utils.website.core import Previewer, Req, Utils
 from utils.website.info import Episode, MangadexBookInfo
 
@@ -40,8 +40,8 @@ class _MangadexContract:
     feed_limit = 100
     search_limit = 20
     mappings = {
-        res.SPIDER.Completer.index_: f"{api_base}/manga?limit={search_limit}&order[followedCount]=desc&includes[]=cover_art&includes[]=author",
-        res.SPIDER.Completer.update: f"{api_base}/manga?limit={search_limit}&order[latestUploadedChapter]=desc&includes[]=cover_art&includes[]=author",
+        t("首页"): f"{api_base}/manga?limit={search_limit}&order[followedCount]=desc&includes[]=cover_art&includes[]=author",
+        t("更新"): f"{api_base}/manga?limit={search_limit}&order[latestUploadedChapter]=desc&includes[]=cover_art&includes[]=author",
     }
     ua = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:151.0) Gecko/20100101 Firefox/151.0",
@@ -59,7 +59,7 @@ class _MangadexContract:
         "Referer": index,
     }
     # 界面语言 -> MangaDex translatedLanguage[] 列表。对照 configDialog 的中英选择
-    # （res.lang）与 res.Vars.ua_accept_language 基底：zh_CN 的 accept-language 序列是
+    # （get_language()）与 accept_language_header() 基底：zh_CN 的 accept-language 序列是
     # zh > zh-TW > zh-HK > en，映射为简中/繁中/英文；en_US 只有 en。translatedLanguage
     # 只能匹配“翻译语言”，原文章节不在 feed 里，因此不需要把 originalLanguage 加入。
     ui_lang_to_feed_langs = {
@@ -69,8 +69,8 @@ class _MangadexContract:
 
     @classmethod
     def preferred_languages(cls) -> list[str]:
-        # 运行时读取 res.lang，使其跟随 configDialog 的界面语言切换
-        feed_langs = cls.ui_lang_to_feed_langs.get(res.lang or "")
+        # 运行时读取 get_language()，使其跟随 configDialog 的界面语言切换
+        feed_langs = cls.ui_lang_to_feed_langs.get(get_language() or "")
         if not feed_langs:
             feed_langs = cls.ui_lang_to_feed_langs["en_US"]
         return [str(code) for code in feed_langs]
@@ -324,7 +324,7 @@ class MangadexReqer(_MangadexContract, Req):
         # MangaDex 的 feed 把同一章节号的各语言版本平铺返回（不做跨语言去重）。
         # 必须用 translatedLanguage[] 做服务端过滤，否则用户会看到 ca/ar/pt-br 等
         # 非偏好语言的章节混排（实测 One Piece 无过滤时 500 章里 ca=292/ar=117）。
-        # 语言列表跟随项目界面语言（configDialog 中英选择），对照 res.Vars.ua_accept_language
+        # 语言列表跟随项目界面语言（configDialog 中英选择），对照 accept_language_header()
         # 的基底：zh_CN -> zh/zh-hk + en 兜底，en_US -> en。filteredLanguage 只能匹配
         # “翻译语言”，原文章节不在 feed 里，所以不需要把 originalLanguage 加进列表。
         preferred_languages = self.preferred_languages()

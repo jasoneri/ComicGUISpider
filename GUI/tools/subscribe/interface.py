@@ -32,6 +32,7 @@ from GUI.core import notify
 from GUI.manager.async_task import AsyncTaskManager, TaskConfig
 from utils import conf
 from utils.config.qc import cgs_cfg
+from utils.i18n import t
 from utils.share import DiscordShareAPI, WorkerIndexClient
 from utils.subscription import (
     PublishSection,
@@ -189,7 +190,7 @@ class SubscribeInterface(QWidget):
             self.store.save(self.config)
             self.config = self.store.load()
         self.refresh_library()
-        notify.show("success", title="", content=f"已添加 {added} 项本地收藏，跳过 {skipped} 个重复/不支持项",
+        notify.show("success", title="", content=t("已添加 %s 项本地收藏，跳过 %s 个重复/不支持项", added, skipped),
             orient=Qt.Horizontal, position=InfoBarPosition.BOTTOM, duration=2500, parent=self)
 
     def refresh_library(self) -> None:
@@ -285,21 +286,21 @@ class SubscribeInterface(QWidget):
         title_layout = VBoxLayout(title_block)
         title_layout.setContentsMargins(0, 0, 0, 0)
         title_layout.setSpacing(0)
-        self.header_title = StrongBodyLabel("订阅管理", title_block)
+        self.header_title = StrongBodyLabel(t("订阅管理"), title_block)
         self.header_title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.library_count_label = CaptionLabel("0 部", title_block)
+        self.library_count_label = CaptionLabel(t("%s 部", 0), title_block)
         self.library_count_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         title_layout.addWidget(self.header_title)
         title_layout.addWidget(self.library_count_label)
         top_row.addWidget(title_block)
         top_row.addStretch(1)
 
-        self.check_now_btn = PrimaryPushButton(FIF.PLAY, "立即巡检", self.header_shell)
+        self.check_now_btn = PrimaryPushButton(FIF.PLAY, t("立即巡检"), self.header_shell)
         self.check_now_btn.setObjectName("SubscribeCheckNowBtn")
         self.check_now_btn.clicked.connect(lambda _checked=False: self.run_check_now())
         top_row.addWidget(self.check_now_btn)
 
-        self.batch_edit_btn = PushButton(FIF.EDIT, "批量编辑", self.header_shell)
+        self.batch_edit_btn = PushButton(FIF.EDIT, t("批量编辑"), self.header_shell)
         self.batch_edit_btn.setObjectName("SubscribeBatchEditBtn")
         self.batch_edit_btn.clicked.connect(self.open_batch_edit_dialog)
         top_row.addWidget(self.batch_edit_btn)
@@ -323,7 +324,7 @@ class SubscribeInterface(QWidget):
 
         self.site_filter_combo = ComboBox(self.header_shell)
         self.site_filter_combo.setMinimumWidth(128)
-        self.site_filter_combo.addItem("全部", userData=None)
+        self.site_filter_combo.addItem(t("全部"), userData=None)
         for site_index in sorted(subscribe_site_indexes()):
             label = SPIDERS_LABELS.get(site_index) or SPIDERS.get(site_index) or str(site_index)
             self.site_filter_combo.addItem(label, userData=int(site_index))
@@ -332,12 +333,12 @@ class SubscribeInterface(QWidget):
 
         self.search_edit = LineEdit(self.header_shell)
         self.search_edit.setObjectName("SubscribeSearchEdit")
-        self.search_edit.setPlaceholderText("筛选订阅书目（支持简繁）")
+        self.search_edit.setPlaceholderText(t("筛选订阅书目（支持简繁）"))
         self.search_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_edit.textChanged.connect(self._on_search_filter_changed)
         filter_row.addWidget(self.search_edit, 1)
 
-        self.reset_filter_btn = PushButton(FIF.BROOM, "重置筛选", self.header_shell)
+        self.reset_filter_btn = PushButton(FIF.BROOM, t("重置筛选"), self.header_shell)
         self.reset_filter_btn.setObjectName("SubscribeResetFilterBtn")
         self.reset_filter_btn.clicked.connect(self.reset_filters)
         filter_row.addWidget(self.reset_filter_btn)
@@ -362,9 +363,9 @@ class SubscribeInterface(QWidget):
         status_layout = QHBoxLayout(self.status_bar)
         status_layout.setContentsMargins(10, 6, 10, 6)
         status_layout.setSpacing(16)
-        self.last_run_label = CaptionLabel("上次执行：-", self.status_bar)
+        self.last_run_label = CaptionLabel(t("上次执行：%s", "-"), self.status_bar)
         self.last_run_label.setObjectName("SubscribeStatusLastRun")
-        self.next_run_label = CaptionLabel("下次执行：-", self.status_bar)
+        self.next_run_label = CaptionLabel(t("下次执行：%s", "-"), self.status_bar)
         self.next_run_label.setObjectName("SubscribeStatusNextRun")
         status_layout.addWidget(self.last_run_label, 0)
         status_layout.addWidget(self.next_run_label, 0)
@@ -415,7 +416,7 @@ class SubscribeInterface(QWidget):
     ) -> bool:
         """Trigger an immediate manual subscription check cycle."""
         if self.task_mgr.is_task_running("subscribe-check-now"):
-            self.last_run_label.setText("提示：立即巡检正在进行中")
+            self.last_run_label.setText(t("提示：立即巡检正在进行中"))
             return False
 
         payload = retry_payload if isinstance(retry_payload, dict) else {}
@@ -435,8 +436,8 @@ class SubscribeInterface(QWidget):
                 runner.shutdown()
 
         self.check_now_btn.setEnabled(False)
-        self.check_now_btn.setText("巡检中...")
-        self.last_run_label.setText("正在执行立即巡检…")
+        self.check_now_btn.setText(t("巡检中..."))
+        self.last_run_label.setText(t("正在执行立即巡检…"))
 
         if not background or self._runner_factory is not None:
             try:
@@ -460,21 +461,21 @@ class SubscribeInterface(QWidget):
         )
         if not started:
             self.check_now_btn.setEnabled(True)
-            self.check_now_btn.setText("立即巡检")
+            self.check_now_btn.setText(t("立即巡检"))
             return False
         return True
 
     def _on_check_now_succeeded(self, summary, *, customname: str | None = None) -> None:
         self.check_now_btn.setEnabled(True)
-        self.check_now_btn.setText("立即巡检")
+        self.check_now_btn.setText(t("立即巡检"))
         self._refresh_status_bar()
         self.refresh_library()
 
     def _on_check_now_errored(self, error_msg: str, *, customname: str | None = None) -> None:
         self.check_now_btn.setEnabled(True)
-        self.check_now_btn.setText("立即巡检")
-        first_line = next((ln.strip() for ln in str(error_msg or "").splitlines() if ln.strip()), "未知异常")
-        self.last_run_label.setText(f"上次执行：巡检异常（{first_line[:36]}）")
+        self.check_now_btn.setText(t("立即巡检"))
+        first_line = next((ln.strip() for ln in str(error_msg or "").splitlines() if ln.strip()), t("未知异常"))
+        self.last_run_label.setText(t("上次执行：巡检异常（%s）", first_line[:36]))
 
     def select_prev_card(self) -> str | None:
         """Select previous card in current waterfall order for continuous editing."""
@@ -586,32 +587,32 @@ class SubscribeInterface(QWidget):
         if not targets and self._selected_card_key and self._selected_card_key in self.library_board.cards_by_key:
             targets = [self._selected_card_key]
         if not targets:
-            self.last_run_label.setText("提示：请先选择或 Ctrl+多选要批量编辑的订阅书目")
+            self.last_run_label.setText(t("提示：请先选择或 Ctrl+多选要批量编辑的订阅书目"))
             notify.show(
                 "warning",
-                title="", content="请先选择要批量编辑的订阅书目",
+                title="", content=t("请先选择要批量编辑的订阅书目"),
                 orient=Qt.Horizontal, position=InfoBarPosition.TOP, duration=3000, parent=self,
             )
             return 0
         dialog = QDialog(self)
         dialog.setObjectName("SubscribeBatchEditDialog")
-        dialog.setWindowTitle(f"批量编辑 ({len(targets)} 部)")
+        dialog.setWindowTitle(t("批量编辑 (%s 部)", len(targets)))
         lay = QVBoxLayout(dialog)
         lay.setContentsMargins(16, 14, 16, 14)
         lay.setSpacing(8)
         tags_edit = LineEdit(dialog)
-        tags_edit.setPlaceholderText("统一标签（逗号分隔，留空则不修改）")
-        clear_tags_check = CheckBox("清空已有标签", dialog)
+        tags_edit.setPlaceholderText(t("统一标签（逗号分隔，留空则不修改）"))
+        clear_tags_check = CheckBox(t("清空已有标签"), dialog)
         subdir_edit = LineEdit(dialog)
-        subdir_edit.setPlaceholderText("统一子目录（留空则不修改）")
-        clear_subdir_check = CheckBox("清空已有子目录", dialog)
+        subdir_edit.setPlaceholderText(t("统一子目录（留空则不修改）"))
+        clear_subdir_check = CheckBox(t("清空已有子目录"), dialog)
         lay.addWidget(tags_edit)
         lay.addWidget(clear_tags_check)
         lay.addWidget(subdir_edit)
         lay.addWidget(clear_subdir_check)
         row = QHBoxLayout()
         row.addStretch(1)
-        ok_btn = PrimaryPushButton("应用", dialog)
+        ok_btn = PrimaryPushButton(t("应用"), dialog)
         ok_btn.clicked.connect(dialog.accept)
         row.addWidget(ok_btn)
         lay.addLayout(row)
@@ -676,21 +677,21 @@ class SubscribeInterface(QWidget):
 
     def _refresh_status_bar(self) -> None:
         """Schedule chrome from cache + scheduler. Domain errors propagate to hook_exception."""
-        last_text = "上次执行：-"
+        last_text = t("上次执行：%s", "-")
         summary = self.schedule_cache.read_summary()
         if summary is not None:
             run = summary.get("run") or {}
             finished_at = str(run.get("finished_at") or "")
             if finished_at:
                 elapsed = float(run.get("elapsed_sec") or 0.0)
-                last_text = f"上次执行：{self._relative_time(finished_at)}（{elapsed:.0f}s）"
+                last_text = t("上次执行：%s", f"{self._relative_time(finished_at)} ({elapsed:.0f}s)")
         self.last_run_label.setText(last_text)
 
-        next_text = "下次执行：-"
+        next_text = t("下次执行：%s", "-")
         scheduler = SubscriptionScheduler(self.store.load, state_path=default_scheduler_state_path())
         next_run_at = scheduler.status().next_run_at
         if next_run_at is not None:
-            next_text = f"下次执行：{next_run_at.strftime('%m-%d %H:%M')}"
+            next_text = t("下次执行：%s", next_run_at.strftime('%m-%d %H:%M'))
         self.next_run_label.setText(next_text)
 
     @staticmethod
@@ -699,12 +700,12 @@ class SubscribeInterface(QWidget):
         delta = datetime.now(timezone.utc) - moment
         seconds = max(0, int(delta.total_seconds()))
         if seconds < 60:
-            return "刚刚"
+            return t("刚刚")
         if seconds < 3600:
-            return f"{seconds // 60}分钟前"
+            return t("%s分钟前", seconds // 60)
         if seconds < 86400:
-            return f"{seconds // 3600}小时前"
-        return f"{seconds // 86400}天前"
+            return t("%s小时前", seconds // 3600)
+        return t("%s天前", seconds // 86400)
 
     def _on_card_selected(self, card_key: str) -> None:
         key = str(card_key or "")
@@ -734,7 +735,7 @@ class SubscribeInterface(QWidget):
         site_name = LocalLibraryStore.book_site(card.book, site_index=site_index)
         title = LocalLibraryStore.book_title(card.book) or key
         if not book_url:
-            self._show_error(f"无法删除订阅：缺少书目 URL · {title}")
+            self._show_error(t("无法删除订阅：缺少书目 URL · %s", title))
             return
 
         books_backup = copy.deepcopy(self.config.books)
@@ -753,7 +754,7 @@ class SubscribeInterface(QWidget):
                 except Exception:
                     self.gui.log.exception("Failed rolling back subscription yml after library remove error")
             self.gui.log.exception("Failed deleting subscription card %s", key)
-            self._show_error(f"删除订阅失败 · {error}")
+            self._show_error(t("删除订阅失败，请查看日志"))
             return
         self.side_panel.discard_staged_card_draft(key)
         if not yaml_removed and not library_removed:
@@ -770,7 +771,7 @@ class SubscribeInterface(QWidget):
             self.side_panel._sync_card_conf_panel(None)
         board.remove_card(key)
         board.show_empty_after_delete(self.library_count_label)
-        notify.show("success", title="", content=f"已删除订阅 · {title}", orient=Qt.Horizontal,
+        notify.show("success", title="", content=t("已删除订阅 · %s", title), orient=Qt.Horizontal,
             position=InfoBarPosition.BOTTOM, duration=2200, parent=self)
 
     def _run_ui_action(self, action) -> None:
@@ -787,7 +788,7 @@ class SubscribeInterface(QWidget):
     def _import_preview_books_from_button(self) -> None:
         def action() -> None:
             self.import_preview_books()
-            notify.show("info", title="", content="已切回预览，勾选后点击「加入订阅」",
+            notify.show("info", title="", content=t("已切回预览，勾选后点击「加入订阅」"),
                 orient=Qt.Horizontal, position=InfoBarPosition.BOTTOM, duration=2500, parent=self)
 
         self._run_ui_action(action)

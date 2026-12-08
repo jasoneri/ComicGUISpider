@@ -5,7 +5,7 @@ from __future__ import annotations
 import pathlib
 import sqlite3
 import tempfile
-import typing as t
+import typing
 
 from PySide6.QtCore import QPoint, QRect, QSize, QUrl, Qt
 from PySide6.QtGui import QPixmap
@@ -26,15 +26,15 @@ from qfluentwidgets import (
 )
 from shiboken6 import isValid
 
-from assets import res
 from GUI.uic.qfluent.components.icons import CgsIcon
 from GUI.uic.qfluent.components.tour import TourStep, is_auto_tour_suppressed
 from utils import bs_theme, ori_path, temp_p
 from utils.config.qc import cgs_cfg
+from utils.i18n import get_language, t
 from utils.preview import PreviewByFixHtml, TmpFormatHtml
 from utils.preview.el import El
 
-if t.TYPE_CHECKING:
+if typing.TYPE_CHECKING:
     from GUI.browser_window import BrowserWindow
     from GUI.conf_dialog import ConfDialog
     from GUI.gui import SpiderGUI
@@ -44,10 +44,6 @@ MAIN_TOUR_VERSION = 1
 CONF_TOUR_VERSION = 1
 BROWSER_TOUR_VERSION = 1
 TOOL_TOUR_VERSION = 1
-
-
-def _tour_text(key: str) -> str:
-    return str(getattr(res.GUI.Tour, key))
 
 
 def _activate_widget_layouts(*widgets) -> None:
@@ -135,7 +131,7 @@ class _SiteToolsMock:
 
     def __init__(self, gui: "SpiderGUI"):
         self._gui = gui
-        self._saved: list[tuple[t.Any, bool, bool]] | None = None
+        self._saved: list[tuple[typing.Any, bool, bool]] | None = None
 
     def enter(self) -> None:
         if self._saved is not None:
@@ -178,7 +174,7 @@ class _ProgressBarMock:
         self._gui = gui
         self._saved_value: int | None = None
         self._saved_val: float | None = None
-        self._saved_btns: list[tuple[t.Any, bool]] | None = None
+        self._saved_btns: list[tuple[typing.Any, bool]] | None = None
 
     def enter(self) -> None:
         if self._saved_btns is not None:
@@ -252,7 +248,7 @@ class _AdvExpandMock:
 
     def __init__(self, conf_dia: "ConfDialog"):
         self._conf_dia = conf_dia
-        self._saved: dict[str, t.Any] | None = None
+        self._saved: dict[str, typing.Any] | None = None
 
     def enter(self) -> None:
         if self._saved is not None:
@@ -277,7 +273,7 @@ class _AdvExpandMock:
         adv._expanded_state = True
         adv.setVisible(True)
         self._conf_dia.advBtn.setChecked(True)
-        self._conf_dia.advBtn.setText(res.GUI.Uic.confDia_hide_adv_settings)
+        self._conf_dia.advBtn.setText(t("点击隐藏其他设置"))
         _activate_widget_layouts(adv, self._conf_dia)
         if hasattr(self._conf_dia, "_sync_dialog_width"):
             self._conf_dia._sync_dialog_width()
@@ -426,7 +422,7 @@ class _TaskPanelMock:
 
     def __init__(self, gui: "SpiderGUI"):
         self._gui = gui
-        self._saved: dict[str, t.Any] | None = None
+        self._saved: dict[str, typing.Any] | None = None
         self._mock_cards: list[_MockTaskCard] = []
 
     def enter(self) -> None:
@@ -465,9 +461,9 @@ class _TaskPanelMock:
         has_grouped_sections = bool(getattr(task_mgr, "sections", ()))
         if flow_layout.count() == 0 and not has_grouped_sections:
             samples = (
-                ("示例本子 · 已完成", 24, 100, ":/teach.png", True),
-                ("示例连载 · 第 12 话", 36, 68, ":/ags/guide.png", False),
-                ("示例画集 · 精选", 18, 30, ":/CGS-logo.png", False),
+                (t("示例本子 · 已完成"), 24, 100, ":/teach.png", True),
+                (t("示例连载 · 第 12 话"), 36, 68, ":/ags/guide.png", False),
+                (t("示例画集 · 精选"), 18, 30, ":/CGS-logo.png", False),
             )
             for title, pages, pct, cover_res, show_share in samples:
                 card = _MockTaskCard(
@@ -540,24 +536,36 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
         TourStep(
             step_id="main_site",
             icon=FIF.GLOBE,
-            title=_tour_text("main_site_title"),
-            body=_tour_text("main_site_body"),
+            title=t("选择漫画站点与测速胶囊"),
+            body=t(
+                "+ 先在这里选择目标漫画站，选定后会自动检测网络环境并在右侧亮出延迟胶囊\n"
+                "+ 点测速胶囊可切换直连 / 代理并重测，底部状态栏会提示当前站点的专属搜索语法\n"
+                "+ 换站前需先点右侧重置按钮解锁，常用站点可在配置里精简显隐"
+            ),
             preferred_placement="top",
             target_resolver=lambda: _main_site_target(gui),
         ),
         TourStep(
             step_id="main_search",
             icon=FIF.SEARCH,
-            title=_tour_text("main_search_title"),
-            body=_tour_text("main_search_body"),
+            title=t("搜索、实时联想与右键秘籍"),
+            body=t(
+                "+ 聚焦或输入时会自动弹出实时联想下拉（支持历史记录、固定预设与站点搜索提示）\n"
+                "+ 输入关键词后直接按回车，或点右侧「搜索并预览」打开结果页\n"
+                "+ 在搜索框内右键，也可快速展开预设词、历史记录或拉取线上收藏"
+            ),
             preferred_placement="top",
             target_resolver=lambda: _main_search_target(gui),
         ),
         TourStep(
             step_id="main_site_tools",
             icon=FIF.DEVELOPER_TOOLS,
-            title=_tour_text("main_site_tools_title"),
-            body=_tour_text("main_site_tools_body"),
+            title=t("站点专属工具按钮（按需出现）"),
+            body=t(
+                "+ 此处图标仅在对应站点按需出现（当前为演示预览）\n"
+                "+ 登录 / 域名管理：支持账号或无代理换域的站点出现（如 JM、WNACG）\n"
+                "+ 绿「聚合搜」/ 橙「剪贴板」/ 紫「Hitomi」：选中对应支持站点时自动亮出"
+            ),
             preferred_placement="top",
             on_enter=site_tools_mock.enter,
             on_leave=site_tools_mock.leave,
@@ -566,32 +574,47 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
         TourStep(
             step_id="main_page",
             icon=FIF.PAGE_RIGHT,
-            title=_tour_text("main_page_title"),
-            body=_tour_text("main_page_body"),
+            title=t("翻页与快捷跳页"),
+            body=t(
+                "+ 搜索出结果后可用这里翻页，或输入页码直达指定页\n"
+                "+ 全局快捷键 Ctrl+, 上一页、Ctrl+. 下一页，预览窗内同样生效\n"
+                "+ 在内置预览页右键，还能切换「订阅选择模式」批量追更"
+            ),
             preferred_placement="top",
             target_resolver=lambda: gui.pageFrame,
         ),
         TourStep(
             step_id="main_workspace",
             icon=FIF.APPLICATION,
-            title=_tour_text("main_workspace_title"),
-            body=_tour_text("main_workspace_body"),
+            title=t("扩展工具工作区"),
+            body=t(
+                "+ 点这里打开工具工作区，集中管理 recordTool、订阅追更与 WebDAV 推送\n"
+                "+ 切到 addons 页可一键联动 redViewer、以图搜漫或添加自定义工具\n"
+                "+ 聚合搜索、Hitomi 标签筛选等进阶工具会按所选站点自动挂载"
+            ),
             preferred_placement="top",
             target_resolver=lambda: gui.rvBtn,
         ),
         TourStep(
             step_id="main_toolbar",
             icon=FIF.SETTING,
-            title=_tour_text("main_toolbar_title"),
-            body=_tour_text("main_toolbar_body"),
+            title=t("目录、配置与重置"),
+            body=t(
+                "+ 从上到下依次是：打开下载目录、全局配置、重置搜索并换站\n"
+                "+ 代理、DoH、Cookies、.cbz 与暗黑主题都在配置窗搞定\n"
+                "+ 改完配置或换站前，点最下方重置按钮即可重新开始"
+            ),
             preferred_placement="left",
             target_resolver=lambda: gui.toolWidget,
         ),
         TourStep(
             step_id="main_progress",
             icon=FIF.DOWNLOAD,
-            title=_tour_text("main_progress_title"),
-            body=_tour_text("main_progress_body"),
+            title=t("下载进度与快捷按钮（下载时出现）"),
+            body=t(
+                "+ 开始下载后进度条实时推进，左侧箭头可展开下方任务板\n"
+                "+ 右侧依次为：分享（完结勾选后出现）、创可贴「补漏页」、扫帚「清空」"
+            ),
             preferred_placement="top",
             on_enter=progress_mock.enter,
             on_leave=progress_mock.leave,
@@ -600,8 +623,12 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
         TourStep(
             step_id="main_task_panel",
             icon=FIF.TILES,
-            title=_tour_text("main_task_panel_title"),
-            body=_tour_text("main_task_panel_body"),
+            title=t("任务板与卡片快捷操作"),
+            body=t(
+                "+ 展开任务板后每张卡片独立显示封面、页数、限流/重试状态徽标与实时进度（绿条即完成）\n"
+                "+ 悬停封面可呼出本地目录、源站、阅读器直达与队列菜单，完成后左上「+」可勾选分享\n"
+                "+ 配置窗支持切换「任务面板按站点分组」，随时可在「使用手册」下拉菜单回放指引"
+            ),
             preferred_placement="top",
             on_enter=task_panel_mock.enter,
             on_leave=task_panel_mock.leave,
@@ -654,10 +681,10 @@ class _DescFlyoutPreviewMock:
         vbox.setContentsMargins(4, 5, 4, 5)
         vbox.setSpacing(3)
         for idx, (ico, text) in enumerate((
-            (FIF.HOME, str(res.GUI.Uic.confDia_guideMain)),
-            (FIF.SETTING, str(res.GUI.Uic.confDia_guideConf)),
-            (FIF.GLOBE, str(res.GUI.Uic.confDia_guideBrowser)),
-            (FIF.APPLICATION, str(res.GUI.Uic.confDia_guideTool)),
+            (FIF.HOME, t("回放指引 · 主界面")),
+            (FIF.SETTING, t("回放指引 · 配置窗")),
+            (FIF.GLOBE, t("回放指引 · 预览窗")),
+            (FIF.APPLICATION, t("回放指引 · 工具箱")),
         )):
             row = QFrame(card)
             if idx == 0:
@@ -702,16 +729,23 @@ def build_conf_tour_steps(conf_dia: "ConfDialog") -> list[TourStep]:
         TourStep(
             step_id="conf_log_doh",
             icon=FIF.DOCUMENT,
-            title=_tour_text("conf_log_doh_title"),
-            body=_tour_text("conf_log_doh_body"),
+            title=t("日志目录与 DoH 防污染"),
+            body=t(
+                "+ 左侧文档图标直达本地 log 目录，排查报错时先点它找 GUI.log\n"
+                "+ 右侧 DoH 按钮可配加密 DNS，解决部分站点域名污染打不开"
+            ),
             preferred_placement="left",
             target_resolver=lambda: (conf_dia.logPathBtn, conf_dia.dohBtn),
         ),
         TourStep(
             step_id="conf_quick_toggles",
             icon=FIF.FILTER,
-            title=_tour_text("conf_quick_toggles_title"),
-            body=_tour_text("conf_quick_toggles_body"),
+            title=t("常用功能开关与状态缓存"),
+            body=t(
+                "+ 漏斗「去重」跳过已下载；旗帜「增加标识」附加 ID 防重名\n"
+                "+ 月亮「暗黑主题」即时切换深浅色并自动记忆\n"
+                "+ 站点命中 6 小时缓存时右侧会出现扫帚图标，点它清缓存重测"
+            ),
             preferred_placement="left",
             on_enter=cache_mock.enter,
             on_leave=cache_mock.leave,
@@ -725,16 +759,22 @@ def build_conf_tour_steps(conf_dia: "ConfDialog") -> list[TourStep]:
         TourStep(
             step_id="conf_post_clip",
             icon=FIF.FOLDER_ADD,
-            title=_tour_text("conf_post_clip_title"),
-            body=_tour_text("conf_post_clip_body"),
+            title=t("后处理打包与剪贴板批量"),
+            body=t(
+                "+ 「后处理」选 .cbz 后下载完成自动打包，适配 Komga / Kavita 阅读器\n"
+                "+ 绑定 Ditto / Maccy 剪贴板库后，可把复制的车号或链接批量读入"
+            ),
             preferred_placement="bottom",
             target_resolver=lambda: (conf_dia.dledHandleBox, conf_dia.clipDbBtn),
         ),
         TourStep(
             step_id="conf_adv",
             icon=FIF.MORE,
-            title=_tour_text("conf_adv_title"),
-            body=_tour_text("conf_adv_body"),
+            title=t("高级设置（Cookies / 后处理 / 交互偏好）"),
+            body=t(
+                "+ 上两栏支持 Cookies 诊断弹窗、自定义映射与标题重映射规则，中间行设语言与 PyPI 源\n"
+                "+ 下方提供图片压缩转 WebP/AVIF、坏图跳过、ComicInfo.xml 生成，以及紧凑悬浮舱与按站点分组"
+            ),
             preferred_placement="top",
             on_enter=adv_mock.enter,
             on_leave=adv_mock.leave,
@@ -743,16 +783,22 @@ def build_conf_tour_steps(conf_dia: "ConfDialog") -> list[TourStep]:
         TourStep(
             step_id="conf_bottom",
             icon=FIF.SAVE,
-            title=_tour_text("conf_bottom_title"),
-            body=_tour_text("conf_bottom_body"),
+            title=t("选站显隐、服务模式与保存"),
+            body=t(
+                "+ 「选站显隐」可隐藏不常用的站；「CGS Server」一键切到后台托盘模式\n"
+                "+ 改完所有设置后，记得点右下角蓝色保存图标落盘生效"
+            ),
             preferred_placement="top",
             target_resolver=lambda: (conf_dia.siteChoiceBtn, conf_dia.serverModeBtn, conf_dia.acceptBtn),
         ),
         TourStep(
             step_id="conf_guide_replay",
             icon=FIF.HELP,
-            title=_tour_text("conf_guide_replay_title"),
-            body=_tour_text("conf_guide_replay_body"),
+            title=t("随时回放指引"),
+            body=t(
+                "+ 点「使用手册」主按钮可直达在线文档\n"
+                "+ 点右侧小箭头展开菜单，随时重播主界面/配置/预览/工具箱教程"
+            ),
             preferred_placement="right",
             on_enter=flyout_mock.enter,
             on_leave=flyout_mock.leave,
@@ -904,14 +950,16 @@ class _BrowserTourMockSession:
         self._capture_baseline()
         self.hide_rclick_preview()
         dark = isDarkTheme()
-        if self._fix_path is None or not self._fix_path.exists() or self._cached_theme.get("fix") != dark:
+        lang = get_language()
+        cache_key = (dark, lang)
+        if self._fix_path is None or not self._fix_path.exists() or self._cached_theme.get("fix") != cache_key:
             card1 = El(None).create(
                 "tour_u1",
                 _local_asset_url("GUI/src/teach.png"),
-                "示例单本 · 勾选直下",
+                t("示例单本 · 勾选直下"),
                 "#tour-u1",
                 pages="28P",
-                lang="中文",
+                lang=t("中文"),
             ).replace(
                 '<input class="preview-checkbox-input" type="checkbox"',
                 '<input class="preview-checkbox-input" type="checkbox" checked',
@@ -920,26 +968,26 @@ class _BrowserTourMockSession:
             card2 = El(None).create(
                 "tour_u2",
                 _local_asset_url("GUI/src/ags/guide.png"),
-                "示例同人 · 精选画集",
+                t("示例同人 · 精选画集"),
                 "#tour-u2",
                 pages="42P",
-                lang="中文",
+                lang=t("中文"),
             )
             manga1 = El("manga").create(
                 "tour_l1",
                 _local_asset_url("docs/public/CGS-girl.png"),
-                "示例连载 · 异世界",
+                t("示例连载 · 异世界"),
                 "#tour-l1",
-                meta=["最新: 第 12 话"],
-                meta_badges=["作者: 示例作者"],
+                meta=[t("最新: 第 12 话")],
+                meta_badges=[t("作者: 示例作者")],
             )
             manga2 = El("manga").create(
                 "tour_l2",
                 _local_asset_url("docs/public/cgs_sleep.png"),
-                "示例长篇 · 选话版",
+                t("示例长篇 · 选话版"),
                 "#tour-l2",
-                meta=["最新: 第 24 话"],
-                meta_badges=["作者: 示例作者"],
+                meta=[t("最新: 第 24 话")],
+                meta_badges=[t("作者: 示例作者")],
             )
             tf = PreviewByFixHtml.created_temp_html(
                 upper_html=f"{card1}\n{card2}",
@@ -958,7 +1006,7 @@ class _BrowserTourMockSession:
             )
             fix_path.write_text(fix_html, encoding="utf-8")
             self._fix_path = self._register_temp_file(fix_path)
-            self._cached_theme["fix"] = dark
+            self._cached_theme["fix"] = cache_key
         self._load_local_html(self._fix_path, "fix")
 
     def show_publish_page(self) -> None:
@@ -1057,7 +1105,7 @@ class _BrowserTourMockSession:
         vbox.setContentsMargins(6, 6, 6, 6)
         vbox.setSpacing(4)
 
-        hint = QLabel("右键菜单", card)
+        hint = QLabel(t("右键菜单"), card)
         hint.setObjectName("CgsTourPublishRClickHint")
         hint.setContentsMargins(6, 0, 6, 0)
         vbox.addWidget(hint)
@@ -1069,7 +1117,7 @@ class _BrowserTourMockSession:
         hbox.setSpacing(7)
         ic = IconWidget(FIF.COMMAND_PROMPT, row)
         ic.setFixedSize(14, 14)
-        lbl = BodyLabel("选中内地域名进行检测", row)
+        lbl = BodyLabel(t("选中内地域名进行检测"), row)
         lbl.setObjectName("CgsTourPublishRClickLabel")
         hbox.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
         hbox.addWidget(lbl, 1, Qt.AlignmentFlag.AlignVCenter)
@@ -1168,8 +1216,11 @@ def build_browser_tour_steps(
         TourStep(
             step_id="browser_toolbar",
             icon=FIF.GLOBE,
-            title=_tour_text("browser_toolbar_title"),
-            body=_tour_text("browser_toolbar_body"),
+            title=t("顶栏导航、置顶与缩放"),
+            body=t(
+                "+ 左起依次是：窗口置顶图钉、回初始页、后退/前进、刷新与地址栏\n"
+                "+ 地址栏右侧放大/缩小可调预览卡片缩放，按 F12 可开开发者工具"
+            ),
             preferred_placement="bottom",
             on_enter=sess.show_fix_cards,
             on_theme_changed=sess.refresh_theme,
@@ -1187,8 +1238,12 @@ def build_browser_tour_steps(
         TourStep(
             step_id="browser_fix_cards",
             icon=FIF.TILES,
-            title=_tour_text("browser_fix_cards_title"),
-            body=_tour_text("browser_fix_cards_body"),
+            title=t("两种预览卡片选择（单本 / 章节）"),
+            body=t(
+                "+ 上方「无章节选择区域」为单本直下卡，卡片会自动标注本地已下载状态\n"
+                "+ 下方「章节选择区域」为连载漫画卡，点开按话勾选并直观标出缺话断档\n"
+                "+ 卡片右上书签可加本地收藏；预览区右键可翻页或开订阅模式"
+            ),
             preferred_placement="right",
             on_enter=sess.show_fix_cards,
             on_theme_changed=sess.refresh_theme,
@@ -1197,8 +1252,11 @@ def build_browser_tour_steps(
         TourStep(
             step_id="browser_actions",
             icon=FIF.DOWNLOAD,
-            title=_tour_text("browser_actions_title"),
-            body=_tour_text("browser_actions_body"),
+            title=t("确认下载、批量防误触与登录保存条"),
+            body=t(
+                "+ 勾选好单本或章节后点蓝色下载图标入队（超过阈值会弹批量确认防误触）\n"
+                "+ 左侧复制按钮可批量复制未完成链接；登录模式下顶部会出现保存 Cookies 横幅"
+            ),
             preferred_placement="bottom",
             on_enter=sess.show_fix_cards,
             on_theme_changed=sess.refresh_theme,
@@ -1211,8 +1269,12 @@ def build_browser_tour_steps(
         TourStep(
             step_id="browser_domain_page",
             icon=FIF.LINK,
-            title=_tour_text("browser_domain_page_title"),
-            body=_tour_text("browser_domain_page_body"),
+            title=t("域名管理（一）：发布页与换域入口"),
+            body=t(
+                "+ 无代理站点失联时从主窗「域名管理」进此页，提供 3 种换域方式\n"
+                "+ 可直接测本地缓存或手动输域名检测，也可维护自定义发布页地址\n"
+                "+ 点右下「打开发布页面」后，即可用下一步的右键方式批量测速"
+            ),
             preferred_placement="top",
             on_enter=sess.show_publish_page,
             on_theme_changed=sess.refresh_theme,
@@ -1221,8 +1283,12 @@ def build_browser_tour_steps(
         TourStep(
             step_id="browser_domain_rclick",
             icon=FIF.COMMAND_PROMPT,
-            title=_tour_text("browser_domain_rclick_title"),
-            body=_tour_text("browser_domain_rclick_body"),
+            title=t("域名管理（二）：右键选中域名检测"),
+            body=t(
+                "+ 在发布页用鼠标拖选一个或多个内地线路域名（如图中蓝色高亮）\n"
+                "+ 在选中文本上点右键 → 点击「选中内地域名进行检测」\n"
+                "+ 程序会自动并发测速，弹出绿/红徽章并把最快域名写入本地缓存"
+            ),
             preferred_placement="right",
             on_enter=sess.show_domain_rclick,
             on_leave=sess.hide_rclick_preview,
@@ -1276,13 +1342,13 @@ class _ToolWorkspaceTourMockSession:
         self._win = workspace
         self._saved_route_key: str | None = None
         self._rv_mocked = False
-        self._rv_prev_source: t.Any = None
+        self._rv_prev_source: typing.Any = None
         self._rv_flyout: QFrame | None = None
         self._added_as = False
         self._ags_mocked_rows = False
         self._added_hitomi = False
         self._hitomi_db_path: pathlib.Path | None = None
-        self._saved_hitomi_order: dict[str, t.Any] | None = None
+        self._saved_hitomi_order: dict[str, typing.Any] | None = None
         self._saved_sub_side: bool | None = None
         self._saved_sauce_visible: bool | None = None
         self._cleaned = False
@@ -1412,10 +1478,10 @@ class _ToolWorkspaceTourMockSession:
         vbox.setContentsMargins(5, 5, 5, 5)
         vbox.setSpacing(2)
         for idx, (ico, label) in enumerate((
-            (FIF.PEOPLE, "作者"),
-            (FIF.TAG, "汉化组"),
-            (FIF.BOOK_SHELF, "系列名"),
-            (FIF.GLOBE, "在 rv 中打开"),
+            (FIF.PEOPLE, t("作者")),
+            (FIF.TAG, t("汉化组")),
+            (FIF.BOOK_SHELF, t("系列名")),
+            (FIF.GLOBE, t("在 rv 中打开")),
         )):
             row = QFrame(card)
             if idx == 0:
@@ -1674,7 +1740,7 @@ def _widget_rect_in(host, widget) -> QRect | None:
 
 def _tool_rv_table_target(win: "ToolWorkspaceWindow"):
     rv = win.record_tool_interface
-    targets: list[t.Any] = [rv.scanBtn]
+    targets: list[typing.Any] = [rv.scanBtn]
     if rv.table_fv is not None and isValid(rv.table_fv):
         tr = _widget_rect_in(win, rv.table_fv.tableView)
         if tr is not None:
@@ -1686,7 +1752,7 @@ def _tool_rv_search_target(win: "ToolWorkspaceWindow", session: _ToolWorkspaceTo
     rv = win.record_tool_interface
     if rv.table_fv is None or not isValid(rv.table_fv):
         return rv
-    targets: list[t.Any] = [rv.table_fv.delBtn, rv.table_fv.filterEdit, rv.table_fv.searchBtn]
+    targets: list[typing.Any] = [rv.table_fv.delBtn, rv.table_fv.filterEdit, rv.table_fv.searchBtn]
     if session.rv_flyout is not None:
         targets.append(session.rv_flyout)
     return tuple(targets)
@@ -1696,7 +1762,7 @@ def _tool_ags_sources_target(win: "ToolWorkspaceWindow"):
     ags = win.as_interface
     if ags is None or not isValid(ags):
         return win.stackedWidget
-    targets: list[t.Any] = [ags.fileLayout.fileSet, ags.fileLayout.fromFileBtn, ags.methodSplitBtn]
+    targets: list[typing.Any] = [ags.fileLayout.fileSet, ags.fileLayout.fromFileBtn, ags.methodSplitBtn]
     clip_lay = getattr(ags, "clipLayout", None)
     if clip_lay is not None:
         targets.extend((clip_lay.clipNumSpinBox, clip_lay.fromClipBtn))
@@ -1713,7 +1779,7 @@ def _tool_ags_queue_target(win: "ToolWorkspaceWindow"):
     ags = win.as_interface
     if ags is None or not isValid(ags):
         return win.stackedWidget
-    targets: list[t.Any] = []
+    targets: list[typing.Any] = []
     filter_edit = getattr(ags, "filterEdit", None)
     if filter_edit is not None and isValid(filter_edit) and filter_edit.isVisible():
         targets.append(filter_edit)
@@ -1729,7 +1795,7 @@ def _tool_hitomi_filter_target(win: "ToolWorkspaceWindow"):
     ht = win.hitomi_interface
     if ht is None or not isValid(ht):
         return win.stackedWidget
-    targets: list[t.Any] = [ht.filter_card]
+    targets: list[typing.Any] = [ht.filter_card]
     tr = _widget_rect_in(win, ht.entry_table)
     if tr is not None:
         slice_h = min(230, max(150, int(win.height() * 0.30)))
@@ -1779,8 +1845,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_pivot",
             icon=FIF.APPLICATION,
-            title=_tour_text("tool_pivot_title"),
-            body=_tour_text("tool_pivot_body"),
+            title=t("工作区顶栏切换"),
+            body=t(
+                "+ 顶栏按标签切换：recordTool / aggrSearch / hitomiTool / 订阅 / WebDAV / addons\n"
+                "+ 聚合搜与 Hitomi 选到对应站点时自动挂入，点右上角关闭工作区"
+            ),
             preferred_placement="bottom",
             on_enter=sess.prepare_pivot,
             target_resolver=lambda: workspace.header_shell,
@@ -1788,8 +1857,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_rv_table",
             icon=FIF.BOOK_SHELF,
-            title=_tour_text("tool_rv_table_title"),
-            body=_tour_text("tool_rv_table_body"),
+            title=t("recordTool · 本地阅读记录表"),
+            body=t(
+                "+ 表格对照「已阅最新」与「已下载最新」章节，方便快速查漏补更\n"
+                "+ 右上刷新图标重扫本地库，点列头排序并自动记忆排序状态（当前为演示记录）"
+            ),
             preferred_placement="bottom",
             on_enter=sess.prepare_rv,
             target_resolver=lambda: _tool_rv_table_target(workspace),
@@ -1797,8 +1869,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_rv_search",
             icon=FIF.SEARCH,
-            title=_tour_text("tool_rv_search_title"),
-            body=_tour_text("tool_rv_search_body"),
+            title=t("recordTool · 繁简筛选与右下搜索菜单"),
+            body=t(
+                "+ 左下可删选中记录或按繁简互通关键词实时筛选并查阅筛选历史，右下按钮直搜选中漫画\n"
+                "+ 点小箭头展开菜单：可按作者/汉化组/系列名搜，或直接在 rv 打开"
+            ),
             preferred_placement="top",
             on_enter=sess.show_rv_search_flyout,
             on_leave=sess.hide_rv_search_flyout,
@@ -1808,8 +1883,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_ags_sources",
             icon=FIF.FOLDER,
-            title=_tour_text("tool_ags_sources_title"),
-            body=_tour_text("tool_ags_sources_body"),
+            title=t("aggrSearch · 多源批量提取"),
+            body=t(
+                "+ 支持从文本文件、剪贴板库或下拉切换提取规则批量读入搜索词\n"
+                "+ 点下方问号图标可直达聚合搜索规则说明文档"
+            ),
             preferred_placement="bottom",
             on_enter=lambda: sess.prepare_ags(with_mock_rows=True),
             target_resolver=lambda: _tool_ags_sources_target(workspace),
@@ -1817,8 +1895,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_ags_queue",
             icon=FIF.PLAY,
-            title=_tour_text("tool_ags_queue_title"),
-            body=_tour_text("tool_ags_queue_body"),
+            title=t("aggrSearch · 繁简筛选与核对运行"),
+            body=t(
+                "+ 上方筛选框支持繁简互通实时过滤待搜条目，右侧可逐条勾选、微调或点 × 重置原文本\n"
+                "+ 核对无误后点底部「运行」，一次性并行跑完所有搜索"
+            ),
             preferred_placement="bottom",
             on_enter=lambda: sess.prepare_ags(with_mock_rows=True),
             target_resolver=lambda: _tool_ags_queue_target(workspace),
@@ -1826,8 +1907,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_hitomi_filter",
             icon=FIF.TAG,
-            title=_tour_text("tool_hitomi_filter_title"),
-            body=_tour_text("tool_hitomi_filter_body"),
+            title=t("hitomiTool · 分类语言与标签标记"),
+            body=t(
+                "+ 依次挑分类、首字母、语言与标签行，支持为标签打关注/屏蔽/配色标记\n"
+                "+ 可一键同步关注预设、启用屏蔽过滤或重置筛选，点选标签实时同步到底部路径栏"
+            ),
             preferred_placement="bottom",
             on_enter=sess.prepare_hitomi,
             target_resolver=lambda: _tool_hitomi_filter_target(workspace),
@@ -1835,8 +1919,12 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_hitomi_orderby",
             icon=FIF.SCROLL,
-            title=_tour_text("tool_hitomi_orderby_title"),
-            body=_tour_text("tool_hitomi_orderby_body"),
+            title=t("hitomiTool · 隐藏排序与全站排行"),
+            body=t(
+                "+ 点右侧卷轴图标展开隐藏排序：按时间 date 或热度 popular（日/周/月/年）\n"
+                "+ 点左侧移除图标（−）可隐藏标签表并强制排序，直接刷全站热榜\n"
+                "+ 排序条件会实时拼进下方检索路径，不选标签也能直接搜"
+            ),
             preferred_placement="bottom",
             on_enter=sess.show_hitomi_orderby,
             on_leave=sess.hide_hitomi_orderby,
@@ -1845,8 +1933,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_hitomi_action",
             icon=FIF.SEND,
-            title=_tour_text("tool_hitomi_action_title"),
-            body=_tour_text("tool_hitomi_action_body"),
+            title=t("hitomiTool · 路径组装与发送"),
+            body=t(
+                "+ 左侧实时拼出检索路径与作品数，右侧可复制或存进补全预设\n"
+                "+ 搜索下拉直查萌娘/Danbooru 等外站，最右蓝色按钮回主窗开搜"
+            ),
             preferred_placement="top",
             on_enter=sess.prepare_hitomi,
             target_resolver=lambda: (
@@ -1858,8 +1949,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_sub_header",
             icon=FIF.HEART,
-            title=_tour_text("tool_sub_header_title"),
-            body=_tour_text("tool_sub_header_body"),
+            title=t("订阅 · 筛选、立刻检查与批量编辑"),
+            body=t(
+                "+ 支持按站点或关键词实时筛选追更书库，可随时重置筛选、立刻检查或批量编辑多本书目\n"
+                "+ 顶栏右侧提供预览导入、刷新书库与折叠/展开右侧配置栏"
+            ),
             preferred_placement="bottom",
             on_enter=lambda: sess.prepare_subscribe(ensure_side_panel=False),
             target_resolver=lambda: (
@@ -1871,8 +1965,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_sub_side",
             icon=FIF.DATE_TIME,
-            title=_tour_text("tool_sub_side_title"),
-            body=_tour_text("tool_sub_side_body"),
+            title=t("订阅 · 调度周期、标签与子目录配置"),
+            body=t(
+                "+ 选中卡片后可快捷切换上下本，单独调整该书的检查周期、时区、标签与专属子目录\n"
+                "+ 下方配置全局定时更新与分享卡片，供托盘后台自动追更"
+            ),
             preferred_placement="bottom",
             on_enter=lambda: sess.prepare_subscribe(ensure_side_panel=True),
             target_resolver=lambda: _tool_sub_side_target(workspace),
@@ -1880,8 +1977,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_webdav_conn",
             icon=FIF.CLOUD,
-            title=_tour_text("tool_webdav_conn_title"),
-            body=_tour_text("tool_webdav_conn_body"),
+            title=t("WebDAV · 连接配置与测速"),
+            body=t(
+                "+ 填写 WebDAV 地址与账号密码，可按需开启代理开关\n"
+                "+ 改完先点测试图标验证读写，再点保存图标落盘生效"
+            ),
             preferred_placement="bottom",
             on_enter=sess.prepare_webdav,
             target_resolver=lambda: (
@@ -1893,8 +1993,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_webdav_push",
             icon=FIF.HISTORY,
-            title=_tour_text("tool_webdav_push_title"),
-            body=_tour_text("tool_webdav_push_body"),
+            title=t("WebDAV · 书库勾选与推送历史"),
+            body=t(
+                "+ 上方书库树勾选漫画或章节（支持按漫画/本子切换与重新扫描）\n"
+                "+ 底部一键上传选中、重推失败项，右侧历史图标查看批次记录"
+            ),
             preferred_placement="top",
             on_enter=sess.prepare_webdav,
             target_resolver=lambda: (
@@ -1906,8 +2009,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_addons_builtin",
             icon=FIF.TILES,
-            title=_tour_text("tool_addons_builtin_title"),
-            body=_tour_text("tool_addons_builtin_body"),
+            title=t("addons · 内置联动工具格"),
+            body=t(
+                "+ redViewer 与 acggr 点整格直接运行，右上双钮负责安装与清理\n"
+                "+ 选到 R18 站点时自动亮出 saucenao 格，一键以图搜源"
+            ),
             preferred_placement="bottom",
             on_enter=lambda: sess.prepare_addons(show_sauce=True),
             target_resolver=lambda: _tool_addons_builtin_target(workspace),
@@ -1915,8 +2021,11 @@ def build_tool_tour_steps(
         TourStep(
             step_id="tool_addons_mgr",
             icon=FIF.ADD,
-            title=_tour_text("tool_addons_mgr_title"),
-            body=_tour_text("tool_addons_mgr_body"),
+            title=t("addons · 自定义扩展与清理"),
+            body=t(
+                "+ 点上半区「+」添加自定义脚本或程序格，打造专属启动台\n"
+                "+ 点下半区删除图标进抖动清理模式，点自定义格 × 即可移除"
+            ),
             preferred_placement="bottom",
             on_enter=lambda: sess.prepare_addons(show_sauce=True),
             target_resolver=lambda: (

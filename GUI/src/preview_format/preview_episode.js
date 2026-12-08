@@ -14,6 +14,7 @@
     createToastController,
     createQtBridgeClient,
   } = previewUi;
+  const t = (s, ...args) => { let r = (window.__CGS_I18N__ && window.__CGS_I18N__[s]) || s; args.forEach((a) => { r = r.replace('%s', String(a)); }); return r; };
 
   // episode_number.js (loaded before this file) provides parseSectionNum /
   // computeEpisodeGaps. Missing the dependency here is a wiring bug — fail fast.
@@ -393,9 +394,9 @@
     renderBookMeta(meta) {
       const data = meta && typeof meta === 'object' ? meta : {};
       const stats = [
-        ['更新', data.updatedAt], ['上架', data.publicDate], ['观看', data.views],
-        ['点赞', data.likes], ['页数', data.pages], ['状态', data.status],
-        ['类型', data.btype], ['作者', data.artist],
+        [t('更新'), data.updatedAt], [t('上架'), data.publicDate], [t('观看'), data.views],
+        [t('点赞'), data.likes], [t('页数'), data.pages], [t('状态'), data.status],
+        [t('类型'), data.btype], [t('作者'), data.artist],
       ].filter(([, value]) => value !== null && value !== undefined && String(value).trim());
       const tags = Array.isArray(data.tags) ? data.tags.filter(Boolean) : [];
       const aliases = Array.isArray(data.otherNames) ? data.otherNames.filter(Boolean) : [];
@@ -406,6 +407,8 @@
         return;
       }
 
+      const expandLabel = t('展开');
+      const collapseLabel = t('收起');
       const statsHtml = stats.length
         ? `<div class="preview-book-meta__stats">${stats.map(([label, value], index) => `${index ? '<span class="preview-book-meta__stat-sep" aria-hidden="true">·</span>' : ''}<span class="preview-book-meta__stat"><span class="preview-book-meta__stat-label">${escapeHtml(label)}</span> ${escapeHtml(String(value))}</span>`).join('')}</div>`
         : '';
@@ -413,7 +416,7 @@
         ? `<div class="preview-book-meta__aliases">${escapeHtml(aliases.join(' · '))}</div>`
         : '';
       const descriptionBlock = description
-        ? `<div class="preview-book-meta__desc-body"><p class="preview-book-meta__description">${escapeHtml(description.slice(0, 120))}${description.length > 120 ? '…' : ''}</p>${description.length > 120 ? '<button type="button" class="preview-book-meta__toggle">展开</button>' : ''}</div>`
+        ? `<div class="preview-book-meta__desc-body"><p class="preview-book-meta__description">${escapeHtml(description.slice(0, 120))}${description.length > 120 ? '…' : ''}</p>${description.length > 120 ? `<button type="button" class="preview-book-meta__toggle">${escapeHtml(expandLabel)}</button>` : ''}</div>`
         : '';
       const descColHtml = (descriptionBlock || aliasesHtml)
         ? `<div class="preview-book-meta__desc-col">${descriptionBlock}${aliasesHtml}</div>`
@@ -438,7 +441,7 @@
         toggle.addEventListener('click', () => {
           const expanded = paragraph.classList.toggle('is-expanded');
           paragraph.textContent = expanded ? description : `${description.slice(0, 120)}…`;
-          toggle.textContent = expanded ? '收起' : '展开';
+          toggle.textContent = expanded ? collapseLabel : expandLabel;
           toggle.setAttribute('aria-expanded', String(expanded));
         });
       }
@@ -537,17 +540,18 @@
     }
 
     buildEpisodeErrorMessage(code) {
-      const retryHint = '请关闭弹窗后再次点击卡片重试。';
+      const retryHint = t('请关闭弹窗后再次点击卡片重试。');
+      const join = (msg) => (/[a-zA-Z0-9.!?]$/.test(msg) ? `${msg} ${retryHint}` : `${msg}${retryHint}`);
       switch (code) {
         case 'timeout':
-          return `章节加载超时（8 秒）。${retryHint}`;
+          return join(t('章节加载超时（8 秒）。'));
         case 'bridge_not_ready':
-          return `预览通道尚未就绪。${retryHint}`;
+          return join(t('预览通道尚未就绪。'));
         case 'parse_error':
-          return `章节数据解析失败。${retryHint}`;
+          return join(t('章节数据解析失败。'));
         case 'fetch_failed':
         default:
-          return `章节加载失败。${retryHint}`;
+          return join(t('章节加载失败。'));
       }
     }
 

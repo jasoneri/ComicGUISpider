@@ -14,9 +14,8 @@ import asyncio
 import aiofiles
 from curl_cffi import requests as curl_requests
 
-from assets import res
 from utils.network.doh import build_http_transport
-from utils import temp_p, get_loop, ori_path, conf
+from utils import i18n, temp_p, get_loop, ori_path, conf
 from utils.config.qc import cgs_cfg
 from utils.website.contracts import BrowserCookiePayload
 from utils.website.runtime_context import PreviewTransportConfig
@@ -741,7 +740,7 @@ class DomainUtils(Utils):
             await asyncio.gather(*tasks, return_exceptions=True)
         cls.status_publish = False
         raise ConnectionError(
-            res.SPIDER.PUBLISH_INVALID % (candidates[0], str(ori_path.joinpath(f'__temp/{cls.name}_domain.txt')))
+            i18n.t('<a href="%s">发布页</a>访问失效，<br>参考<a href="https://cgs.101114105.xyz/faq/extra">📒域名相关</a>处理[%s]', candidates[0], str(ori_path.joinpath(f'__temp/{cls.name}_domain.txt')))
         )
 
     @classmethod

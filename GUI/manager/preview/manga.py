@@ -3,9 +3,9 @@ from collections import defaultdict
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Slot
 
-from assets import res as ori_res
+from utils.i18n import t
 from utils import bs_theme, conf, temp_p
-from utils.preview import TF, El, format_path
+from utils.preview import TF, El, format_path, inject_preview_i18n
 from utils.subscription.library import LocalLibraryStore
 from GUI.manager.preview.bulk_confirm import (
     BULK_EPISODE_CONFIRM_THRESHOLD,
@@ -199,14 +199,14 @@ class MangaPreviewFeature:
             self.mgr.follow.after_library_added(str(book_key), book)
 
     def _check_lc_completer_exists(self):
-        kw = ori_res.GUI.local_fav
+        kw = t("本地收藏")
         completer_list = conf.completer.get(self.mgr.site_index)
         self._fav_completer_exists = bool(completer_list and kw in completer_list)
 
     def _ensure_online_fav_completer(self):
         """线上收藏关键词注入 completer (对齐本地收藏先例, 领域 4 辅助入口)。"""
         idx = self.mgr.site_index
-        kw = ori_res.GUI.online_fav
+        kw = t("线上收藏")
         completer_list = conf.completer.get(idx)
         if completer_list is None:
             from variables import DEFAULT_COMPLETER
@@ -219,7 +219,7 @@ class MangaPreviewFeature:
 
     def _ensure_local_fav_completer(self):
         idx = self.mgr.site_index
-        kw = ori_res.GUI.local_fav
+        kw = t("本地收藏")
         completer_list = conf.completer.get(idx)
         if completer_list is None:
             from variables import DEFAULT_COMPLETER
@@ -244,7 +244,7 @@ class MangaPreviewFeature:
             book.idx = idx
         self.mgr._is_local_mode = True
         self.mgr._current_page = 1
-        self.mgr._active_keyword = ori_res.GUI.online_fav
+        self.mgr._active_keyword = t("线上收藏")
         self.publish(books)
 
     # ------------------------------------------------------------------
@@ -253,14 +253,14 @@ class MangaPreviewFeature:
 
     def _build_cards_html(self, books):
         if not books:
-            return '<div class="book-grid-empty"><p>无结果</p></div>'
+            return f'<div class="book-grid-empty"><p>{t("无结果")}</p></div>'
         manga_el = El("manga")
         return "\n".join(manga_el.create_from_book(book) for book in books)
 
     def _write_cards_html(self, body):
         with open(format_path.joinpath("manga.html"), encoding="utf-8") as f:
             template = f.read()
-        html = template.replace("{bs_theme}", bs_theme()).replace("{body}", body)
+        html = inject_preview_i18n(template.replace("{bs_theme}", bs_theme()).replace("{body}", body))
         tf = tempfile.NamedTemporaryFile(suffix=".html", delete=False, dir=temp_p)
         tf.write(html.encode("utf-8"))
         file_path = tf.name
@@ -350,7 +350,7 @@ class MangaPreviewFeature:
     def _start_dl_scan(self, session_id):
         if not self.mgr.books_cache:
             return
-        self.mgr.send_command("preview.scan.show", {"message": "正在扫描下载记录..."}, session_id=session_id)
+        self.mgr.send_command("preview.scan.show", {"message": t("正在扫描下载记录...")}, session_id=session_id)
         runnable = _ScanRunnable(session_id, self.mgr.books_cache.copy(), self.gui.rv_tools)
         runnable.signals.scan_done.connect(self._on_dl_scan_done)
         runnable.signals.scan_error.connect(self._on_dl_scan_error)

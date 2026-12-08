@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from os.path import dirname
 from pathlib import Path
+from utils.i18n import t
 
 
 REMOTE_NAMESPACE = "cgs-webdav"
@@ -24,22 +25,35 @@ class UploadStatus(StrEnum):
     LOCAL_MODIFIED = "local_modified"
 
 
-STATUS_TEXT = {
-    UploadStatus.PENDING: "",
-    UploadStatus.UPLOADING: "上传中",
-    UploadStatus.PUSHED: "✅️已上传",
-    UploadStatus.SKIPPED: "同路径同大小，已跳过",
-    UploadStatus.FAILED: "上传失败",
-    UploadStatus.LOCAL_MISSING: "⚠️本地已删除",
-    UploadStatus.LOCAL_MODIFIED: "⚠️本地已修改",
-}
+def status_text(status: UploadStatus) -> str:
+    match status:
+        case UploadStatus.PENDING:
+            return ""
+        case UploadStatus.UPLOADING:
+            return t("上传中")
+        case UploadStatus.PUSHED:
+            return t("✅️已上传")
+        case UploadStatus.SKIPPED:
+            return t("同路径同大小，已跳过")
+        case UploadStatus.FAILED:
+            return t("上传失败")
+        case UploadStatus.LOCAL_MISSING:
+            return t("⚠️本地已删除")
+        case UploadStatus.LOCAL_MODIFIED:
+            return t("⚠️本地已修改")
+    return ""
+
 
 # 状态列 tooltip 补充说明（文案单点定义，与枚举一起回退）；结构化 reason 优先。
-STATUS_TOOLTIP = {
-    UploadStatus.LOCAL_MISSING: "本地文件已被外部删除或移动；推送时将失败",
-    UploadStatus.LOCAL_MODIFIED: "本地大小与上传记录不符，下次推送将重传",
-    UploadStatus.FAILED: "上传失败，可点「重推失败项」重试",
-}
+def status_tooltip(status: UploadStatus) -> str:
+    match status:
+        case UploadStatus.LOCAL_MISSING:
+            return t("本地文件已被外部删除或移动；推送时将失败")
+        case UploadStatus.LOCAL_MODIFIED:
+            return t("本地大小与上传记录不符，下次推送将重传")
+        case UploadStatus.FAILED:
+            return t("上传失败，可点「重推失败项」重试")
+    return ""
 
 
 @dataclass(frozen=True)
@@ -56,19 +70,23 @@ class UploadState:
 
     def text(self) -> str:
         if self.batch:
-            return f"{STATUS_TEXT[self.status]},「batch.{self.batch}」"
-        return STATUS_TEXT[self.status]
+            return f"{status_text(self.status)},「batch.{self.batch}」"
+        return status_text(self.status)
 
 
 ERR_INVALID_PATH = "invalid_relative_path"
 ERR_UNSUPPORTED_KIND = "unsupported_kind"
 ERR_REMOTE_CONFLICT = "remote_path_conflict"
 
-ENTRY_ERROR_TEXT = {
-    ERR_INVALID_PATH: "无效的相对路径",
-    ERR_UNSUPPORTED_KIND: "不支持的上传类型",
-    ERR_REMOTE_CONFLICT: "远端路径冲突",
-}
+
+def entry_error_text(error_code: str) -> str:
+    if error_code == ERR_INVALID_PATH:
+        return t("无效的相对路径")
+    if error_code == ERR_UNSUPPORTED_KIND:
+        return t("不支持的上传类型")
+    if error_code == ERR_REMOTE_CONFLICT:
+        return t("远端路径冲突")
+    return ""
 
 
 @dataclass(frozen=True)
@@ -90,7 +108,7 @@ class UploadEntry:
 
     @property
     def error_text(self) -> str:
-        return ENTRY_ERROR_TEXT.get(self.error_code, "")
+        return entry_error_text(self.error_code)
 
     def payload(self) -> dict:
         keys = ("local_path", "remote_relative_path", "book", "ep", "title", "kind", "library_root", "relative_path")

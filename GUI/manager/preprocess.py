@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt, QObject
 from qfluentwidgets import InfoBarIcon, InfoBarPosition
 
+from utils.i18n import t
 from GUI.core import notify
 from GUI.manager import _UpdateLauncher
 from GUI.manager.async_task import AsyncTaskManager
@@ -67,7 +68,7 @@ class PreprocessManager(QObject):
         self.task_manager.execute_simple_task(
             task_func=task, success_callback=lambda result: self._on_preprocess_success(index, generation, result),
             error_callback=lambda error: self._on_preprocess_error(index, generation, error), show_error_info=self.show_err,
-            tooltip_title=f"{SPIDERS.get(index, str(index))} 预处理", tooltip_content="处理中...",
+            tooltip_title=t("%s 预处理", SPIDERS.get(index, str(index))), tooltip_content=t("处理中..."),
             task_id=f"preprocess_{index}_{generation}",
         )
 
@@ -150,7 +151,7 @@ class PreprocessManager(QObject):
             self._sync_preview_runtime(index, None, runtime_ready=False)
             if index != Spider.HITOMI:
                 self.gui.disable_start()
-            self.gui.say("<br>❌ 预处理执行失败，请查看日志")
+            self.gui.say(f"<br>{t('❌ 预处理执行失败，请查看日志')}")
             self.gui.log.error(error)
         finally:
             self._clear_active_preprocess(index, generation)
@@ -161,7 +162,10 @@ class PreprocessManager(QObject):
         text = str(message.get("text", ""))
         text_key = message.get("text_key")
         if not text and text_key:
-            text = getattr(self.gui.res, text_key)
+            if text_key == "ACCESS_FAIL":
+                text = t("当前`配置代理`或`全局代理`等环境无法访问<br>请前往网站访问排查（尚不支持该网站墙内直连）")
+            else:
+                text = str(text_key)
         if channel == "text":
             self.gui.say(text, ignore_http=bool(message.get("ignore_http", False)))
             return

@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import math
 import re
-import typing as t
+import typing
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from urllib.parse import quote_plus, urlencode, urlsplit
@@ -12,7 +12,7 @@ from PIL import Image
 from lxml import etree
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import t
 from utils import conf, convert_punctuation, ori_path
 from utils.website.core import Cookies, DomainUtils, EroUtils, Previewer, PreviewRequestSpec, Req
 from utils.website.info import Episode, JmBookInfo
@@ -57,7 +57,7 @@ class _JmContract:
     mappings = {}
     time_regex = re.compile(r".*?([日周月总])")
     kind_regex = re.compile(r".*?(更新|点击|评分|评论|收藏)")
-    expand_map: t.Dict[str, dict] = {
+    expand_map: typing.Dict[str, dict] = {
         "日": {"t": "t"},
         "周": {"t": "w"},
         "月": {"t": "m"},
@@ -174,7 +174,7 @@ class JmParser(_JmContract, Previewer):
         JmUtils.status_publish = False
         candidates = cls.candidate_publish_urls()
         raise ConnectionError(
-            res.SPIDER.DOMAINS_INVALID % (candidates[0] if candidates else "", domains, str(ori_path.joinpath(f"__temp/{cls.name}_domain.txt")))
+            t('<a href="%s">发布页</a>清洗出的域名%s访问失效，<br>参考<a href="https://cgs.101114105.xyz/faq/extra">📒域名相关</a>处理[%s]', candidates[0] if candidates else "", domains, str(ori_path.joinpath(f"__temp/{cls.name}_domain.txt")))
         )
 
     @classmethod

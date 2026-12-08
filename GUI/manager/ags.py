@@ -17,7 +17,7 @@ from GUI.manager.preview.local_state import _find_first_image, build_local_asset
 from GUI.tools.subscribe.workers import cover_disk_cache_path
 from GUI.thread import AggrSearchThread
 from GUI.core.font import font_color
-from assets import res
+from utils.i18n import t
 
 _log = logging.getLogger(__name__)
 _UUID_SUFFIX_STRIP_RE = re.compile(r"\[[0-9a-fA-F]{32}\]$")
@@ -45,7 +45,7 @@ def _index_zh_local_dirs(sv_path: Path | None) -> dict[str, Path]:
     if not root.is_dir():
         return {}
     indexed: dict[str, Path] = {}
-    ero_dir = root.joinpath(str(res.SPIDER.ERO_BOOK_FOLDER))
+    ero_dir = root.joinpath(t("_本子"))
 
     def _safe_children(parent: Path) -> list[Path]:
         if not parent.is_dir():
@@ -353,8 +353,8 @@ class _AggrSearchRun:
             return
         if not total_data:
             self.browser.hide()
-            self.gui.say(font_color(res.GUI.Clip.all_fail, cls='theme-err'), ignore_http=True)
-            self.gui.say(font_color(rf"<br>{res.GUI.Clip.view_log} [{conf.log_path}\GUI.log]", cls='theme-err', size=3))
+            self.gui.say(font_color(t("没有一个成功的任务，如http错误请更新配置如代理/cookies后重新运行此功能，若总是失败提issue"), cls='theme-err'), ignore_http=True)
+            self.gui.say(font_color(rf"<br>{t('在日志文件查看详细报错堆栈')} [{conf.log_path}\GUI.log]", cls='theme-err', size=3))
             return
 
         iterations = 0
@@ -404,13 +404,13 @@ class _AggrSearchRun:
                 self.browser.topHintBox.click()
             if len(total_data) < len(self.search_keywords):
                 self.gui.activateWindow()
-                self.gui.say(f"➖ {self.gui.res.Clip.partial_fail}")
+                self.gui.say(f"➖ {t('部分失败，但仍可继续处理任务窗口的任务')}")
 
         self.browser.page_runtime.page_to_html(refresh_tf, description="ags HTML snapshot")
 
     def _on_empty_search(self, search_keyword):
         if self.is_current():
-            self.gui.say(f"🅾️{res.GUI.Ags.empty_search}: {search_keyword}")
+            self.gui.say(f"🅾️{t('搜索为空')}: {search_keyword}")
 
     def _on_search_error(self, err_msg, trace_text):
         if not self.is_current():

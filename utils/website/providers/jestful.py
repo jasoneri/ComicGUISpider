@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse, unquote
 import httpx
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import t
 from utils.website.core import Previewer, Req, Utils
 from utils.website.info import Episode, JestfulBookInfo
 
@@ -43,7 +43,7 @@ class _JestfulContract:
     _update_sort = "last_update"
     _update_sort_type = "DESC"
     update = f"{index}manga-list.html?listType=pagination&sort={_update_sort}&sort_type={_update_sort_type}"
-    mappings = {res.SPIDER.Completer.index_: index, res.SPIDER.Completer.update: update}
+    mappings = {t("首页"): index, t("更新"): update}
     _random_alphabet = string.ascii_letters + string.digits
 
 

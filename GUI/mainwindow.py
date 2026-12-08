@@ -16,12 +16,10 @@ from GUI.uic.qfluent.components.preset_chips import PresetChipsBar
 from GUI.uic.qfluent.components.site_choice_combo import SiteChoiceComboController
 from GUI.uic.qfluent.components.site_latency import SiteLatencyCapsule
 from GUI.core.timer import safe_single_shot
-from assets import res as ori_res
 from variables import SPIDERS_LABELS, VER, Spider
 from utils import conf, ori_path
 from utils.config.qc import cgs_cfg
-
-res = ori_res.GUI.Uic
+from utils.i18n import t
 
 
 class _SleepWidgetResizeFilter(QObject):
@@ -106,13 +104,12 @@ class MitmMainWindow(Ui_MainWindow):
         self.apply_compact_header()
 
     def apply_translations(self):
-        """依赖 res 翻译的文案设置，延迟到 set_language 之后调用"""
-        _translate = QtCore.QCoreApplication.translate
+        """依赖 i18n 翻译的文案设置，延迟到 set_language 之后调用"""
         self.searchinput.setClearButtonEnabled(1)
         current_index = self.chooseBox.currentIndex()
         blocker = QtCore.QSignalBlocker(self.chooseBox)
         self.chooseBox.clear()
-        self.chooseBox.addItem(_translate("MainWindow", res.chooseBoxDefault))
+        self.chooseBox.addItem(t("选择网站"))
         # chooseBox 位置 == 站点索引：SPIDERS_LABELS 的缺口（退役位）以空项补齐位次，
         # 否则其后站点整体前移、currentIndex() 不再等于站点索引；空项由 SiteChoiceComboController 永久隐藏。
         for index in range(1, max(SPIDERS_LABELS) + 1):
@@ -122,21 +119,21 @@ class MitmMainWindow(Ui_MainWindow):
                 continue
             if index in Spider and Spider(index) in Spider.specials():
                 label += "🔞"
-            self.chooseBox.insertItem(index, _translate("MainWindow", label))
+            self.chooseBox.insertItem(index, label)
         self.chooseBox.setCurrentIndex(current_index if 0 <= current_index < self.chooseBox.count() else 0)
         self.site_choice_combo.apply_configured_choices()
         del blocker
         self.domainBtn = TransparentToolButton(CgsIcon.MAIN_PUBLISH, self)
         self.domainBtn.setVisible(False)
         self.domainBtn.setIconSize(QtCore.QSize(24, 20))
-        self.domainBtn.setStatusTip(_translate("MainWindow", "domainHandler/域名管理"))
+        self.domainBtn.setStatusTip(t("域名管理"))
         self.horizontalLayout_3.insertWidget(1, self.domainBtn)
         self.loginBtn = TransparentToolButton(CgsIcon.MAIN_LOGIN, self)
         self.loginBtn.setVisible(False)
         self.loginBtn.setIconSize(QtCore.QSize(24, 24))
-        self.loginBtn.setStatusTip(_translate("MainWindow", "loginBtnStatusTip"))
+        self.loginBtn.setStatusTip(t("站点登录"))
         self.horizontalLayout_3.insertWidget(1, self.loginBtn)
-        self.searchinput.setPlaceholderText(_translate("MainWindow", res.searchinputPlaceholderText))
+        self.searchinput.setPlaceholderText(t("输入关键字"))
         self.searchinput.setTextMargins(0, 0, 28, 0)
 
         self.siteLatencyCapsule = SiteLatencyCapsule(self, self.frame)
@@ -152,9 +149,30 @@ class MitmMainWindow(Ui_MainWindow):
         if self.suggest is not None:
             self.suggest.bind_preset_panel(self.presetChipsBar, on_add_preset=self._add_search_preset)
 
-        self.chooseBox.setToolTip(_translate("MainWindow", res.chooseBoxToolTip))
-        self.previewBtn.setStatusTip(_translate("MainWindow", res.previewBtnStatusTip))
-        self.progressBar.setStatusTip(_translate("MainWindow", res.progressBarStatusTip))
+        self.chooseBox.setToolTip(t("选中网站后看状态栏有输入提示"))
+        self.previewBtn.setText(t("搜索并预览"))
+        self.mpreviewBtn.setText(t("搜索并预览"))
+        self.previewBtn.setStatusTip(t("点击进行搜索并预览"))
+        self.progressBar.setStatusTip(t(" >>> Ⅰ、绿色填满表示完成 Ⅱ、 漏页情况下，可点击创可贴按钮提交任务补页"))
+        self.previousPageBtn.setToolTip(t("上一页"))
+        self.previousPageBtn.setStatusTip(t("上一页"))
+        self.nextPageBtn.setToolTip(t("下一页"))
+        self.nextPageBtn.setStatusTip(t("下一页"))
+        self.pageEdit.setToolTip(t("翻页数"))
+        self.pageEdit.setStatusTip(t("翻页数"))
+        self.pageJumpBtn.setToolTip(t("翻页"))
+        self.pageJumpBtn.setStatusTip(t("翻页"))
+        self.pageJumpBtn.setText(t("跳页"))
+        self.aggrBtn.setToolTip(t("聚合搜索"))
+        self.aggrBtn.setStatusTip(t("聚合搜索"))
+        self.clipBtn.setToolTip(t("读剪贴板"))
+        self.clipBtn.setStatusTip(t("读剪贴板"))
+        self.confBtn.setToolTip(t("配置"))
+        self.confBtn.setStatusTip(t("配置"))
+        self.retrybtn.setToolTip(t("重置搜索"))
+        self.retrybtn.setStatusTip(t("重置搜索"))
+        if hasattr(self, "repairBtn"):
+            self.repairBtn.setStatusTip(t("补漏页"))
         self.setup_bubble_widget()
 
     def _add_search_preset(self):
@@ -456,7 +474,7 @@ class MitmMainWindow(Ui_MainWindow):
         self.shareBtn = TransparentToolButton(CgsIcon.MAIN_SHARE, self)
         self.clearBtn = TransparentToolButton(FIF.BROOM)
         self.repairBtn = TransparentToolButton(CgsIcon.MAIN_REPAIR, self)
-        self.repairBtn.setStatusTip("Patch missing page/补漏页")
+        self.repairBtn.setStatusTip(t("补漏页"))
 
         self.scroll_content = QWidget()
         self.flow_layout = FlowLayout(self.scroll_content)

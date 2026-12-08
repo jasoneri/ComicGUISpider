@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from assets import res
+from utils.i18n import accept_language_header
 from utils import conf, temp_p
 
 
@@ -28,7 +28,7 @@ TAG_TYPES = [
 TYPE_BY_CATEGORY = {category: name for name, category in TAG_TYPES}
 HEADERS = {
     "accept": "application/json",
-    "accept-language": res.Vars.ua_accept_language,
+    "accept-language": accept_language_header(),
     "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0",
     "referer": "https://nhentai.net/",
 }

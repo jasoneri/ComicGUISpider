@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 import httpx
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import accept_language_header, t
 from variables import COOKIES_SUPPORT
 from utils.website.core import Cookies, EroUtils, Previewer, Req
 from utils.website.core.err import EhResp
@@ -21,15 +21,15 @@ class _EHentaiContract:
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": res.Vars.ua_accept_language,
+        "Accept-Language": accept_language_header(),
         "Accept-Encoding": "gzip, deflate",
     }
     book_hea = headers
     uuid_regex = re.compile(r"/g/(\d+)/")
     cookies_field = COOKIES_SUPPORT[name]
     mappings = {
-        res.SPIDER.Completer.index_: f"https://{domain}",
-        res.SPIDER.Completer.popular: f"https://{domain}/popular",
+        t("首页"): f"https://{domain}",
+        t("热门"): f"https://{domain}/popular",
     }
     book_url_regex = r"^https://exhentai\.org/g/[0-9a-z]+/[0-9a-z]+"
 
@@ -225,7 +225,7 @@ class EHentaiKits(_EHentaiContract, EroUtils, Cookies, Previewer):
 
     @classmethod
     def display_meta(cls, *args, **kw) -> dict:
-        return {"extra": f"<br>{res.EHentai.JUMP_TIP}"}
+        return {"extra": f"<br>{t('ehentai跳页情况特殊，没想好应用，暂时设限制取消`跳页`功能')}"}
 
     @classmethod
     def preview_client_config(cls, **context):

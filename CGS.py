@@ -182,10 +182,12 @@ def _run_gui_app(SpiderGUI) -> bool:
         SpiderGuiExceptionPresenter,
     )
     from utils import conf
+    from utils.i18n import install_qt_translators, t
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
     app = QApplication(sys.argv)
+    install_qt_translators(app, conf.lang)
     from GUI.core.spinbox_compat import install_spinbox_compat
     install_spinbox_compat(app)
     app.setStyle("Fusion")
@@ -202,7 +204,10 @@ def _run_gui_app(SpiderGUI) -> bool:
     ui.exception_feedback_scope_registration = feedback_dispatcher.register_scope(
         owner=ui,
         surfaces=(),
-        presenter=SpiderGuiExceptionPresenter(ui._show_exception_feedback, ui.res.global_err_hook),
+        presenter=SpiderGuiExceptionPresenter(
+            ui._show_exception_feedback,
+            t("刚才操作导致 GUI 发生异常, 详细查阅 GUI 日志"),
+        ),
     )
     QApplication.processEvents()
     foreground_claim = ServerForegroundClaim()

@@ -11,7 +11,7 @@ import httpx
 from lzstring import decompress_from_base64
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import t
 from utils.website.core import Cookies, Previewer, Req, Utils
 from utils.website.info import Episode, ManhuaguiBookInfo
 
@@ -22,7 +22,7 @@ class _ManhuaguiContract:
     domain = "www.manhuagui.com"
     index = f"https://{domain}/"
     update = f"{index}update/"
-    mappings = {res.SPIDER.Completer.index_: index, res.SPIDER.Completer.update: update}
+    mappings = {t("首页"): index, t("更新"): update}
     default_cookies = {"country": "CN"}
     browser_referer_mode = "provider_index"
     browser_cookie_set_enabled = True

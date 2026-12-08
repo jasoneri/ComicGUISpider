@@ -6,7 +6,7 @@ import time
 
 import httpx
 
-from assets import res
+from utils.i18n import accept_language_header
 from utils.website.core import EroUtils, Previewer, Req
 from utils.website.info import HitomiBookInfo
 
@@ -20,7 +20,7 @@ class _HitomiContract:
     test_nozomi = f"https://{domain}/popular/week-all.nozomi"
     headers = {
         "accept": "*/*",
-        "accept-language": res.Vars.ua_accept_language,
+        "accept-language": accept_language_header(),
         "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0",
         "referer": index,
     }

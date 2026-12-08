@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import httpx
 from lxml import html
-from assets import res
+from utils.i18n import accept_language_header
 from utils import temp_p, conf
 
 
@@ -21,7 +21,7 @@ CATEGORIES = ['tags', 'artists', 'series', 'characters']
 LETTERS = [*[chr(i) for i in range(97, 123)], '123']
 HEADERS = {
     "accept": "*/*",
-    "accept-language": res.Vars.ua_accept_language,
+    "accept-language": accept_language_header(),
     "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:137.0) Gecko/20100101 Firefox/137.0",
     "referer": "https://hitomi.la/"
 }

@@ -2,7 +2,7 @@ import math
 import os
 import gc
 import time
-import typing as t
+import typing
 from copy import deepcopy
 from pathlib import Path
 
@@ -23,7 +23,7 @@ from GUI.core.timer import safe_single_shot
 from GUI.uic.qfluent import exec_menu_at_cursor
 from GUI.uic.qfluent.components import DlStatusBadge, CustomTeachingTip
 from GUI.uic.qfluent.components.icons import CgsIcon
-from assets import res
+from utils.i18n import t
 from utils import conf, TaskObj, TasksObj, curr_os
 from utils.sql import SqlRecorder
 from utils.config.qc import cgs_cfg
@@ -35,17 +35,16 @@ _COVER_OVERLAY_BTN_QSS = (
     "TransparentToolButton:pressed { background: rgba(20, 20, 20, 0.80); }"
 )
 
-_TASK_PANEL_DEFAULTS = {
-    "rate_limited": "限流重试中",
-    "failed_retryable": "失败 · 可重试",
-    "failed_no_retry": "失败 · 不可重试",
-    "group_other": "其他站点",
-}
-
-
 def _task_panel_text(key: str) -> str:
-    value = str(getattr(res.GUI.TaskPanel, key))
-    return _TASK_PANEL_DEFAULTS[key] if value == f"GUI.TaskPanel.{key}" else value
+    if key == "rate_limited":
+        return t("限流重试中")
+    if key == "failed_retryable":
+        return t("失败 · 可重试")
+    if key == "failed_no_retry":
+        return t("失败 · 不可重试")
+    if key == "group_other":
+        return t("其他站点")
+    raise KeyError(key)
 
 
 class TaskProgress:
@@ -571,7 +570,7 @@ class TaskProgressEntry:
     def __init__(self, owner: "TaskProgressManager", tasks_obj: TasksObj):
         self.owner = owner
         self.progress = TaskProgress(tasks_obj)
-        self.view: t.Optional[ProgressClass] = None
+        self.view: typing.Optional[ProgressClass] = None
 
     @property
     def taskid(self) -> str:
@@ -582,7 +581,7 @@ class TaskProgressEntry:
         return self.progress.tasks_obj
 
     @staticmethod
-    def page_number(page) -> t.Optional[int]:
+    def page_number(page) -> typing.Optional[int]:
         if page is None:
             return None
         page_str = str(page).strip()
@@ -665,7 +664,7 @@ class TaskProgressEntry:
 
     _COVER_EXTS = (".jpg", ".webp", ".avif", ".png", ".jpeg")
 
-    def cover_path(self) -> t.Optional[str]:
+    def cover_path(self) -> typing.Optional[str]:
         local_path = self.tasks_obj.local_path
         if not local_path or not os.path.isdir(local_path):
             return None
@@ -753,7 +752,7 @@ class TaskProgressEntry:
         downloaded_pages = self.downloaded_page_numbers()
         return tuple(page for page in self.repair_candidate_pages() if page not in downloaded_pages)
 
-    def reader_artifact(self) -> t.Optional[Path]:
+    def reader_artifact(self) -> typing.Optional[Path]:
         local_path = self.tasks_obj.local_path
         if not local_path:
             return None
@@ -1227,7 +1226,7 @@ class _SectionHeaderClickFilter(QObject):
 class _TaskPanelSection:
     """分组态的单个站点分区：可点击折叠头栏（▾/▸ 站点名 (N)） + 独立 FlowLayout 容器。"""
 
-    def __init__(self, parent: QWidget, title: str, *, on_toggle: t.Callable[[], None] | None = None):
+    def __init__(self, parent: QWidget, title: str, *, on_toggle: typing.Callable[[], None] | None = None):
         self.title = title
         self.collapsed = False
         self._on_toggle = on_toggle
@@ -1316,7 +1315,7 @@ class TaskProgressManager:
 
     def __init__(self, gui):
         self.gui = gui
-        self._entries: t.Dict[str, TaskProgressEntry] = {}
+        self._entries: typing.Dict[str, TaskProgressEntry] = {}
         self._grouped = False
         self.sections: list[_TaskPanelSection] = []
         self.record_sql = SqlRecorder()
@@ -1419,7 +1418,7 @@ class TaskProgressManager:
         accept_btn = PrimaryToolButton(FIF.ACCEPT)
         tip = CustomTeachingTip.create(
             [accept_btn], target=self.gui.clearBtn, parent=self.gui.clearBtn,
-            content="清空任务列表", tailPosition=TeachingTipTailPosition.RIGHT,
+            content=t("清空任务列表"), tailPosition=TeachingTipTailPosition.RIGHT,
         )
         accept_btn.clicked.connect(self.zero_task_state)
         accept_btn.clicked.connect(tip.close)
@@ -1532,7 +1531,7 @@ class TaskProgressManager:
         if entry.view is not None:
             entry.view.refresh_state_badge()
 
-    def handle(self, task: t.Union[TasksObj, TaskObj], is_new: bool = False):
+    def handle(self, task: typing.Union[TasksObj, TaskObj], is_new: bool = False):
         def _register_entry(entry: TaskProgressEntry):
             self._total_tasks += entry.progress.tasks_count
             self._total_downloaded += entry.progress.downloaded

@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import QApplication, QWidget
+from utils.i18n import t
 from GUI.core import notify
 from GUI.core.timer import safe_single_shot
 from qfluentwidgets import InfoBarPosition, StateToolTip
@@ -57,7 +58,7 @@ def summarize_error_message(message: object, *, max_length: int = 180) -> str:
         first_line = first_line[: max_length - 3].rstrip() + "..."
 
     has_hidden_detail = clipped or len(text.splitlines()) > 1
-    return f"{first_line}。详情见日志" if has_hidden_detail else first_line
+    return f"{first_line} ({t('请查看日志了解详情')})" if has_hidden_detail else first_line
 
 
 class AsyncTaskProgressReporter:
@@ -185,11 +186,11 @@ class TaskConfig:
     success_callback: Optional[Callable[[Any], None]] = None
     error_callback: Optional[Callable[[str], None]] = None
     progress_callback: Optional[Callable[[str], None]] = None
-    tooltip_title: str = "处理中..."
-    tooltip_content: str = "请稍候"
+    tooltip_title: Optional[str] = None
+    tooltip_content: Optional[str] = None
     show_success_info: bool = True
     show_error_info: bool = True
-    success_message: str = "操作完成"
+    success_message: Optional[str] = None
     auto_hide_tooltip: bool = True
     show_tooltip: bool = True
     tooltip_position: Optional[Tuple[int, int]] = None
@@ -247,7 +248,7 @@ class TaskTooltipStack:
             tooltip.setState(True)
             safe_single_shot(self.CLOSE_DELAY_MS, lambda tid=task_id: self.close(tid))
             return
-        tooltip.setContent("任务已完成")
+        tooltip.setContent(t("任务已完成"))
 
     def close(self, task_id: str):
         entry = self._entries.pop(task_id, None)
@@ -299,7 +300,7 @@ class AsyncTaskManager(QObject):
     def execute_task(self, task_id: str, config: TaskConfig) -> bool:
         if self.is_task_running(task_id):
             notify.show(
-                "warning", title="警告", content=f"任务 '{task_id}' 正在运行中", duration=6000,
+                "warning", title=t("警告"), content=t("任务 '%s' 正在运行中", task_id), duration=6000,
                 position=InfoBarPosition.TOP, parent=resolve_infobar_host(self._parent),
             )
             return False
@@ -321,15 +322,19 @@ class AsyncTaskManager(QObject):
             )
             if config.show_tooltip:
                 self._tooltip_stack.show(
-                    task_id, config.tooltip_title, config.tooltip_content, config.tooltip_position, config.tooltip_parent
+                    task_id,
+                    config.tooltip_title if config.tooltip_title is not None else t("处理中..."),
+                    config.tooltip_content if config.tooltip_content is not None else t("请稍候"),
+                    config.tooltip_position,
+                    config.tooltip_parent,
                 )
             thread.start()
             return True
         except Exception as exc:
-            log_message = f"启动任务失败: {exc}\n{traceback.format_exc()}"
+            log_message = f"Failed to start task {task_id}: {exc}\n{traceback.format_exc()}"
             self._gui.log.error(log_message)
             notify.show(
-                "error", content=summarize_error_message(log_message), duration=-1,
+                "error", content=t("启动任务失败，请查看日志"), duration=-1,
                 position=InfoBarPosition.TOP, parent=resolve_infobar_host(self._parent),
             )
             self.current_tasks.pop(task_id, None)
@@ -341,11 +346,11 @@ class AsyncTaskManager(QObject):
         success_callback: Optional[Callable] = None,
         error_callback: Optional[Callable] = None,
         progress_callback: Optional[Callable] = None,
-        tooltip_title: str = "处理中...",
-        tooltip_content: str = "请稍候",
+        tooltip_title: Optional[str] = None,
+        tooltip_content: Optional[str] = None,
         show_success_info: bool = True,
         show_error_info: bool = True,
-        success_message: str = "操作完成",
+        success_message: Optional[str] = None,
         auto_hide_tooltip: bool = True,
         tooltip_position: Optional[Tuple[int, int]] = None,
         show_tooltip: bool = True,
@@ -381,7 +386,7 @@ class AsyncTaskManager(QObject):
         self._retire_thread(thread)
         self._tooltip_stack.complete(task_id, auto_hide=True)
         notify.show(
-            "info", title="", content="任务已取消", duration=2000,
+            "info", title="", content=t("任务已取消"), duration=2000,
             position=InfoBarPosition.TOP, parent=resolve_infobar_host(self._parent),
         )
         return True

@@ -6,6 +6,7 @@
   }
 
   const esc = previewUi.escapeHtml;
+  const t = (s, ...args) => { let r = (window.__CGS_I18N__ && window.__CGS_I18N__[s]) || s; args.forEach((a) => { r = r.replace('%s', String(a)); }); return r; };
 
   function getRuntime() {
     if (!window.previewRuntime) {
@@ -128,7 +129,7 @@
     const extraInfo = options.extra_info ? `\n          <div class="card-extra-info">${options.extra_info}</div>` : '';
     const withFavorite = options.with_favorite !== false;
     const withCheckbox = options.with_checkbox !== false;
-    const favoriteTip = esc(options.favorite_tip || '收藏/取消收藏');
+    const favoriteTip = esc(options.favorite_tip || t('收藏/取消收藏'));
     let favoriteHtml = '';
     if (withFavorite) {
       favoriteHtml = `
@@ -312,16 +313,19 @@
         fragments.hidden = true;
       }
       const safeKeyword = esc(keyword);
+      const toggleLabel = esc(t('全选切换'));
+      const upperEmpty = esc(t('该分组上半区暂无内容'));
+      const lowerEmpty = esc(t('该分组下半区暂无内容'));
       const html = `<div class="fix-group" data-group-idx="${groupIdx}" data-group-keyword="${safeKeyword}">
         <div class="fix-group-header">
           <h2 class="fix-group-title">
             <span class="fix-group-index">${groupIdx}</span>
             <span class="fix-group-keyword">${safeKeyword}</span>
           </h2>
-          <button type="button" class="preview-action-button preview-action-button--primary" data-group-toggle="${groupIdx}">全选切换</button>
+          <button type="button" class="preview-action-button preview-action-button--primary" data-group-toggle="${groupIdx}">${toggleLabel}</button>
         </div>
-        <section class="fix-group-upper book-grid" data-empty-label="该分组上半区暂无内容"></section>
-        <section class="fix-group-lower book-grid" data-empty-label="该分组下半区暂无内容"></section>
+        <section class="fix-group-upper book-grid" data-empty-label="${upperEmpty}"></section>
+        <section class="fix-group-lower book-grid" data-empty-label="${lowerEmpty}"></section>
       </div>`;
       content.insertAdjacentHTML('beforeend', html);
       this._activeGroupIdx = groupIdx;

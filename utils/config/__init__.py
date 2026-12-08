@@ -10,7 +10,7 @@ import yaml
 from loguru import logger as lg
 from PySide6.QtCore import QStandardPaths
 
-from assets import res
+from utils.i18n import get_language
 from variables import DEFAULT_COMPLETER, COOKIES_SUPPORT
 from deploy import curr_os
 from utils.log_redaction import redacting_sink
@@ -223,7 +223,7 @@ class Conf(BaseConf):
             os.replace(self.file, corrupt_bak)
             atomic_write_text(self.file, sample_text)
             yml_config = yaml.safe_load(sample_text) or {}
-        yml_config['lang'] = yml_config.get('lang', res.lang)
+        yml_config['lang'] = yml_config.get('lang', get_language())
         for k, v in yml_config.items():
             # 跳过cookie相关字段，由ConfCookie处理
             if k != "cookies":

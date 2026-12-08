@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import os
 import pathlib
-import typing as t
+import typing
 import zipfile
 from abc import abstractmethod
 from copy import deepcopy
@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 import scrapy
 
 from variables import *  # noqa: F403
-from assets import res as ori_res
+from utils.i18n import t
 from ComicSpider.items import ComicspiderItem
 from ComicSpider.runtime.job_models import create_job_context, iter_download_items
 from GUI.core.font import font_color
@@ -36,16 +36,15 @@ from utils.postprocess_worker import (
 
 
 class SayToGui:
-    res = ori_res.SPIDER.SayToGui
-    exp_txt = res.exp_txt
-    exp_turn_page = font_color(res.exp_turn_page, cls='theme-success')
-    exp_preview = font_color(res.exp_preview, color='chocolate')
-    exp_extra = f"{exp_turn_page}<br>{exp_preview}<br>{res.exp_replace_keyword}"
-
     def __init__(self, spider, state=None, *, event_q, job_id=None):
         self.spider = spider
+        self.exp_txt = t("请于【 预览窗口 】直接点选下载")
         if spider.name in {s.spider_name for s in Spider.specials()}:
-            self.exp_txt = self.exp_txt.replace(self.res.exp_replace_keyword, self.exp_extra)
+            exp_turn_page = font_color(t("网站选择框右侧为`翻页按钮组`，分别是 上一页/下一页/输入页数跳转"), cls='theme-success')
+            exp_preview = font_color(t("预览页面能直接点击封面进行多选，预览页面右上确认选择"), color='chocolate')
+            replace_kw = t("请于【")
+            exp_extra = f"{exp_turn_page}<br>{exp_preview}<br>{replace_kw}"
+            self.exp_txt = self.exp_txt.replace(replace_kw, exp_extra)
         self.text_browser = self.TextBrowser(state or spider.text_browser_state, event_q=event_q, job_id=job_id)
 
     def __call__(self, *args, **kwargs):
@@ -58,7 +57,7 @@ class SayToGui:
             self.job_id = job_id
 
         def error(self, *args):
-            _ = SayToGui.res.TextBrowser_error.format(*args)
+            _ = t("选择{1}步骤时错误的输入：{0}<br> {2}").format(*args)
             self.send(f"{_:=>15}")
 
         def send(self, _text):
@@ -66,7 +65,7 @@ class SayToGui:
             self.event_q.put_nowait(LogEvent(job_id=self.job_id, level="info", message=_text))
 
     def frame_section_print(self, rets, extra=None):
-        extra = extra or self.res.frame_section_print_extra
+        extra = extra or t(" ←_← 点击【开始爬取！】")
         self(rets)
         self(f"""<hr><p class="theme-text">{''.join(self.exp_txt)}<br>{font_color(extra, cls='theme-highlight')}</p>""")
         return rets
@@ -76,7 +75,6 @@ class BaseComicSpider(scrapy.Spider):
     """ComicSpider基类"""
 
     image_file_suffixes = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tiff", ".tif", ".ico", ".avif", ".svg"}
-    res = ori_res.SPIDER
     text_browser_state = TextBrowserState(text='')
     process_state = ProcessState(process='init')
     say: SayToGui = None
@@ -94,7 +92,7 @@ class BaseComicSpider(scrapy.Spider):
     _runtime_thread = None
     _runtime_origin = None
     num_of_row = 5
-    search_url_head = NotImplementedError(res.search_url_head_NotImplementedError)
+    search_url_head = NotImplementedError(t("需要自定义搜索网址"))
     domain = None  # REMARK(2024-08-16): 使用时用self.domain, 保留作出更改的余地
     book_id_url = ""  # book链接中id用%s转换符的形态，此为preview_url
     transfer_url = staticmethod(lambda _:_)  # 由preview_url转化为机器读的url
@@ -111,7 +109,7 @@ class BaseComicSpider(scrapy.Spider):
         ...
 
     @staticmethod
-    def _url_origin(url: str) -> t.Optional[str]:
+    def _url_origin(url: str) -> typing.Optional[str]:
         if not isinstance(url, str) or not url:
             return None
         parsed = urlparse(url)
@@ -311,18 +309,18 @@ class BaseComicSpider(scrapy.Spider):
         stem, _ext = os.path.splitext(str(page).strip())
         return int(stem)
 
-    def _download_pages(self, task_info: t.Union[BookInfo, Episode]) -> set[int]:
+    def _download_pages(self, task_info: typing.Union[BookInfo, Episode]) -> set[int]:
         return {int(page) for page in (getattr(task_info, "download_pages", None) or [])}
 
-    def _should_download_page(self, task_info: t.Union[BookInfo, Episode], page) -> bool:
+    def _should_download_page(self, task_info: typing.Union[BookInfo, Episode], page) -> bool:
         return not (download_pages := self._download_pages(task_info)) or self._page_number(page) in download_pages
 
-    def _filter_page_results(self, task_info: t.Union[BookInfo, Episode], results: dict) -> dict:
+    def _filter_page_results(self, task_info: typing.Union[BookInfo, Episode], results: dict) -> dict:
         if not self._download_pages(task_info):
             return results
         return {page: url for page, url in results.items() if self._should_download_page(task_info, page)}
 
-    def _iter_target_page_urls(self, task_info: t.Union[BookInfo, Episode], page_urls: list):
+    def _iter_target_page_urls(self, task_info: typing.Union[BookInfo, Episode], page_urls: list):
         for page, image_url in enumerate(page_urls, start=1):
             if self._should_download_page(task_info, page):
                 yield page, image_url
@@ -336,13 +334,13 @@ class BaseComicSpider(scrapy.Spider):
         return [kw['url']]
 
     @staticmethod
-    def _task_md5(task_info: t.Union[BookInfo, Episode]) -> str:
+    def _task_md5(task_info: typing.Union[BookInfo, Episode]) -> str:
         if hasattr(task_info, 'id_and_md5'):
             return task_info.id_and_md5()[1]
         return task_info.to_tasks_obj().taskid
 
     @staticmethod
-    def _allows_redownload(task_info: t.Union[BookInfo, Episode] | None) -> bool:
+    def _allows_redownload(task_info: typing.Union[BookInfo, Episode] | None) -> bool:
         if task_info is None:
             return False
         if bool(getattr(task_info, "_allow_update_redownload", False)):
@@ -350,14 +348,14 @@ class BaseComicSpider(scrapy.Spider):
         from_book = getattr(task_info, "from_book", None)
         return bool(getattr(from_book, "_allow_update_redownload", False))
 
-    def _assert_task_not_downloaded(self, task_info: t.Union[BookInfo, Episode]):
+    def _assert_task_not_downloaded(self, task_info: typing.Union[BookInfo, Episode]):
         if conf.isDeduplicate and not self._download_pages(task_info) and not self._allows_redownload(task_info):
             taskid = self._task_md5(task_info)
             assert not self.record_sql.check_dupe(taskid), (
                 f"duplicate task reached spider runtime: {taskid} / {task_info.display_title}"
             )
 
-    def set_task(self, task_info: t.Union[BookInfo, Episode]):
+    def set_task(self, task_info: typing.Union[BookInfo, Episode]):
         book = task_info.from_book if isinstance(task_info, Episode) else task_info
         if book.preview_url and not book.preview_url.startswith("http"):
             prefix = "" if book.preview_url.startswith("/") else "/"
@@ -600,7 +598,7 @@ class BaseComicSpider(scrapy.Spider):
                 self._remove_cache()
         elif total != 0 and processed_count > 0:
             if downloaded_count:
-                _str = f'{self.res.finished_success % downloaded_count}'
+                _str = t("~~~后台已下载[%s]张图片 ヾ(￣▽￣ )~~", downloaded_count)
                 if uptodate_count:
                     _str = f'cache[{uptodate_count}] / {_str}'
             else:
@@ -609,19 +607,23 @@ class BaseComicSpider(scrapy.Spider):
         elif not downloaded_count and exception_count > 0:
             last_exception = stats.get_value("process_exception/last_exception", "")
             self.say(font_color(
-                f'<br>{self.res.finished_err % last_exception}<br>log path/日志文件地址: [{self.settings.get("LOG_FILE")}]',
+                f'<br>{t("~~~…(￣┰￣*)………后台异常退出，最后捕捉的异常信息为<br>%s", last_exception)}<br>log path/日志文件地址: [{self.settings.get("LOG_FILE")}]',
                 cls='theme-err', size=3))
             if remove_domain_cache:
                 self._remove_cache()
         else:
-            self.say(font_color(f'{self.res.finished_empty}<br>', cls='theme-highlight', size=4))
+            self.say(font_color(f'{t("~~~…(￣┰￣*)………后台正常退出没有产生图片任务，请自行检查输入")}<br>', cls='theme-highlight', size=4))
 
     def _handle_error_status(self, reason):
         if reason.startswith("[error]"):
             self.say(font_color(f"[httpok]{reason}" if "http" in reason else reason, cls='theme-err', size=4))
-        error_guides = (self.res.close_check_log_guide1, self.res.close_check_log_guide2, self.res.close_check_log_guide3)
+        error_guides = (
+            t("1、打开下方的日志文件，查阅看有没开发者定义了的错误提示，或者是重试能解决的网络问题如 ReadTimeout"),
+            t("2、第1步非网络问题的话，重启(retry)程序 > 更改配置 > 日志等级设为`DEBUG` > 重复引发出错的步骤"),
+            t("3、第2步得出的日志同一种错误一直重复的话，请到群反映或提issue"),
+        )
         self.say(
-            font_color(f'{self.res.close_backend_error}<br>', size=4) +
+            font_color(f'{t("~~~…(￣┰￣*)………后台挂了，排错操作指引如下")}<br>', size=4) +
             font_color('<br>'.join(error_guides), cls='theme-tip', size=3) + "<br>" +
             font_color(f'log path/日志文件地址: [{self.settings.get("LOG_FILE")}]', cls='theme-err', size=3)
         )

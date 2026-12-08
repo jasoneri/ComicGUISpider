@@ -8,7 +8,7 @@ from urllib.parse import urlparse, urlsplit, urlunsplit
 from lxml import etree
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import t
 from utils import conf, ori_path
 from utils.website.core import DomainUtils, EroUtils, Previewer, Req, build_proxy_transport
 from utils.website.info import WnacgBookInfo
@@ -406,7 +406,7 @@ class WnacgUtils(_WnacgContract, EroUtils, DomainUtils, Previewer):
         cls.status_publish = False
         publish_candidates = cls.candidate_publish_urls()
         raise ConnectionError(
-            res.SPIDER.DOMAINS_INVALID % (publish_candidates[0] if publish_candidates else "", candidates, ori_path.joinpath(f"__temp/{cls.name}_domain.txt"))
+            t('<a href="%s">发布页</a>清洗出的域名%s访问失效，<br>参考<a href="https://cgs.101114105.xyz/faq/extra">📒域名相关</a>处理[%s]', publish_candidates[0] if publish_candidates else "", candidates, ori_path.joinpath(f"__temp/{cls.name}_domain.txt"))
         )
 
     @staticmethod

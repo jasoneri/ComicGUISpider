@@ -9,7 +9,7 @@ from urllib.parse import quote
 import httpx
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import t
 from utils import temp_p
 from utils.website.core import EroUtils, Previewer, Req
 from utils.website.info import JComicBookInfo
@@ -33,9 +33,9 @@ class _JComicContract:
     book_hea = headers
     search_url_head = f"{index}/search/"
     mappings = {
-        res.SPIDER.Completer.index_: f"{index}/cat/隨機/1",
-        res.SPIDER.Completer.popular: f"{index}/cat/隨機/1",
-        res.SPIDER.Completer.update: f"{index}/cat/最近更新/1",
+        t("首页"): f"{index}/cat/隨機/1",
+        t("热门"): f"{index}/cat/隨機/1",
+        t("更新"): f"{index}/cat/最近更新/1",
         "隨機": f"{index}/cat/隨機/1",
         "最近更新": f"{index}/cat/最近更新/1",
     }

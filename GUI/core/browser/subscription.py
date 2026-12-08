@@ -2,6 +2,7 @@ from PySide6.QtCore import Qt
 from qfluentwidgets import InfoBarPosition, ToggleToolButton, ToolButton
 
 from GUI.core import notify
+from utils.i18n import t
 
 from GUI.uic.qfluent.components.icons import CgsIcon
 
@@ -15,7 +16,7 @@ class PreviewSubscriptionController:
         # 「加入订阅」直推按钮：manga 选择模式下收集勾选的书。
         self._button = ToolButton(browser.groupBox)
         self._button.setIcon(CgsIcon.TOOL_RSS)
-        self._button.setToolTip("加入订阅/send selected to subscribe")
+        self._button.setToolTip(t("加入订阅"))
         self._button.hide()
         browser.horizontalLayout_2.insertWidget(browser.horizontalLayout_2.indexOf(browser.ensureBtn), self._button)
         self._button.clicked.connect(self.send_checked_books)
@@ -70,7 +71,7 @@ class PreviewSubscriptionController:
             notify.show(
                 "info",
                 title="",
-                content="该站点暂不支持订阅",
+                content=t("该站点暂不支持订阅"),
                 position=InfoBarPosition.TOP,
                 duration=2500,
                 parent=self._browser.view,
@@ -112,7 +113,7 @@ class PreviewSubscriptionController:
             notify.show(
                 "info",
                 title="",
-                content="预览脚本尚未就绪，请稍后再试",
+                content=t("预览脚本尚未就绪，请稍后再试"),
                 position=InfoBarPosition.TOP,
                 duration=2200,
                 parent=self._browser.view,
@@ -123,7 +124,7 @@ class PreviewSubscriptionController:
             notify.show(
                 "error",
                 title="",
-                content="页面脚本返回异常，请刷新预览后重试",
+                content=t("页面脚本返回异常，请刷新预览后重试"),
                 position=InfoBarPosition.TOP,
                 duration=3500,
                 parent=self._browser.view,
@@ -142,7 +143,7 @@ class PreviewSubscriptionController:
         checked_keys = [str(book_id) for book_id in checked_ids]
         selected_books = [books_cache[book_id] for book_id in checked_keys if book_id in books_cache]
         if not selected_books:
-            message = "请先勾选要订阅的书" if not checked_keys else "选中的预览数据已过期，请刷新预览后重新勾选"
+            message = t("请先勾选要订阅的书") if not checked_keys else t("选中的预览数据已过期，请刷新预览后重新勾选")
             notify.show(
                 "info",
                 title="",

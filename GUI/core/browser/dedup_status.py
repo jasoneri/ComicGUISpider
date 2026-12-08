@@ -1,6 +1,7 @@
 from qfluentwidgets import TransparentPushButton
 
 from utils import conf
+from utils.i18n import t
 
 
 class DedupStatusEntry:

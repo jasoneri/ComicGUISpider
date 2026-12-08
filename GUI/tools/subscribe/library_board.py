@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CaptionLabel, FlowLayout, ScrollArea
 
+from utils.i18n import t
 from utils.subscription.library import LocalLibraryStore
 from utils.zh_conv import zh_match
 
@@ -49,7 +50,7 @@ class LibraryBoard(QWidget):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(6)
 
-        self.empty_label = BodyLabel("暂无追更书目\n在预览勾选后点「加入订阅」", self)
+        self.empty_label = BodyLabel(t("暂无追更书目\n在预览勾选后点「加入订阅」"), self)
         self.empty_label.setObjectName("SubscribeEmptyLabel")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.hide()
@@ -193,15 +194,15 @@ class LibraryBoard(QWidget):
         )
         count = len(rows)
         if filter_site is None or count == total_allowed:
-            count_label.setText(f"{count} 部")
+            count_label.setText(t("%s 部", count))
         else:
-            count_label.setText(f"{count}/{total_allowed} 部")
+            count_label.setText(t("%s 部", f"{count}/{total_allowed}"))
         if not rows:
             self.batch_selected_keys.clear()
             if filter_site is None:
-                self.empty_label.setText("暂无追更书目\n在预览勾选后点「加入订阅」")
+                self.empty_label.setText(t("暂无追更书目\n在预览勾选后点「加入订阅」"))
             else:
-                self.empty_label.setText("当前站点筛选下无书目\n可切换站点或选「全部」")
+                self.empty_label.setText(t("当前站点筛选下无书目\n可切换站点或选「全部」"))
             self.empty_label.show()
             self.scroll.hide()
             return None
@@ -227,6 +228,6 @@ class LibraryBoard(QWidget):
         if not self.cards:
             self.empty_label.show()
             self.scroll.hide()
-            count_label.setText("0 部")
+            count_label.setText(t("%s 部", 0))
         else:
-            count_label.setText(f"{len(self.cards)} 部")
+            count_label.setText(t("%s 部", len(self.cards)))

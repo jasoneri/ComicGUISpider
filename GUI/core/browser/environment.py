@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from assets import res
+from utils.i18n import get_language
 from variables import Spider
 
 from .types import BrowserCookieSet, BrowserEnvironmentConfig
@@ -12,7 +12,7 @@ def build_browser_environment(browser) -> BrowserEnvironmentConfig:
     if gui_site_runtime is None:
         raise RuntimeError("gui_site_runtime unavailable for browser environment")
     env = gui_site_runtime.build_browser_environment(
-        lang=res.lang,
+        lang=get_language(),
         cn_proxy_indexes=Spider.cn_proxy(),
     )
 

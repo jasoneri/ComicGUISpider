@@ -7,9 +7,9 @@ from qfluentwidgets import (
     TextBrowser, SubtitleLabel, StateToolTip, PushButton, InfoBarIcon, InfoBarPosition
 )
 
-from assets import res
 from deploy.update_unified import detect_form
 from utils.docs import MarkdownConverter
+from utils.i18n import t
 from GUI.core import notify
 from GUI.uic.qfluent.components.in_window_dialog import InWindowModalLayer
 
@@ -19,7 +19,7 @@ class UpdaterMessageBox(InWindowModalLayer):
         super().__init__(parent)
         self.gui = parent
         self.tag_name = tag_name
-        self.yesButton.setText(res.Updater.update_ensure)
+        self.yesButton.setText(t("确认更新"))
         self.textBrowser = TextBrowser(self.widget)
         self.textBrowser.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.textBrowser.setMinimumHeight(240)
@@ -32,7 +32,7 @@ class UpdaterMessageBox(InWindowModalLayer):
             min_w = min(max(520, int(parent.width() * 0.8)), max(520, parent.width() - 48))
             self.widget.setMinimumWidth(min_w)
 
-        self.skipButton = PushButton(res.Updater.skip_this_ver, self.buttonGroup)
+        self.skipButton = PushButton(t("跳过此版本"), self.buttonGroup)
         self.buttonLayout.insertWidget(0, self.skipButton)
         self.skipButton.clicked.connect(self._on_skip_version)
 
@@ -45,13 +45,13 @@ class UpdaterMessageBox(InWindowModalLayer):
         pu_thread = self.gui.ensure_conf_dialog().puThread
         if detect_form() == "":
             notify.show(
-                "info", title="", content=res.Updater.git_update_desc, parent=self.gui.showArea,
+                "info", title="", content=t("检测为git环境，需自行git pull并自行更新依赖"), parent=self.gui.showArea,
                 icon=InfoBarIcon.INFORMATION, position=InfoBarPosition.BOTTOM, duration=-1,
             )
             if pu_thread is not None:
                 pu_thread.stop()
             return True
-        self.gui.updaterStateTooltip = StateToolTip("Updating", res.Updater.doing, self.gui.showArea)
+        self.gui.updaterStateTooltip = StateToolTip("Updating", t("过程会涉及代码与依赖的更新，请稍等片刻.."), self.gui.showArea)
         self.gui.updaterStateTooltip.move(self.gui.updaterStateTooltip.getSuitablePos())
         self.gui.updaterStateTooltip.show()
         if pu_thread is not None:

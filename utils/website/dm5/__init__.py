@@ -9,7 +9,7 @@ from urllib.parse import urlencode, urlparse
 import httpx
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import t
 from utils.website.core import Cookies, Previewer, Req, Utils
 from utils.website.core.err import Dm5Resp
 from utils.website.info import Dm5BookInfo, Episode
@@ -40,7 +40,7 @@ class _Dm5Contract:
     # Update day is site-driven: SSR picks the active tab (often "今天" once it has
     # items, otherwise "昨天"). API DK = active tab data - 1. Do not hardcode DK=1.
     # mapping "day" is an absolute DK override; omit it to follow the site anchor.
-    mappings = {res.SPIDER.Completer.update: {"kind": "update"}}
+    mappings = {t("更新"): {"kind": "update"}}
     ua = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:151.0) Gecko/20100101 Firefox/151.0",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",

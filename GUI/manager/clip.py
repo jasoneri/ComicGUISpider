@@ -3,8 +3,8 @@ import pathlib
 
 from qfluentwidgets import InfoBarIcon, InfoBarPosition
 
-from assets import res
-from variables import CGS_DOC
+from utils.i18n import t
+from variables import CGS_DOC, cgs_doc_url
 from utils import conf
 from utils.processed_class import ClipSqlHandler
 from GUI.core import notify
@@ -49,8 +49,6 @@ class _ClipPreviewScriptBatch:
 
 
 class ClipGUIManager:
-    res = res.GUI.ClipGUIManager
-
     def __init__(self, gui, *args, **kwargs):
         super(ClipGUIManager, self).__init__(*args, **kwargs)
         self.gui = gui
@@ -65,9 +63,9 @@ class ClipGUIManager:
         # TODO[2](2026-03-02): 与搜索流程区分处理
         if not pathlib.Path(conf.clip_db).exists():
             notify.show(
-                "error", title='Clip-db not found', content=res.GUI.Clip.db_not_found_guide,
+                "error", title='Clip-db not found', content=t("剪贴板 db 不存在，请先查看相关指引"),
                 parent=self.gui.showArea,
-                url=f"{CGS_DOC}/config/#剪贴板db-clip-db", url_name="Guide", icon=InfoBarIcon.ERROR,
+                url=cgs_doc_url("/config/#剪贴板db-clip-db", en_path="/config/#clip-db"), url_name="Guide", icon=InfoBarIcon.ERROR,
                 position=InfoBarPosition.BOTTOM, duration=-1
             )
         else:
@@ -79,7 +77,7 @@ class ClipGUIManager:
                                book_url_regex)
             tf, match_items = clip.create_tf()
             if not match_items:
-                self.gui.say(res.GUI.Clip.match_none % book_url_regex,
+                self.gui.say(t("无匹配任务，先进行复制再运行此功能，当前匹配规则：%s", book_url_regex),
                              ignore_http=True)
             else:
                 self.init_clip_handle(tf, match_items)
@@ -179,7 +177,7 @@ class ClipGUIManager:
                     self.gui.BrowserWindow.topHintBox.click()
                 if len(total_data) < len(self.tasks):
                     self.gui.activateWindow()
-                    self.gui.say(f"➖ {self.gui.res.Clip.partial_fail}")
+                    self.gui.say(f"➖ {t('部分失败，但仍可继续处理任务窗口的任务')}")
             else:
                 print("没有内容？？？")
         if not total_data:

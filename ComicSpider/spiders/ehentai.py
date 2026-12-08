@@ -7,7 +7,7 @@ from scrapy import Request
 from utils import conf, re, PresetHtmlEl
 from utils.processed_class import Url
 from utils.website.providers.ehentai import EHentaiKits as EK
-from assets import res
+from utils.i18n import t
 from .basecomicspider import BaseComicSpider3
 from ..items import ComicspiderItem
 
@@ -38,8 +38,8 @@ class EHentaiSpider(BaseComicSpider3):
     domain = domain
     search_url_head = f'https://{domain}/?f_search='
     mappings = {
-        res.SPIDER.Completer.index_: f'https://{domain}',
-        res.SPIDER.Completer.popular: f'https://{domain}/popular'
+        t("首页"): f'https://{domain}',
+        t("热门"): f'https://{domain}/popular'
     }
     frame_book_format = ['title', 'book_pages', 'preview_url']  # , 'book_idx']
     turn_page_info = (r"page=\d+",)
@@ -74,7 +74,7 @@ class EHentaiSpider(BaseComicSpider3):
         for x, book in enumerate(books):
             book.idx = x + 1
             frame_results[book.idx] = book
-        return self.say.frame_book_print(frame_results, extra=f"<br>{res.EHentai.JUMP_TIP}", url=response.url)
+        return self.say.frame_book_print(frame_results, extra=f"<br>{t('ehentai跳页情况特殊，没想好应用，暂时设限制取消`跳页`功能')}", url=response.url)
 
     def parse_section(self, response):
         self._emit_process('parse section')

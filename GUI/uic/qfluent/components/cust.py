@@ -19,13 +19,13 @@ from qfluentwidgets.common.style_sheet import setCustomStyleSheet
 
 _COMPACT_PUSH_BTN_QSS = "PushButton { font-size: 11px; padding: 0 4px; }"
 
-from assets import res
 from GUI.uic.qfluent.components.icons import CgsIcon
 from GUI.core import notify
 from .flyout_kit import CustomTeachingTip
 from GUI.core.anim import ProxyRotationController, ExpandCollapseOrchestrator, ContentTarget
 from utils import conf
 from utils.config.qc import cgs_cfg
+from utils.i18n import t
 from utils.network.doh_policy import DEFAULT_DOH_URL
 
 
@@ -63,12 +63,14 @@ class DoHButtonController:
         try:
             doh_url = cgs_cfg.doh.set_url(raw_value)
         except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("DoH config save failed: %s", exc)
             notify.show(
-                "error", title="", content=f"DoH 配置保存失败: {exc}", position=InfoBarPosition.BOTTOM,
+                "error", title="", content=t("DoH 配置保存失败，请查看日志"), position=InfoBarPosition.BOTTOM,
                 duration=8000, parent=self._parent)
             return
         notify.show(
-            "success", title="", content="DoH 配置保存成功", position=InfoBarPosition.BOTTOM,
+            "success", title="", content=t("DoH 配置保存成功"), position=InfoBarPosition.BOTTOM,
             duration=2500, parent=self._parent)
         if callable(self._on_saved):
             self._on_saved(doh_url)
@@ -258,7 +260,7 @@ class ExpandSettings(QtWidgets.QWidget):
         self.conf_dia.cookiesBox.setFixedWidth(74)
         self.conf_dia.cookiesBox.setObjectName("cookiesBox")
         self.conf_dia.verticalLayout_3.addWidget(self.conf_dia.cookiesBox)
-        self.conf_dia.cookieFlyoutBtn = PushButton("📋 诊断", self.cookiesLeftHost)
+        self.conf_dia.cookieFlyoutBtn = PushButton(t("📋 诊断"), self.cookiesLeftHost)
         self.conf_dia.cookieFlyoutBtn.setObjectName("cookieFlyoutBtn")
         self.conf_dia.cookieFlyoutBtn.setFixedSize(74, 24)
         setCustomStyleSheet(self.conf_dia.cookieFlyoutBtn, _COMPACT_PUSH_BTN_QSS, _COMPACT_PUSH_BTN_QSS)
@@ -284,8 +286,8 @@ class ExpandSettings(QtWidgets.QWidget):
         custMapLabel.setMaximumSize(QtCore.QSize(76, 20))
         custMapLabel.setAlignment(QtCore.Qt.AlignCenter)
         custMapLabel.setObjectName("label_3")
-        custMapLabel.setText(QtCore.QCoreApplication.translate("Dialog", res.GUI.Uic.confDia_labelMap))
-        self.conf_dia.remapRulesBtn = PushButton("✎ 规则", self.custMapLeftHost)
+        custMapLabel.setText(t("映射"))
+        self.conf_dia.remapRulesBtn = PushButton(t("✎ 规则"), self.custMapLeftHost)
         self.conf_dia.remapRulesBtn.setObjectName("remapRulesBtn")
         self.conf_dia.remapRulesBtn.setFixedSize(74, 24)
         setCustomStyleSheet(self.conf_dia.remapRulesBtn, _COMPACT_PUSH_BTN_QSS, _COMPACT_PUSH_BTN_QSS)
@@ -298,9 +300,9 @@ class ExpandSettings(QtWidgets.QWidget):
 
         second_row = QtWidgets.QHBoxLayout()
         second_row.setSpacing(10)
-        pypi_label = StrongBodyLabel(res.GUI.Uic.confDia_pypiLabel, self)
+        pypi_label = StrongBodyLabel(t("pypi源"), self)
         pypi_label.setMinimumSize(QtCore.QSize(56, 0))
-        lang_label = StrongBodyLabel(res.GUI.Uic.confDia_langLabel, self)
+        lang_label = StrongBodyLabel(t("语言"), self)
         lang_label.setMinimumSize(QtCore.QSize(48, 0))
         self.conf_dia.pypi_label = pypi_label
         self.conf_dia.lang_label = lang_label
@@ -328,13 +330,13 @@ class ExpandSettings(QtWidgets.QWidget):
 
         postprocess_row = QtWidgets.QHBoxLayout()
         postprocess_row.setSpacing(10)
-        postprocess_label = StrongBodyLabel("图片压缩转换", self)
+        postprocess_label = StrongBodyLabel(t("图片压缩转换"), self)
         postprocess_label.setMinimumWidth(98)
         postprocess_label.setObjectName("postprocessFormatLabel")
         self.conf_dia.postprocessFormatLabel = postprocess_label
         self.conf_dia.postprocessImageFormatBox = ComboBox(self)
         self.conf_dia.postprocessImageFormatBox.setObjectName("postprocessImageFormatBox")
-        for label_text, fmt_key in (("保持原图", "keep"), ("高压缩 WebP", "webp"), ("高压缩 AVIF", "avif")):
+        for label_text, fmt_key in ((t("保持原图"), "keep"), (t("高压缩 WebP"), "webp"), (t("高压缩 AVIF"), "avif")):
             self.conf_dia.postprocessImageFormatBox.addItem(label_text, userData=fmt_key)
         self.conf_dia.postprocessSkipCorruptCheck = SwitchButton(self)
         self.conf_dia.postprocessSkipCorruptCheck.setObjectName("postprocessSkipCorruptCheck")
@@ -367,8 +369,7 @@ class ExpandSettings(QtWidgets.QWidget):
         ux_prefs_section_layout = QtWidgets.QVBoxLayout(self.ux_prefs_section)
         ux_prefs_section_layout.setContentsMargins(0, 0, 0, 0)
         ux_prefs_section_layout.setSpacing(0)
-        is_en = getattr(conf, "lang", "zh_CN") == "en_US"
-        ux_prefs_label = StrongBodyLabel("Interactive" if is_en else "交互偏好", self)
+        ux_prefs_label = StrongBodyLabel(t("交互偏好"), self)
         ux_prefs_label.setMinimumWidth(98)
         ux_prefs_label.setObjectName("uxPrefsLabel")
         ux_prefs_row = QtWidgets.QHBoxLayout()
@@ -395,12 +396,12 @@ class ExpandSettings(QtWidgets.QWidget):
 
         self.conf_dia.skipDev = SwitchButton(self)
         self.conf_dia.skipDev.setMinimumHeight(0)
-        self.conf_dia.skipDev.setOnText(res.GUI.Uic.confDia_skipDevRelease)
-        self.conf_dia.skipDev.setOffText(res.GUI.Uic.confDia_skipDevRelease)
+        self.conf_dia.skipDev.setOnText(t("跳过开发版"))
+        self.conf_dia.skipDev.setOffText(t("跳过开发版"))
         self.conf_dia.kbShowDhb = SwitchButton(self)
         self.conf_dia.kbShowDhb.setMinimumHeight(0)
-        self.conf_dia.kbShowDhb.setOnText(res.GUI.Uic.confDia_kbShowDhb)
-        self.conf_dia.kbShowDhb.setOffText(res.GUI.Uic.confDia_kbShowDhb)
+        self.conf_dia.kbShowDhb.setOnText(t("展示拷贝单行本"))
+        self.conf_dia.kbShowDhb.setOffText(t("展示拷贝单行本"))
         for sw in (self.conf_dia.skipDev, self.conf_dia.kbShowDhb):
             lbl = getattr(sw, "label", None)
             if lbl is not None:
@@ -444,8 +445,8 @@ class ExpandSettings(QtWidgets.QWidget):
             self._driver.set_content_height(section_widget, 0)
             section_widget.setVisible(False)
 
-        hide_text = res.GUI.Uic.confDia_hide_adv_settings
-        show_text = res.GUI.Uic.confDia_show_adv_settings
+        hide_text = t("点击隐藏其他设置")
+        show_text = t("点击展开其他设置")
 
         def _toggle_adv(_=None):
             if self._driver.is_transitioning:
@@ -530,8 +531,9 @@ class ExpandSettings(QtWidgets.QWidget):
 
 class SupportView(FlyoutViewBase):
     closed = Signal()  # 添加closed信号
-    res = res.GUI.Uic
-    
+
+    _PROMOTE_URL = "https://rv.101114105.xyz/contribute/feed/"
+
     def __init__(self, conf_dia=None):
         super(SupportView, self).__init__(conf_dia)
         self.conf_dia = conf_dia
@@ -544,7 +546,7 @@ class SupportView(FlyoutViewBase):
         discordTokenEdit = AcceptEdit(self)
         self.discordTokenEdit = discordTokenEdit
         discordTokenEdit.setMinimumWidth(320)
-        discordTokenEdit.setPlaceholderText("前往 discord 向 bot 获取..")
+        discordTokenEdit.setPlaceholderText(t("前往 discord 向 bot 获取.."))
         discordTokenEdit.setText(str(getattr(conf, "discord_share_user_token", "") or ""))
         discordTokenEdit.setClearButtonEnabled(True)
         def _save():
@@ -561,10 +563,10 @@ class SupportView(FlyoutViewBase):
         self.titleLayout.addItem(spacerItem)
         self.titleLayout.addWidget(self.closeBtn)
 
-        self.contentLabel = BodyLabel(res.GUI.Uic.confDia_support_content)
+        self.contentLabel = BodyLabel(t("通过 AI 服务商返利链接助力开发"))
 
         self.promoteLayout = QtWidgets.QHBoxLayout()
-        self.feedBtn = PrimaryPushButton(FluentIcon.LINK, self.res.confDia_promote_title, self)
+        self.feedBtn = PrimaryPushButton(FluentIcon.LINK, t("🍼 投喂页"), self)
         self.feedBtn.clicked.connect(self._open_feed_page)
         self.promoteLayout.addWidget(self.feedBtn)
         self.promoteLayout.addItem(QtWidgets.QSpacerItem(10, 10, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum))
@@ -583,9 +585,9 @@ class SupportView(FlyoutViewBase):
         self.closed.emit()
         gui = getattr(self.conf_dia, "gui", None)
         if gui is not None and hasattr(gui, "open_url_by_browser"):
-            gui.open_url_by_browser(self.res.confDia_promote_url)
+            gui.open_url_by_browser(self._PROMOTE_URL)
         else:
-            QDesktopServices.openUrl(QUrl(self.res.confDia_promote_url))
+            QDesktopServices.openUrl(QUrl(self._PROMOTE_URL))
 
 
 class IndeterminateBarFView(FlyoutViewBase):

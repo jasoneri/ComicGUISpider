@@ -11,7 +11,7 @@ from urllib.parse import quote, urlparse
 import httpx
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import t
 from utils.website.core import Previewer, Req, Utils
 from utils.website.info import Episode, RumanhuaBookInfo
 
@@ -130,8 +130,8 @@ class _RumanhuaContract:
     search_url = f"https://{domain}/s"
     morechapter_url = f"https://{domain}/morechapter"
     mappings = {
-        res.SPIDER.Completer.index_: popular,
-        res.SPIDER.Completer.update: update,
+        t("首页"): popular,
+        t("更新"): update,
     }
     ua = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:151.0) Gecko/20100101 Firefox/151.0",
@@ -386,7 +386,7 @@ class RumanhuaReqer(_RumanhuaContract, Req):
             url = owner.parser.normalize_book_resource(mappings[keyword])
             resp = await client.get(url, headers=self.headers, follow_redirects=True, timeout=12)
             resp.raise_for_status()
-            parser = owner.parser.parse_index_books if keyword == res.SPIDER.Completer.index_ else owner.parser.parse_update_books
+            parser = owner.parser.parse_index_books if keyword == t("首页") else owner.parser.parse_update_books
             return await asyncio.to_thread(parser, resp.text)
         resp = await client.post(
             self.search_url,

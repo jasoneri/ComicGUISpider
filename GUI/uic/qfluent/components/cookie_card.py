@@ -10,10 +10,11 @@ from qfluentwidgets import (
 
 from GUI.core.theme import theme_mgr
 from GUI.core.theme.qss_template import read_templated_qss_tokens, render_templated_qss_section
-from utils import conf, ori_path
+from utils import ori_path
 from utils.cookie_manager import (
     CookieDiagnosis, diagnose_cookies, format_cookies_for_edit, mask_cookie_value, parse_cookies_text,
 )
+from utils.i18n import t
 
 _QSS_PATH = ori_path.joinpath("GUI/core/theme/uiux_shell.qss")
 
@@ -32,10 +33,6 @@ def _apply_cookie_caption_tone(label: CaptionLabel, tone: str) -> None:
     font.setBold(is_bold)
     label.setFont(font)
     label.setTextColor(QColor(light_color), QColor(dark_color))
-
-
-def _t(zh: str, en: str) -> str:
-    return en if getattr(conf, "lang", "zh_CN") == "en_US" else zh
 
 
 class CookieCardWidget(QFrame):
@@ -66,12 +63,12 @@ class CookieCardWidget(QFrame):
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(4)
 
-        self.status_label = CaptionLabel(_t("未配置", "Not configured"), self)
+        self.status_label = CaptionLabel(t("未配置"), self)
         self.status_label.setObjectName("cookieCardStatusMuted")
         self.status_label.setWordWrap(False)
         _apply_cookie_caption_tone(self.status_label, "muted")
 
-        self.import_btn = TransparentPushButton(FIF.PASTE, _t("剪贴板导入", "Import Clipboard"), self)
+        self.import_btn = TransparentPushButton(FIF.PASTE, t("剪贴板导入"), self)
         self.import_btn.setFixedHeight(24)
         self.import_btn.setIconSize(QSize(12, 12))
         self.import_btn.clicked.connect(self.import_from_clipboard)
@@ -95,7 +92,7 @@ class CookieCardWidget(QFrame):
         self.fields_scroll.setWidget(self.fields_host)
         root.addWidget(self.fields_scroll)
 
-        self.feedback_label = CaptionLabel(_t("点击字段复制值", "Click a field to copy"), self)
+        self.feedback_label = CaptionLabel(t("点击字段复制值"), self)
         self.feedback_label.setObjectName("cookieCardStatusMuted")
         _apply_cookie_caption_tone(self.feedback_label, "muted")
         root.addWidget(self.feedback_label)
@@ -124,8 +121,8 @@ class CookieCardWidget(QFrame):
             self._cookies = {}
             self._diagnosis = diagnose_cookies(self._site, {})
             self._clear_field_buttons()
-            self._set_status(_t("格式待修正", "Invalid format"), "warn")
-            self.feedback_label.setText(_t("支持 k=v; / JSON / Netscape", "Supports k=v; / JSON / Netscape"))
+            self._set_status(t("格式待修正"), "warn")
+            self.feedback_label.setText(t("支持 k=v; / JSON / Netscape"))
             return self._diagnosis
         return self.set_cookies(site, parsed)
 
@@ -172,7 +169,7 @@ class CookieCardWidget(QFrame):
     def _rebuild_fields(self) -> None:
         self._clear_field_buttons()
         if not self._cookies:
-            self.feedback_label.setText(_t("点击「剪贴板导入」自动解析", "Click 'Import Clipboard' to parse"))
+            self.feedback_label.setText(t("点击「剪贴板导入」自动解析"))
             return
         priority = list(self._diagnosis.present_key_fields) if self._diagnosis else []
         ordered_keys = priority + [k for k in self._cookies if k not in priority]
@@ -208,7 +205,7 @@ class CookieCardWidget(QFrame):
             more_btn.clicked.connect(lambda _checked=False, step=shown_count: self._advance_page(step, total))
             self.fields_layout.insertWidget(self.fields_layout.count() - 1, more_btn)
             self._field_buttons.append(more_btn)
-        self.feedback_label.setText(_t("点击字段复制明文", "Click pill to copy raw value"))
+        self.feedback_label.setText(t("点击字段复制明文"))
 
     def _advance_page(self, step: int, total: int) -> None:
         if total <= 0:
@@ -221,7 +218,7 @@ class CookieCardWidget(QFrame):
         clipboard = QApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(val)
-        self.feedback_label.setText(_t(f"已复制 {key}", f"Copied {key}"))
+        self.feedback_label.setText(t("已复制 %s", key))
         self.fieldCopied.emit(key)
         return val
 
@@ -229,7 +226,7 @@ class CookieCardWidget(QFrame):
         clipboard = QApplication.clipboard()
         raw = raw_override if raw_override is not None else (clipboard.text() if clipboard is not None else "")
         if not str(raw or "").strip():
-            self._set_status(_t("剪贴板为空", "Clipboard is empty"), "warn")
+            self._set_status(t("剪贴板为空"), "warn")
             return None
         try:
             parsed = parse_cookies_text(raw)
@@ -237,13 +234,13 @@ class CookieCardWidget(QFrame):
             self._set_status(str(exc), "warn")
             return None
         if not parsed:
-            self._set_status(_t("未解析到 Cookie", "No cookies parsed"), "warn")
+            self._set_status(t("未解析到 Cookie"), "warn")
             return None
         formatted = format_cookies_for_edit(parsed)
         if callable(self._on_import_text):
             self._on_import_text(formatted)
         self.set_cookies(self._site, parsed)
-        self.feedback_label.setText(_t(f"已导入 {len(parsed)} 项", f"Imported {len(parsed)} items"))
+        self.feedback_label.setText(t("已导入 %s 项", len(parsed)))
         self.cookiesImported.emit(parsed)
         return parsed
 

@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from PySide6 import QtNetwork
 from PySide6.QtCore import QUrl
 
+from utils.i18n import t
+
 from .runtime import (
     BrowserCookieSnapshotCollector,
     BrowserLiveCookieTracker,
@@ -170,7 +172,7 @@ class BrowserWindowModeController:
             self._doh_proxy_runtime.restore()
         if spec.window_title:
             self._browser.setWindowTitle(spec.window_title)
-        self._browser.ensureBtn.setToolTip("继续请求")
+        self._browser.ensureBtn.setToolTip(t("继续请求"))
         self._browser.copyBtn.hide()
         self._browser.subscription.set_preview_mode(False)
         self._browser.dedup_status.set_preview_mode(False)

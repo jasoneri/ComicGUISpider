@@ -20,6 +20,7 @@ from GUI.core.theme.qss_template import render_templated_qss_section
 from GUI.core.timer import safe_single_shot
 from utils import ori_path
 from utils.config.qc import cgs_cfg
+from utils.i18n import t
 from utils.subscription import SubscriptionStore
 from utils.website.preprocess import site_db_path
 from GUI.tools.addons.interface import AddonsInterface
@@ -95,7 +96,7 @@ class ToolWorkspaceWindow(FramelessWindow):
         self._tour_session = None
         self._theme_callback = self._apply_subscribe_qss
         self.setObjectName("ToolWorkspaceWindow")
-        self.setWindowTitle("订阅管理")
+        self.setWindowTitle(t("订阅管理"))
         # 只在构造期对新句柄施加一次，单例复用旧实例重开后会失去它们（不可拉伸+直角）。
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.titleBar.minBtn.hide()
@@ -119,7 +120,7 @@ class ToolWorkspaceWindow(FramelessWindow):
         self.close_button = TransparentToolButton(self.header_shell)
         self.close_button.setIcon(QIcon(":/close.svg"))
         self.close_button.setIconSize(QSize(18, 18))
-        self.close_button.setAccessibleName("关闭")
+        self.close_button.setAccessibleName(t("关闭"))
         self.close_button.clicked.connect(self.close)
         header.addWidget(self.close_button)
         root.addWidget(self.header_shell)
@@ -145,7 +146,7 @@ class ToolWorkspaceWindow(FramelessWindow):
         # addons 页常驻：页壳无 DB/扫描不吃启动，cell 懒构造在页内（首次 show 才建）。
         self.addons_interface = AddonsInterface(self.gui, self.stackedWidget, host_window=self)
         self._add_pivot_page(self.record_tool_interface, "recordTool")
-        for route_key, title in (("subscribeInterface", "订阅"), ("webdavInterface", "webdav")):
+        for route_key, title in (("subscribeInterface", t("订阅")), ("webdavInterface", "webdav")):
             self._insert_pivot_item(route_key, title)
         self._add_pivot_page(self.addons_interface, "addons")
         # aggrSearch / hitomiTool 非常驻：由 preprocess 按站点条件登记（gui.request_tool_page）后挂页——站点选择不建窗，页在建窗时或窗已在位时补挂（见 ensure_pending_pages），而非退化为「点按钮才建」。
@@ -315,7 +316,7 @@ class ToolWorkspaceWindow(FramelessWindow):
                 if not self.ensure_hitomi_page():
                     notify.show(
                         "warning",
-                        title="", content=f"未找到 hitomi 数据库 ({HITOMI_DB_PATH})",
+                        title="", content=t("未找到 hitomi 数据库 (%s)", HITOMI_DB_PATH),
                         position=InfoBarPosition.TOP, duration=3000, parent=self)
                     return
                 page = self.hitomi_interface
@@ -465,7 +466,7 @@ class ToolWorkspaceWindow(FramelessWindow):
     def closeEvent(self, event) -> None:
         self.dismiss_tour(restore_page=False)
         if self.has_active_work():
-            notify.show("warning", title="", content="请先等待当前任务完成", position=InfoBarPosition.TOP, duration=3000, parent=self)
+            notify.show("warning", title="", content=t("请先等待当前任务完成"), position=InfoBarPosition.TOP, duration=3000, parent=self)
             event.ignore()
             return
         if not self._closing:

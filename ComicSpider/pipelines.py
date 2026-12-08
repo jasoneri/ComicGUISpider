@@ -35,7 +35,7 @@ from utils.chore import set_author_ahead
 from utils.website.providers.jm import JmUtils
 from utils.website.providers.mangabz import MangabzUtils
 from utils.config.rule import CgsRuleMgr
-from assets import res
+from utils.i18n import t
 from utils.protocol import BackoffEvent, BarProgressEvent, TasksObjEvent
 
 
@@ -267,10 +267,10 @@ class ComicPipeline(ImagesPipeline):
             _title = self._sub_index.sub('', set_author_ahead(title))
             if effective_section:
                 sec_name = f"{effective_section}[{item['uuid']}]" if conf.addUuid else effective_section
-                path = guard_folder_path(basepath, f"{res.SPIDER.ERO_BOOK_FOLDER}", *sub_segments, _title, sec_name)
+                path = guard_folder_path(basepath, t("_本子"), *sub_segments, _title, sec_name)
             else:
                 dir_name = f"{_title}[{item['uuid']}]" if conf.addUuid else _title
-                path = guard_folder_path(basepath, f"{res.SPIDER.ERO_BOOK_FOLDER}", *sub_segments, dir_name)
+                path = guard_folder_path(basepath, t("_本子"), *sub_segments, dir_name)
         else:
             path = (
                 guard_folder_path(basepath, *sub_segments, title, effective_section)

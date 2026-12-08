@@ -17,14 +17,13 @@ from qfluentwidgets import (
 )
 
 from GUI.core import notify
-from variables import CGS_DOC
-from assets import res as ori_res
+from variables import CGS_DOC, cgs_doc_url
 from utils import conf
 from utils.ags import Extractor, parse, SearchKey
+from utils.i18n import t
 from utils.processed_class import ClipSqlHandler
 from utils.zh_conv import zh_match
 
-ags_res = ori_res.GUI.Ags
 methods = Extractor.get_available_methods()
 
 
@@ -51,14 +50,14 @@ class PicMgr:
 
     def set_empty(self):
         cfg = DisplayConfig(
-            image_path=":/ags/empty.png", is_centered=True, text=ags_res.empty_input2select
+            image_path=":/ags/empty.png", is_centered=True, text=t("杂鱼~ 八嘎www 你真有看说明搞懂了吗~ (≧▽≦*)o☝")
         )
         self.display_cfg = cfg
         self._show_display()
 
     def set_guide(self):
         cfg = DisplayConfig(
-            image_path=":/ags/guide.png", is_centered=False, text=ags_res.guide_message
+            image_path=":/ags/guide.png", is_centered=False, text=t("选一种输入方式吧 ♬")
         )
         # 引导图高度 = 按钮组总高
         cfg.height_ratio = 1.0
@@ -196,21 +195,21 @@ class AgsFromFileLayout(QHBoxLayout):
     def init_ui(self):
         self.fileSet = TransparentToolButton(FIF.FOLDER)
         self.fileSet.clicked.connect(self._onSelectFile)
-        self.fromFileBtn = PushButton(f"from {ags_res.file_label}", self.view)
+        self.fromFileBtn = PushButton(f"from {t('文件')}", self.view)
         self.fromFileBtn.clicked.connect(self._onLoadFromFile)
         self.addWidget(self.fileSet)
         self.addWidget(self.fromFileBtn)
 
     def _onSelectFile(self):
         file, _ = QFileDialog.getOpenFileName(
-            self.view, ags_res.select_file_dialog_title, "", "Text Files (*.txt);;All Files (*)"
+            self.view, t("选择聚合搜索任务文件"), "", "Text Files (*.txt);;All Files (*)"
         )
         if file:
             conf.update(ags_file=file)
             self.fromFileBtn.setEnabled(True)
             TeachingTip.create(
                 target=self.fileSet, title='', icon=InfoBarIcon.SUCCESS,
-                content=f"{ags_res.set_file_success}:\n{file}",
+                content=f"{t('已设置并记录进配置')}:\n{file}",
                 tailPosition=TeachingTipTailPosition.TOP_LEFT,
                 duration=5000, parent=self.fromFileBtn
             )
@@ -219,7 +218,7 @@ class AgsFromFileLayout(QHBoxLayout):
         if conf.ags_file.name == "":
             TeachingTip.create(
                 target=self.fromFileBtn, title='', isClosable=False,
-                content=ags_res.set_file_first,
+                content=t("先点击左侧按钮选择文本文件"),
                 tailPosition=TeachingTipTailPosition.LEFT,
                 duration=2000, parent=self.fromFileBtn
             )
@@ -232,7 +231,7 @@ class AgsFromFileLayout(QHBoxLayout):
         except Exception as e:
             notify.show(
                 "error",
-                title='', content=f"{ags_res.load_fail}: {str(e)}",
+                title='', content=f"{t('加载失败')}: {str(e)}",
                 orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
                 duration=-1, parent=self.view
             )
@@ -250,7 +249,7 @@ class AgsFromClipLayout(QHBoxLayout):
         self.clipNumSpinBox.setRange(1, 10)
         self.clipNumSpinBox.setValue(5)
 
-        self.fromClipBtn = PushButton(f"from {ags_res.clip_label}", self.view)
+        self.fromClipBtn = PushButton(f"from {t('剪贴板')}", self.view)
         self.fromClipBtn.clicked.connect(self._onLoadFromClip)
 
         self.addWidget(self.clipNumSpinBox)
@@ -307,7 +306,7 @@ class AggrSearchView(QWidget):
         first_row.addLayout(selectLayout)
 
         second_row = QHBoxLayout()
-        self.runBtn = PrimaryPushButton(FIF.PLAY, ags_res.run_btn, self)
+        self.runBtn = PrimaryPushButton(FIF.PLAY, t("运行"), self)
         self.runBtn.clicked.connect(self.run)
         self.runBtn.setDisabled(1)
         second_row.addWidget(self.runBtn)
@@ -347,8 +346,8 @@ class AggrSearchView(QWidget):
         
         extendLayout = QHBoxLayout()
         self.agsDocBtn = PrimaryToolButton(FIF.QUESTION)
-        self.agsDocBtn.clicked.connect(lambda: self.gui.open_url_by_browser(f'{CGS_DOC}/feat/ags'))
-        self.extendBtn = PushButton(FIF.ADD, ags_res.extend_btn, self)
+        self.agsDocBtn.clicked.connect(lambda: self.gui.open_url_by_browser(cgs_doc_url('/feat/ags')))
+        self.extendBtn = PushButton(FIF.ADD, t("待扩展.."), self)
         self.extendBtn.setDisabled(1)
         extendLayout.addWidget(self.agsDocBtn)
         extendLayout.addWidget(self.extendBtn)
@@ -372,7 +371,7 @@ class AggrSearchView(QWidget):
             toggleBtn = TransparentToggleToolButton(FIF.ACCEPT_MEDIUM, row_widget)
             toggleBtn.setChecked(1)
             resetBtn = TransparentToolButton(FIF.CANCEL, row_widget)
-            resetBtn.setToolTip(ags_res.reset_input)
+            resetBtn.setToolTip(t("还原文本"))
             resetBtn.installEventFilter(ToolTipFilter(resetBtn, showDelay=300, position=ToolTipPosition.TOP))
             edit = LineEdit(row_widget)
             edit.group_idx = search_key.group_idx

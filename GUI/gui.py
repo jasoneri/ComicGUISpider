@@ -27,8 +27,8 @@ from GUI.core.anim import PopupAnimator
 from GUI.types import GUIFlowStage, PreviewRequestState, SearchLifecycleState, SearchUiState
 from utils.config.qc import cgs_cfg
 from variables import *
-from assets import res
 from utils import conf, p, curr_os, select, bs_theme
+from utils.i18n import get_language, set_language, t
 _UNSET = object()
 
 _PAGE_BTN_ICON_RESOURCES = (
@@ -73,7 +73,6 @@ def _safe_disconnect(signal, slot=None):
 
 
 class SpiderGUI(QMainWindow, MitmMainWindow):
-    res = res.GUI
     setup_finished = Signal()
     exception_feedback_requested = Signal(str, str)
     # Background fetch → main-thread publish (must be QueuedConnection; QTimer from
@@ -149,7 +148,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         # routes through it afterwards.
         self.suggest = SearchSuggestController(self, self.searchinput)
         self.setup_sleep_widget(self._pick_sleep_widget_image(allow_random=False))
-        res.set_language(conf.lang)
+        set_language(conf.lang)
         self.apply_translations()
         setupTheme(self)
         self._apply_page_frame_theme()
@@ -494,7 +493,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.dl_mgr.start_runtime(index)
         self.chooseBox_changed_tips(index)
         if self.web_is_r18:
-            self.sv_path = conf.sv_path.joinpath(res.SPIDER.ERO_BOOK_FOLDER)
+            self.sv_path = conf.sv_path.joinpath(t("_本子"))
         else:
             self.sv_path = conf.sv_path
         self.rv_mgr.sync_context()
@@ -510,20 +509,40 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.pageEdit.setEnabled(index != Spider.EHENTAI)
         match index:
             case 1:
-                self.pageEdit.setStatusTip(self.pageEdit.statusTip() + f"  {self.res.copymaga_page_status_tip}")
-                self.say(font_color(self.res.copymaga_tips, cls='theme-highlight'))
+                self.pageEdit.setStatusTip(
+                    self.pageEdit.statusTip() + f"  {t('拷贝漫画的翻页数使用的offset/序号，一页30条，想翻到第3页就填60(输出60-89)，类推')}"
+                )
+                self.say(font_color(t("拷贝已解锁章节，例如福利连<br>可用 recordTool 的 `显示记录` 进行快速操作"), cls='theme-highlight'))
             case 3:
                 if not conf.proxies:
-                    self.say(font_color(self.res.wnacg_desc, cls='theme-highlight'), ignore_http=True)
+                    self.say(
+                        font_color(
+                            t("wancg 国内源偶尔会很慢抽风，报错的优先排查日志 <br>网络问题重启重试几次后还是一直出现同一种错误的话 加群反映/提issue<br>蓝色的`域名管理`按钮可换域名"),
+                            cls='theme-highlight',
+                        ),
+                        ignore_http=True,
+                    )
             case 4:
-                self.say(font_color(res.EHentai.GUIDE, cls='theme-highlight'))
+                self.say(
+                    font_color(
+                        t("exhentai使用指引（里站，非表站）<br>1. 确保你有一个能访问`exhentai.org`的账号<br> - 配置需设置`cookies-eh`的值，值生成参考配置详情里该字段说明。<br>2. (国内)确保你有一个可以使用的代理（不支持无代理直连）<br> - 可使用全局代理，或者配置代理"),
+                        cls='theme-highlight',
+                    )
+                )
             case _:
                 if self.gui_site_runtime is not None:
-                    desc = getattr(self.res, f"{self.gui_site_runtime.name}_desc", None)
-                    if isinstance(desc, str) and desc:
+                    site_descs = {
+                        "jm": t("支持多车号输入，例如`123456，654321，114514`（逗号分隔）<br>支持章节下载，点击下方区域卡片即可<br>设置cookies能解锁游客隐藏，解决无效车号等，但CGS暂不会自动更新cookie，按需时粘贴curl用"),
+                        "mangabz": t("Māngabz 使用源为iphone网页版，逆天章节只有数字，例如第一卷和第一话都是1，需要根据相邻章节自己鉴别"),
+                        "hitomi": t("除预设外，输入请使用 hitomi-tools ，<a href='https://img-cgs.101114105.xyz/file/1764957586207_hitomi-tools-usage.gif'>📹参考用法</a><br>1.不建议使用搜索，你的关键字极大可能无效 <br>2.hitomi无法使用映射<br>【国内Tip】不用代理也能跑哦(￣﹃￣)震惊吧，不过预览时访问链接涉及官网域名的就不行了"),
+                        "h_comic": t("h-comic 为前端渲染站，建议优先使用简短关键词（如作品名核心词）进行搜索；搜索结果为空时可换同义词重试"),
+                        "dm5": t("dm5 热门版权漫画几率不提供阅读"),
+                    }
+                    desc = site_descs.get(self.gui_site_runtime.name)
+                    if desc:
                         self.say(font_color(desc, cls='theme-highlight'), ignore_http=True)
         if index in Spider.mangas():
-            self.say(font_color(self.res.manga_fav_tip, cls='theme-tip'))
+            self.say(font_color(t("点击卡片右上角 ★ 加进本地收藏"), cls='theme-tip'))
 
     def set_shortcut(self):
         shortcut_pairs = (
@@ -662,7 +681,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         blockers = self.server_mode_switch_blockers()
         if blockers:
             notify.show(
-                "warning", title="", content=f"请先停止或完成当前任务：{', '.join(blockers)}",
+                "warning", title="", content=t("请先停止或完成当前任务：%s", ", ".join(blockers)),
                 position=InfoBarPosition.TOP, duration=5000, parent=conf_dialog,
             )
             return False
@@ -697,19 +716,19 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
 
         preset_action = Action(
             FIF.ALIGNMENT,
-            text=self.searchinput.tr(self.res.Uic.menu_show_completer),
+            text=self.searchinput.tr(self.t("展开预设")),
             triggered=show_preset_completer,
         )
         history_terms = cgs_cfg.search.get_history()
         history_action = Action(
             FIF.HISTORY,
-            text=self.searchinput.tr(self.res.Uic.menu_show_history),
+            text=self.searchinput.tr(self.t("打开历史")),
             triggered=show_history_completer,
         )
         history_action.setEnabled(bool(history_terms))
         online_fav_action = Action(
             FIF.HEART,
-            text=self.searchinput.tr(self.res.menu_fetch_online_fav),
+            text=t("拉取线上收藏"),
             triggered=lambda: self._fetch_online_favorites(),
         )
         FluentMonkeyPatch.rbutton_menu_lineEdit(
@@ -729,24 +748,24 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         表现为菜单点了没反应 / browser 不弹 (用户实测根因)。
         """
         if self.gui_site_runtime is None:
-            self.say(font_color("请先选择站点并等待预处理完成", cls="theme-warning"), ignore_http=True)
+            self.say(font_color(t("请先选择站点并等待预处理完成"), cls="theme-warning"), ignore_http=True)
             return
         provider_name = self.gui_site_runtime.name
         site_index = self.chooseBox.currentIndex()
         from utils.website.account import resolve_favorites_spec, run_fetch_favorites
 
         if resolve_favorites_spec(provider_name) is None:
-            self.say(font_color("当前站点不支持拉取线上收藏", cls="theme-warning"), ignore_http=True)
+            self.say(font_color(t("当前站点不支持拉取线上收藏"), cls="theme-warning"), ignore_http=True)
             return
         if not conf.cookies.get(provider_name):
-            self.say(font_color("请先点击登录按钮保存该站点 cookies", cls="theme-warning"), ignore_http=True)
+            self.say(font_color(t("请先点击登录按钮保存该站点 cookies"), cls="theme-warning"), ignore_http=True)
             return
 
         # Same chrome loader path as search_initial (open browser shell + loading bar).
         from GUI.manager.preview.loading import PreviewLoadingReason
 
         self.preview_mgr.loading.begin(PreviewLoadingReason.SEARCH_INITIAL)
-        self.say(font_color(f"正在拉取 {provider_name} 线上收藏…", cls="theme-highlight"), ignore_http=True)
+        self.say(font_color(t("正在拉取 %s 线上收藏…", provider_name), cls="theme-highlight"), ignore_http=True)
 
         def worker():
             try:
@@ -766,17 +785,17 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         runtime = self.gui_site_runtime
         if runtime is None or runtime.name != provider_name:
             self.preview_mgr.loading.end(PreviewLoadingReason.SEARCH_INITIAL)
-            self.say(font_color("站点已切换，已丢弃线上收藏结果", cls="theme-warning"), ignore_http=True)
+            self.say(font_color(t("站点已切换，已丢弃线上收藏结果"), cls="theme-warning"), ignore_http=True)
             return
         if self.chooseBox.currentIndex() != site_index:
             self.preview_mgr.loading.end(PreviewLoadingReason.SEARCH_INITIAL)
-            self.say(font_color("站点已切换，已丢弃线上收藏结果", cls="theme-warning"), ignore_http=True)
+            self.say(font_color(t("站点已切换，已丢弃线上收藏结果"), cls="theme-warning"), ignore_http=True)
             return
         if not books:
             self.preview_mgr.loading.end(PreviewLoadingReason.SEARCH_INITIAL)
             self.say(
                 font_color(
-                    "未拉取到线上收藏（登录态失效 / CF 拦截 / 收藏为空）",
+                    t("未拉取到线上收藏（登录态失效 / CF 拦截 / 收藏为空）"),
                     cls="theme-warning",
                 ),
                 ignore_http=True,
@@ -798,7 +817,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
                 bool(tf_path),
             )
             self.say(
-                font_color("线上收藏已解析但预览窗口未打开，请看日志", cls="theme-err"),
+                font_color(t("线上收藏已解析但预览窗口未打开，请看日志"), cls="theme-err"),
                 ignore_http=True,
             )
             return
@@ -809,7 +828,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         with_cover = sum(1 for book in books if getattr(book, "img_preview", None))
         self.say(
             font_color(
-                f"线上收藏已打开预览（{len(books)} 本，封面 {with_cover}）",
+                t("线上收藏已打开预览（%s 本，封面 %s）", len(books), with_cover),
                 cls="theme-success",
             ),
             ignore_http=True,
@@ -996,7 +1015,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.setup_sleep_widget(image)
 
     def reset_search_context(self):
-        reset_tip = font_color(f"{self.res.reboot_tip}", cls='theme-highlight', size=4)
+        reset_tip = font_color(t("♻️ 正在重置当前搜索上下文..."), cls='theme-highlight', size=4)
         self.textBrowser.append(reset_tip)
         if hasattr(self, 'preprocess_mgr'):
             self.preprocess_mgr.cleanup()
@@ -1061,7 +1080,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             return
         if not kw:
             return notify.show(
-                "info", title='', content='先输入搜索词吧',
+                "info", title='', content=t("先输入搜索词吧"),
                 position=InfoBarPosition.BOTTOM, duration=2000, parent=self.textBrowser,
             )
         site = self.chooseBox.currentIndex()
@@ -1140,7 +1159,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
                 notify.show(
                     "info",
                     title="",
-                    content="已开启代理，正在重新检测站点…" if enabled else "已切换直连，正在重新检测站点…",
+                    content=t("已开启代理，正在重新检测站点…") if enabled else t("已切换直连，正在重新检测站点…"),
                     position=InfoBarPosition.TOP,
                     duration=2500,
                     parent=surface,
@@ -1155,7 +1174,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
                 notify.show(
                     "info",
                     title="",
-                    content="已开启代理，后续请求生效" if enabled else "已切换直连，后续请求生效",
+                    content=t("已开启代理，后续请求生效") if enabled else t("已切换直连，后续请求生效"),
                     position=InfoBarPosition.TOP,
                     duration=2500,
                     parent=surface,
@@ -1175,7 +1194,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             ignore_http = True
         if not ignore_http and 'http' in string:
             if self.web_is_r18:
-                fin_s = self.res.textbrowser_load_if_http % string
+                fin_s = t('<font color="black"> 或者 </font><a href="%s" ><b style="font-size:20px;">浏览器查看结果</b></a>', string)
         else:
             fin_s = string
         if fin_s:
@@ -1295,7 +1314,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         exception = str("".join(traceback.format_exception(exc_type, exc_value, exc_traceback)))
         self.log.error(exception)
         headline = font_color(rf"{type(exc_value)}{exc_value}", cls='theme-err', size=4)
-        guidance = font_color(rf"<br>{self.res.global_err_hook} <br>[{conf.log_path}\GUI.log]<br>", cls='theme-err', size=3)
+        guidance = font_color(rf"<br>{t('刚才操作导致 GUI 发生异常, 详细查阅 GUI 日志')} <br>[{conf.log_path}\GUI.log]<br>", cls='theme-err', size=3)
         if QThread.currentThread() is self.thread():
             self._show_exception_feedback(headline, guidance)
             return
@@ -1367,11 +1386,12 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
     def _show_skip_info(self, skip_info: dict):
         tips = []
         if skip_info.get("running"):
-            tips.append(f"进行中 {skip_info['running']}")
+            tips.append(t("跳过 %s 个下载中", skip_info['running']))
         if skip_info.get("downloaded"):
-            tips.append(f"已下载 {skip_info['downloaded']}")
+            tips.append(t("跳过 %s 个已下载", skip_info['downloaded']))
         if tips:
-            self.say(font_color(f"已跳过：{'，'.join(tips)}", cls='theme-tip'), ignore_http=True)
+            sep = "，" if get_language() == "zh_CN" else ", "
+            self.say(font_color(sep.join(tips), cls='theme-tip'), ignore_http=True)
 
     def publish_share_books(self, books):
         self.preview_mgr.publish_share_books(books)
