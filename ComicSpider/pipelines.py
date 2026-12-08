@@ -21,14 +21,22 @@ from twisted.internet.task import deferLater
 from twisted.internet.threads import deferToThread
 from twisted.python.failure import Failure
 
+from ComicSpider.runtime.job_models import iter_download_items
 from utils import conf, TaskObj, TasksObj
 from utils.core import sanitize_for_path
+from utils.meta import ComicInfo
+from utils.path_guard import guard_file_path, guard_folder_path, sanitize_segment
+from utils.postprocess_worker import (
+    get_postprocess_executor,
+    get_postprocess_image_format,
+    get_postprocess_skip_corrupt,
+)
 from utils.chore import set_author_ahead
 from utils.website.providers.jm import JmUtils
 from utils.website.providers.mangabz import MangabzUtils
 from utils.config.rule import CgsRuleMgr
 from assets import res
-from utils.protocol import BarProgressEvent, TasksObjEvent
+from utils.protocol import BackoffEvent, BarProgressEvent, TasksObjEvent
 
 
 class PageNamingMgr:
@@ -58,7 +66,37 @@ class ComicPipeline(ImagesPipeline):
         pipe.page_naming = PageNamingMgr()
         pipe.missing_pages = {}
         pipe.err_flag = 0
+        crawler.signals.connect(pipe._on_spider_closed, signal=signals.spider_closed)
         return pipe
+
+    def _on_spider_closed(self, spider, reason):
+        all_futures = list(getattr(spider, "_all_postprocess_futures", ()) or ())
+        pending_only = list(getattr(spider, "_pending_postprocess", ()) or ())
+        if pending_only:
+            seen_ids = {id(f) for f in all_futures}
+            all_futures.extend(f for f in pending_only if id(f) not in seen_ids)
+        if not all_futures:
+            return None
+
+        def _apply_errors(errors):
+            if not errors:
+                return
+            first_err = str(errors[0])
+            if logger := getattr(spider, "logger", None):
+                logger.error("postprocess failed during spider_closed: %s", first_err)
+            job = getattr(spider, "current_job", None)
+            if job is not None:
+                job.runtime_success = False
+                job.runtime_error = first_err
+
+        from twisted.internet import reactor
+
+        if getattr(reactor, "running", False):
+            dfd = deferToThread(get_postprocess_executor().wait_pending, all_futures, None)
+            dfd.addCallback(_apply_errors)
+            return dfd
+        _apply_errors(get_postprocess_executor().wait_pending(all_futures, timeout=None))
+        return None
 
     def media_failed(self, failure, request, info):
         try:
@@ -99,8 +137,111 @@ class ComicPipeline(ImagesPipeline):
                 if not isinstance(extra_headers, dict):
                     raise TypeError(f"{type(spider).__name__}.image_request_meta()['headers'] must return dict when provided")
                 request_headers.update(dict(extra_headers))
-            requests.append(Request(url,callback=NO_CALLBACK,headers=request_headers,meta=meta))
+            requests.append(Request(url, callback=NO_CALLBACK, headers=request_headers, meta={**meta, "uuid_md5": item.get("uuid_md5")}))
         return requests
+
+    @staticmethod
+    def _is_force_redownload(spider, item) -> bool:
+        if isinstance(item, dict) and bool(item.get("_allow_update_redownload", False)):
+            return True
+        if spider is None:
+            return False
+        taskid = item.get("uuid_md5") if isinstance(item, dict) else None
+        tasks = getattr(spider, "tasks", None) or {}
+        if taskid and bool(getattr(tasks.get(taskid), "_allow_update_redownload", False)):
+            return True
+        current_job = getattr(spider, "current_job", None)
+        if current_job is not None:
+            for job_item in iter_download_items(current_job):
+                if bool(getattr(job_item, "_allow_update_redownload", False)) or bool(
+                    getattr(getattr(job_item, "from_book", None), "_allow_update_redownload", False)
+                ):
+                    if not taskid:
+                        return True
+                    id_fn = getattr(job_item, "id_and_md5", None)
+                    if callable(id_fn) and id_fn()[1] == taskid:
+                        return True
+        return False
+
+    def media_to_download(self, request: Request, info, *, item=None):
+        if self._is_force_redownload(getattr(info, "spider", None), item):
+            return None
+        return super().media_to_download(request, info, item=item)
+
+    @staticmethod
+    def _sanitize_sub_dir_segments(raw_sub_dir) -> tuple[str, ...]:
+        text = str(raw_sub_dir or "").strip()
+        if not text:
+            return ()
+        segments: list[str] = []
+        for raw_part in re.split(r"[\\/]+", text):
+            part = raw_part.strip()
+            if not part or part in {".", ".."} or ":" in part:
+                continue
+            cleaned = sanitize_segment(part, is_file=False)
+            if cleaned and cleaned not in {".", ".."}:
+                segments.append(cleaned)
+        return tuple(segments)
+
+    @classmethod
+    def _lookup_library_sub_dir(cls, spider, tasks_obj, title: str) -> str:
+        cache = getattr(spider, "_library_subdir_cache", None)
+        if cache is None:
+            cache = {}
+            from utils.subscription.library import LocalLibraryStore
+
+            spider_name = str(getattr(spider, "name", "") or "").strip()
+            site_aliases = {"kaobei": "manga_copy"}
+            site_index = LocalLibraryStore.site_index_for_name(site_aliases.get(spider_name, spider_name))
+            if site_index is not None:
+                store = getattr(spider, "_library_store", None) or LocalLibraryStore()
+                for book in store.load(site_index):
+                    sub = str(getattr(book, "sub_dir", "") or "").strip()
+                    if not sub:
+                        continue
+                    for key in (
+                        getattr(book, "url", None),
+                        getattr(book, "preview_url", None),
+                        getattr(book, "name", None),
+                        sanitize_for_path(str(getattr(book, "name", "") or "")),
+                    ):
+                        norm = str(key or "").strip()
+                        if norm and norm not in cache:
+                            cache[norm] = sub
+            spider._library_subdir_cache = cache
+        for candidate in (
+            getattr(tasks_obj, "title_url", None),
+            getattr(tasks_obj, "title", None),
+            title,
+        ):
+            norm = str(candidate or "").strip()
+            if norm and norm in cache:
+                return cache[norm]
+        return ""
+
+    @classmethod
+    def _resolve_sub_dir_segments(cls, spider, tasks_obj, title: str, item) -> tuple[str, ...]:
+        raw = (
+            (item.get("sub_dir") if isinstance(item, dict) else None)
+            or getattr(tasks_obj, "sub_dir", None)
+        )
+        if not raw and spider is not None:
+            current_job = getattr(spider, "current_job", None)
+            taskid = item.get("uuid_md5") if isinstance(item, dict) else None
+            if current_job is not None:
+                for job_item in iter_download_items(current_job):
+                    candidate = getattr(job_item, "sub_dir", None) or getattr(
+                        getattr(job_item, "from_book", None), "sub_dir", None
+                    )
+                    if not candidate:
+                        continue
+                    id_fn = getattr(job_item, "id_and_md5", None)
+                    if not taskid or (callable(id_fn) and id_fn()[1] == taskid):
+                        raw = candidate
+                        break
+            if not raw:
+                raw = cls._lookup_library_sub_dir(spider, tasks_obj, title)
+        return cls._sanitize_sub_dir_segments(raw)
 
     # 图片存储前调用
     def file_path(self, request, response=None, info=None, *, item=None):
@@ -111,33 +252,41 @@ class ComicPipeline(ImagesPipeline):
         spider = self.spiderinfo.spider
         basepath: pathlib.Path = spider.settings.get('SV_PATH')
         path = self.file_folder(basepath, section, spider, title, item)
-        fin = os.path.join(path, page)
+        fin = str(guard_file_path(path, page))
         return fin
 
     def file_folder(self, basepath, section, spider, title, item):
         uuid_md5 = item['uuid_md5']
         if uuid_md5 in spider.tasks_path:
             return spider.tasks_path[uuid_md5]
+        tasks_obj = spider.tasks.get(uuid_md5)
+        skip_collection = bool(item.get('skip_collection') or getattr(tasks_obj, 'skip_collection', False))
+        effective_section = '' if skip_collection else section
+        sub_segments = self._resolve_sub_dir_segments(spider, tasks_obj, title, item)
         if spider.name in spider.settings.get('SPECIAL'):
-            parent_p = basepath.joinpath(f"{res.SPIDER.ERO_BOOK_FOLDER}")
             _title = self._sub_index.sub('', set_author_ahead(title))
-            if section:
-                base_title_path = parent_p.joinpath(_title)
-                path = base_title_path.joinpath(f"{section}[{item['uuid']}]" if conf.addUuid else section)
+            if effective_section:
+                sec_name = f"{effective_section}[{item['uuid']}]" if conf.addUuid else effective_section
+                path = guard_folder_path(basepath, f"{res.SPIDER.ERO_BOOK_FOLDER}", *sub_segments, _title, sec_name)
             else:
-                path = parent_p.joinpath(f"{_title}[{item['uuid']}]" if conf.addUuid else _title)
+                dir_name = f"{_title}[{item['uuid']}]" if conf.addUuid else _title
+                path = guard_folder_path(basepath, f"{res.SPIDER.ERO_BOOK_FOLDER}", *sub_segments, dir_name)
         else:
-            path = basepath.joinpath(f"{title}/{section}")
+            path = (
+                guard_folder_path(basepath, *sub_segments, title, effective_section)
+                if effective_section
+                else guard_folder_path(basepath, *sub_segments, title)
+            )
         
         os.makedirs(path, exist_ok=True)
         # init .cgsRule
         CgsRuleMgr.create(basepath, conf.downloaded_handle)
         # sv metaInfo
-        tasks_obj = spider.tasks.get(uuid_md5)
         if tasks_obj and getattr(tasks_obj, 'meta_info', None):
             tasks_obj.meta_info.sv_meta_in(path)
-        tasks_obj.local_path = str(path)
-        self._emit_task(spider, tasks_obj)
+        if tasks_obj is not None:
+            tasks_obj.local_path = str(path)
+            self._emit_task(spider, tasks_obj)
         # cache file_folder
         spider.tasks_path[uuid_md5] = path
         return path
@@ -149,10 +298,14 @@ class ComicPipeline(ImagesPipeline):
     def _processed_file_count(stats):
         return stats.get_value('file_status_count/downloaded', default=0) + stats.get_value('file_status_count/uptodate', default=0)
 
+    @staticmethod
+    def _skipped_file_count(spider):
+        return sum(len(entries) for entries in spider._missing_pages.values())
+
     def _sync_item_progress(self, spider, stats, item):
         total = getattr(spider, 'total', 0) or 0
-        processed = self._processed_file_count(stats)
-        percent = int((processed / total) * 100) if total else 0
+        processed = self._processed_file_count(stats) + self._skipped_file_count(spider)
+        percent = min(100, int((processed / total) * 100)) if total else 0
         spider.emit(BarProgressEvent(job_id=getattr(spider, '_job_id', None), percent=percent))
         task_obj = TaskObj(item.get('uuid_md5'), item.get('page'), item['image_urls'][0])
         self._clear_missing_page(spider, task_obj.taskid, task_obj.page)
@@ -246,18 +399,65 @@ class ComicPipeline(ImagesPipeline):
             ]
 
     @staticmethod
-    def _record_task_progress(spider, task_obj):
+    def _run_postprocess(spider, tasks_obj, target_path, *, missing_pages=None):
+        meta_info = getattr(tasks_obj, 'meta_info', None)
+        image_format = get_postprocess_image_format()
+        skip_corrupt = get_postprocess_skip_corrupt()
+        is_comic_cbz = bool(getattr(meta_info, "pack_cbz", isinstance(meta_info, ComicInfo)))
+        if is_comic_cbz or image_format != "keep" or skip_corrupt:
+            future = get_postprocess_executor().submit(
+                target_path,
+                is_ep=bool(getattr(meta_info, 'is_ep', False)),
+                create_cbz=is_comic_cbz,
+                image_format=image_format,
+                skip_corrupt=skip_corrupt,
+                expected_pages=list(missing_pages or []),
+            )
+            spider._all_postprocess_futures.append(future)
+            if logger := getattr(spider, 'logger', None):
+                future.add_done_callback(
+                    lambda f: logger.error("postprocess failed: %s", f.exception()) if not f.cancelled() and f.exception() else None
+                )
+            return future
+        if meta_info is not None:
+            meta_info.fin_callback(pathlib.Path(target_path))
+        return None
+
+    @staticmethod
+    def _expected_task_count(spider, tasks_obj) -> int:
+        expected_map = getattr(spider, "_expected_task_counts", None) or {}
+        if tasks_obj.taskid in expected_map:
+            return int(expected_map[tasks_obj.taskid])
+        download_pages = getattr(tasks_obj, "download_pages", None)
+        if download_pages:
+            return len(download_pages)
+        return int(getattr(tasks_obj, "tasks_count", 0) or 0)
+
+    @classmethod
+    def _finalize_task(cls, spider, tasks_obj, *, missing_pages=()):
+        if tasks_obj.taskid in spider._finalized_tasks:
+            return
+        spider._finalized_tasks.add(tasks_obj.taskid)
+        tasks_path_map = getattr(spider, "tasks_path", None) or {}
+        target_path = tasks_path_map.get(tasks_obj.taskid) or getattr(tasks_obj, "local_path", None)
+        if target_path is not None:
+            cls._run_postprocess(spider, tasks_obj, pathlib.Path(target_path), missing_pages=missing_pages)
+        actual_pages = len(tasks_obj.downloaded)
+        if actual_pages > 0:
+            if conf.isDeduplicate:
+                spider.record_sql.add(tasks_obj.taskid, pages_count=actual_pages)
+            spider.rv_sql.write_episode(tasks_obj.title, tasks_obj.episode_name)
+
+    @classmethod
+    def _record_task_progress(cls, spider, task_obj):
         _tasks = spider.tasks[task_obj.taskid]
         _tasks.downloaded.append(task_obj)
-        curr_progress = int(len(_tasks.downloaded) / _tasks.tasks_count * 100)
+        missing_pages = spider._missing_pages.get(task_obj.taskid, [])
+        done_count = len(_tasks.downloaded) + len(missing_pages)
+        expected_count = cls._expected_task_count(spider, _tasks)
+        curr_progress = int(done_count / expected_count * 100) if expected_count else 100
         if curr_progress >= 100:
-            tasks_obj = spider.tasks[task_obj.taskid]
-            if getattr(tasks_obj, 'meta_info', None):
-                tasks_obj.meta_info.fin_callback(spider.tasks_path[tasks_obj.taskid])
-            if conf.isDeduplicate:
-                spider.record_sql.add(task_obj.taskid)
-            spider.rv_sql.write_episode(tasks_obj.title, tasks_obj.episode_name)
-            
+            cls._finalize_task(spider, _tasks, missing_pages=missing_pages)
         spider.emit(TasksObjEvent(job_id=getattr(spider, '_job_id', None), task_obj=task_obj, is_new=False))
 
     def item_completed(self, results, item, info):
@@ -267,6 +467,32 @@ class ComicPipeline(ImagesPipeline):
             for ok, file_info in results
         ):
             self._register_missing_page(info.spider, item, results)
+            if get_postprocess_skip_corrupt() and item.get('uuid_md5') in info.spider.tasks:
+                spider = info.spider
+                taskid = item.get('uuid_md5')
+                urls = item.get('image_urls') or ['']
+                page_val = item.get('page')
+                filename = self.page_naming(taskid, page_val, info)
+                spider._missing_pages.setdefault(taskid, []).append({
+                    'page': page_val, 'filename': filename, 'url': str(urls[0]), 'reason': 'download_failed',
+                })
+                _tasks = spider.tasks[taskid]
+                done_count = len(_tasks.downloaded) + len(spider._missing_pages[taskid])
+                expected_count = self._expected_task_count(spider, _tasks)
+                if expected_count and done_count >= expected_count:
+                    self._finalize_task(spider, _tasks, missing_pages=spider._missing_pages[taskid])
+                total = getattr(spider, 'total', 0) or 0
+                if total:
+                    processed = self._processed_file_count(spider.crawler.stats) + self._skipped_file_count(spider)
+                    percent = min(100, int((processed / total) * 100))
+                    spider.emit(BarProgressEvent(job_id=getattr(spider, '_job_id', None), percent=percent))
+                failed_task_obj = TaskObj(taskid, page_val, str(urls[0]))
+                failed_task_obj.success = False
+                spider.emit(TasksObjEvent(
+                    job_id=getattr(spider, '_job_id', None),
+                    task_obj=failed_task_obj,
+                    is_new=False,
+                ))
             return completed_item
         self._sync_item_progress(info.spider, info.spider.crawler.stats, item)
         return completed_item
@@ -520,6 +746,7 @@ class CurlComicPipeline(ComicPipeline):
     curl_image_retry_base_delay = 1.0
     curl_image_retry_max_delay = 8.0
     curl_image_retryable_status_codes = frozenset({403, 408, 429, 500, 502, 503, 504})
+    _RATE_LIMIT_CODES = frozenset({429, 503})
 
     @classmethod
     def from_crawler(cls, crawler):
@@ -740,15 +967,38 @@ class CurlComicPipeline(ComicPipeline):
 
             def _download_via_curl():
                 session = self._get_curl_session(spider)
+                last_backoff_reason = None
+                task_id = item.get("uuid_md5") if item is not None else request.meta.get("uuid_md5")
                 for attempt in range(1, attempts + 1):
                     try:
                         response = session.get(image_url, referer=referer)
                         response.raise_for_status()
+                        if last_backoff_reason is not None:
+                            spider.emit(BackoffEvent(
+                                job_id=getattr(spider, "_job_id", None),
+                                task_id=task_id,
+                                wait_sec=0.0,
+                                attempt=attempt,
+                                max_attempts=attempts,
+                                reason=last_backoff_reason,
+                                phase="end",
+                            ))
                         return response.status_code, response.content
                     except Exception as exc:
                         retryable = self._is_retryable_curl_error(spider, exc)
                         if (not retryable) or attempt >= attempts:
                             status_code = self._extract_http_status(exc)
+                            end_reason = str(status_code) if status_code in self._RATE_LIMIT_CODES else last_backoff_reason
+                            if end_reason is not None:
+                                spider.emit(BackoffEvent(
+                                    job_id=getattr(spider, "_job_id", None),
+                                    task_id=task_id,
+                                    wait_sec=0.0,
+                                    attempt=attempt,
+                                    max_attempts=attempts,
+                                    reason=end_reason,
+                                    phase="end",
+                                ))
                             error_msg = (
                                 f"{self._curl_image_label} image curl failed | url={image_url} | "
                                 f"status={status_code if status_code is not None else '-'} | "
@@ -759,6 +1009,17 @@ class CurlComicPipeline(ComicPipeline):
                             raise FileException(error_msg) from exc
                         next_delay = self._retry_delay_seconds(spider, attempt)
                         status_code = self._extract_http_status(exc)
+                        if status_code in self._RATE_LIMIT_CODES:
+                            last_backoff_reason = str(status_code)
+                            spider.emit(BackoffEvent(
+                                job_id=getattr(spider, "_job_id", None),
+                                task_id=task_id,
+                                wait_sec=next_delay,
+                                attempt=attempt,
+                                max_attempts=attempts,
+                                reason=last_backoff_reason,
+                                phase="start",
+                            ))
                         spider.logger.warning(
                             "%s image curl retry %s/%s | status=%s | delay=%.1fs | url=%s | referer=%s | error=%s: %s",
                             self._curl_image_label,
@@ -784,8 +1045,10 @@ class CurlComicPipeline(ComicPipeline):
 
             def _stash_file_exception(failure):
                 failure.trap(FileException)
-                request.meta["_curl_file_failure"] = failure
-                return None
+                if isinstance(info, self.SpiderInfo):
+                    request.meta["_curl_file_failure"] = failure
+                    return None
+                return failure
 
             thread_dfd = deferToThread(_download_via_curl)
             thread_dfd.addCallback(_handle_curl_result)

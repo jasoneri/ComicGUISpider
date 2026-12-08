@@ -3,6 +3,7 @@ import pathlib as p
 import shutil
 import zipfile
 from typing import Optional, Union
+from utils.path_guard import atomic_write_text, guard_file_path
 from utils.website.info import BookInfo, Episode
 
 
@@ -17,10 +18,11 @@ class MetaMixin:
         return ""
 
     def sv_meta_in(self, path):
-        _p = path.joinpath(self.file)
+        folder = p.Path(path)
+        folder.mkdir(parents=True, exist_ok=True)
+        _p = guard_file_path(folder, self.file)
         if not _p.exists():
-            with open(_p, 'w', encoding='utf-8') as f:
-                f.write(self.content)
+            atomic_write_text(_p, self.content)
 
     def fin_callback(self, *args):
         ...
@@ -29,8 +31,14 @@ class MetaMixin:
 class ComicInfo(MetaMixin):
     file = "ComicInfo.xml"
 
-    def __init__(self, info: Union[BookInfo, Episode]):
+    def __init__(self, info: Union[BookInfo, Episode], *, write_xml: bool = True, pack_cbz: bool = True):
         super().__init__(info)
+        self.write_xml = bool(write_xml)
+        self.pack_cbz = bool(pack_cbz)
+        self.overwrite_xml = bool(
+            getattr(info, "_allow_update_redownload", False)
+            or getattr(getattr(info, "from_book", None), "_allow_update_redownload", False)
+        )
         self.is_ep = isinstance(info, Episode)
         if self.is_ep:
             episode = info
@@ -119,15 +127,25 @@ class ComicInfo(MetaMixin):
         lines.append("</ComicInfo>")
         return "\n".join(lines)
 
+    def sv_meta_in(self, path):
+        if not self.write_xml:
+            return
+        folder = p.Path(path)
+        folder.mkdir(parents=True, exist_ok=True)
+        _p = guard_file_path(folder, self.file)
+        if self.overwrite_xml or not _p.exists():
+            atomic_write_text(_p, self.content)
+
     def fin_callback(self, _p: p.Path):
-        create_cbz(_p, self.is_ep)
+        if self.pack_cbz:
+            create_cbz(_p, self.is_ep)
 
 
 def create_cbz(src, is_ep):
-    cbz_filename = src.parent / f"{src.name}.cbz"
+    cbz_filename = guard_file_path(src.parent, f"{src.name}.cbz")
     with zipfile.ZipFile(cbz_filename, 'w', zipfile.ZIP_DEFLATED) as zipf:
         for file in sorted(src.iterdir()):
-            if file.is_file():
+            if file.is_file() and file.suffix.lower() != ".cbz":
                 zipf.write(file, arcname=file.name)
     shutil.rmtree(src)
     if not is_ep:
@@ -145,8 +163,10 @@ class MetaRecorder:
         self.downloaded_handle = _conf.downloaded_handle
 
     def toMetaInfo(self, info: Union[BookInfo, Episode]):
-        match self.downloaded_handle:
-            case ".cbz":
-                return ComicInfo(info)
-            case "-" | _:
-                return Blank(info)
+        from utils.config.qc import cgs_cfg
+
+        write_xml = bool(cgs_cfg.comicInfoEnabled.value)
+        pack_cbz = self.downloaded_handle == ".cbz"
+        if write_xml or pack_cbz:
+            return ComicInfo(info, write_xml=write_xml, pack_cbz=pack_cbz)
+        return Blank(info)

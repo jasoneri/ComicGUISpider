@@ -15,6 +15,7 @@ from scrapy.http import HtmlResponse
 from utils import conf
 from utils.config.qc import cgs_cfg
 from utils.network.extra import ensure_doh_connect_proxy_started
+from utils.protocol import BackoffEvent
 
 
 class ComicspiderDownloaderMiddleware(object):
@@ -269,3 +270,149 @@ class WnacgCurlCffiHtmlMiddleware:
             proxy_url,
         )
         return HtmlResponse(url=final_url, status=status_code, body=content, encoding="utf-8", request=request)
+
+
+class RateLimitObserveMiddleware(object):
+    """429/503 限流退避中间件：计算指数退避等待、投射 BackoffEvent，并在运行期调度延迟。"""
+
+    _OBSERVED_CODES = frozenset({429, 503})
+    _DEFAULT_BACKOFF_BASE = 0.0
+    _DEFAULT_BACKOFF_MAX = 30.0
+
+    @staticmethod
+    def _setting_float(settings, key: str, default: float) -> float:
+        getfloat = getattr(settings, "getfloat", None)
+        if callable(getfloat):
+            val = getfloat(key, default)
+            return float(default if val is None else val)
+        getter = getattr(settings, "get", None)
+        raw = getter(key) if callable(getter) else None
+        if raw is None:
+            return default
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return default
+
+    @staticmethod
+    def _extract_retry_after(response) -> float | None:
+        headers = getattr(response, "headers", None)
+        if headers is None:
+            return None
+        getter = getattr(headers, "get", None)
+        if not callable(getter):
+            return None
+        raw = getter("Retry-After")
+        if raw is None:
+            raw = getter(b"Retry-After") or getter("retry-after")
+        if raw is None:
+            return None
+        if isinstance(raw, (bytes, bytearray)):
+            raw = raw.decode("latin-1", errors="ignore")
+        text = str(raw).strip()
+        if not text:
+            return None
+        try:
+            value = float(text)
+        except ValueError:
+            return None
+        return value if value >= 0.0 else None
+
+    @classmethod
+    def compute_backoff_seconds(cls, request, response, spider) -> float:
+        settings = getattr(spider, "settings", None)
+        max_wait = max(0.0, cls._setting_float(settings, "RETRY_BACKOFF_MAX", cls._DEFAULT_BACKOFF_MAX))
+        retry_after = cls._extract_retry_after(response)
+        if retry_after is not None:
+            return min(max_wait, retry_after) if max_wait > 0.0 else 0.0
+        base = cls._setting_float(settings, "RETRY_BACKOFF_BASE", cls._DEFAULT_BACKOFF_BASE)
+        if base <= 0.0 or max_wait <= 0.0:
+            return 0.0
+        retry_times = int(request.meta.get("retry_times", 0) or 0)
+        return min(max_wait, float(base ** max(retry_times + 1, 1)))
+
+    @staticmethod
+    def _schedule_wait(wait_sec: float, response, spider):
+        if wait_sec <= 0.0:
+            return response
+        settings = getattr(spider, "settings", None)
+        getter = getattr(settings, "get", None)
+        if callable(getter) and getter("RETRY_SYNC_SLEEP"):
+            import time
+
+            time.sleep(wait_sec)
+            return response
+        from twisted.internet import reactor
+        from twisted.internet.task import deferLater
+
+        if getattr(reactor, "running", False):
+            return deferLater(reactor, wait_sec, lambda: response)
+        return response
+
+    @staticmethod
+    def _resolve_max_attempts(request, spider) -> int:
+        settings = getattr(spider, "settings", None)
+        getint = getattr(settings, "getint", None)
+        global_max = int(getint("RETRY_TIMES")) if callable(getint) else 0
+        raw_max = request.meta.get("max_retry_times")
+        if raw_max is None:
+            return max(0, global_max)
+        try:
+            return max(0, int(raw_max))
+        except (TypeError, ValueError):
+            return max(0, global_max)
+
+    def process_response(self, request, response, spider):
+        status = response.status
+        job_id = getattr(spider, "_job_id", None)
+        max_attempts = self._resolve_max_attempts(request, spider)
+        retry_times = int(request.meta.get("retry_times", 0) or 0)
+        if status not in self._OBSERVED_CODES:
+            tagged_reason = request.meta.pop("_cgs_rate_limited", None)
+            if tagged_reason:
+                spider.emit(BackoffEvent(
+                    job_id=job_id,
+                    task_id=request.meta.get("uuid_md5"),
+                    wait_sec=0.0,
+                    attempt=retry_times,
+                    max_attempts=max_attempts,
+                    reason=str(tagged_reason),
+                    phase="end",
+                ))
+            return response
+
+        will_not_retry = bool(request.meta.get("dont_retry", False)) or bool(
+            request.meta.get("handle_httpstatus_all", False)
+        )
+        if will_not_retry:
+            tagged_reason = request.meta.pop("_cgs_rate_limited", None)
+            if tagged_reason:
+                spider.emit(BackoffEvent(
+                    job_id=job_id,
+                    task_id=request.meta.get("uuid_md5"),
+                    wait_sec=0.0,
+                    attempt=retry_times + 1,
+                    max_attempts=max_attempts,
+                    reason=str(tagged_reason),
+                    phase="end",
+                ))
+            return response
+
+        if retry_times >= max_attempts:
+            request.meta.pop("_cgs_rate_limited", None)
+            phase = "end"
+            wait_sec = 0.0
+        else:
+            request.meta["_cgs_rate_limited"] = str(status)
+            phase = "start"
+            wait_sec = self.compute_backoff_seconds(request, response, spider)
+        spider.emit(BackoffEvent(
+            job_id=job_id,
+            task_id=request.meta.get("uuid_md5"),
+            wait_sec=wait_sec,
+            attempt=retry_times + 1,
+            max_attempts=max_attempts,
+            reason=str(status),
+            phase=phase,
+        ))
+        return self._schedule_wait(wait_sec, response, spider)

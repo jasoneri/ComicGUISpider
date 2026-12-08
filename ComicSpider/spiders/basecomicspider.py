@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import os
+import pathlib
 import typing as t
+import zipfile
 from abc import abstractmethod
 from copy import deepcopy
 from time import sleep
@@ -26,6 +28,11 @@ from utils.website.registry import (
 from utils.website.schema import BodyFormat
 from utils.sql import SqlRecorder, SqlrV
 from utils.meta import MetaRecorder
+from utils.postprocess_worker import (
+    _write_missing_manifest,
+    get_postprocess_executor,
+    get_postprocess_skip_corrupt,
+)
 
 
 class SayToGui:
@@ -176,11 +183,17 @@ class BaseComicSpider(scrapy.Spider):
                 item.url = self._to_absolute_url(item.url) if item.url else item.url
             elif isinstance(item, BookInfo):
                 self._normalize_book_urls(item)
+                allow_redownload = bool(getattr(item, "_allow_update_redownload", False))
+                sub_dir = getattr(item, "sub_dir", None)
                 for ep in list(getattr(item, "episodes", None) or []):
                     if ep.from_book is None:
                         ep.from_book = item
                     if item.url and not getattr(ep.from_book, "url", None):
                         ep.from_book.url = item.url
+                    if allow_redownload:
+                        ep._allow_update_redownload = True
+                    if sub_dir and not getattr(ep, "sub_dir", None):
+                        ep.sub_dir = sub_dir
                     ep.url = self._to_absolute_url(ep.url) if ep.url else ep.url
 
     def emit(self, event):
@@ -328,8 +341,17 @@ class BaseComicSpider(scrapy.Spider):
             return task_info.id_and_md5()[1]
         return task_info.to_tasks_obj().taskid
 
+    @staticmethod
+    def _allows_redownload(task_info: t.Union[BookInfo, Episode] | None) -> bool:
+        if task_info is None:
+            return False
+        if bool(getattr(task_info, "_allow_update_redownload", False)):
+            return True
+        from_book = getattr(task_info, "from_book", None)
+        return bool(getattr(from_book, "_allow_update_redownload", False))
+
     def _assert_task_not_downloaded(self, task_info: t.Union[BookInfo, Episode]):
-        if conf.isDeduplicate and not self._download_pages(task_info):
+        if conf.isDeduplicate and not self._download_pages(task_info) and not self._allows_redownload(task_info):
             taskid = self._task_md5(task_info)
             assert not self.record_sql.check_dupe(taskid), (
                 f"duplicate task reached spider runtime: {taskid} / {task_info.display_title}"
@@ -354,26 +376,68 @@ class BaseComicSpider(scrapy.Spider):
                 setattr(tasks_obj, attr, getattr(canonical, attr))
             if not getattr(tasks_obj, "download_pages", None):
                 tasks_obj.tasks_count = canonical.tasks_count
+        if self._allows_redownload(task_info):
+            tasks_obj._allow_update_redownload = True
+        sub_dir = getattr(task_info, "sub_dir", None) or getattr(book, "sub_dir", None)
+        if sub_dir:
+            tasks_obj.sub_dir = str(sub_dir)
+        expected_counts = getattr(self, "_expected_task_counts", None)
+        if expected_counts is None:
+            expected_counts = {}
+            self._expected_task_counts = expected_counts
         if download_pages := getattr(task_info, "download_pages", None):
             tasks_obj.download_pages = tuple(int(page) for page in download_pages)
             tasks_obj.tasks_count = int(getattr(task_info, "page_name_count", 0) or canonical.tasks_count)
             tasks_obj.page_name_count = tasks_obj.tasks_count
+            expected_counts[tasks_obj.taskid] = len(tasks_obj.download_pages)
+        else:
+            expected_counts[tasks_obj.taskid] = int(tasks_obj.tasks_count or 0)
         tasks_obj.meta_info = self.mr.toMetaInfo(task_info)
 
         self.rv_sql.write_meta(**book.to_sql())
 
     @classmethod
+    def _count_cbz_images(cls, cbz_path: pathlib.Path) -> int:
+        try:
+            with zipfile.ZipFile(cbz_path, "r") as zf:
+                img_cnt = sum(
+                    1 for name in zf.namelist()
+                    if not name.endswith("/") and pathlib.Path(name).suffix.lower() in cls.image_file_suffixes
+                )
+            return img_cnt if img_cnt > 0 else 1
+        except (zipfile.BadZipFile, OSError):
+            return 1
+
+    @classmethod
     def _downloaded_file_count(cls, task_path) -> int:
-        return sum(1 for child in task_path.iterdir() if child.is_file() and child.suffix.lower() in cls.image_file_suffixes)
+        path = pathlib.Path(task_path)
+        if not path.exists():
+            for cbz_cand in (path.with_name(f"{path.name}.cbz"), path.with_suffix(".cbz")):
+                if cbz_cand.is_file():
+                    return cls._count_cbz_images(cbz_cand)
+            return 0
+        if path.is_file() and path.suffix.lower() == ".cbz":
+            return cls._count_cbz_images(path)
+        if not path.is_dir():
+            return 0
+        raw_count = sum(1 for child in path.iterdir() if child.is_file() and child.suffix.lower() in cls.image_file_suffixes)
+        if raw_count > 0:
+            return raw_count
+        cbz_inside = next((child for child in sorted(path.iterdir()) if child.is_file() and child.suffix.lower() == ".cbz"), None)
+        if cbz_inside is not None:
+            return cls._count_cbz_images(cbz_inside)
+        return 0
 
     def makesure_tasks_status(self):
         if conf.isDeduplicate:
             ctx = self._task_store()
-            for taskid, _ in ctx.tasks.items():
-                if self.record_sql.check_dupe(taskid):
+            for taskid, task_obj in ctx.tasks.items():
+                force_redownload = bool(getattr(task_obj, "_allow_update_redownload", False))
+                if not force_redownload and self.record_sql.check_dupe(taskid):
                     continue
-                elif ctx.tasks_path.get(taskid) and self._downloaded_file_count(ctx.tasks_path[taskid]) >= ctx.tasks[taskid].tasks_count:
-                    self.record_sql.add(taskid)
+                task_path = ctx.tasks_path.get(taskid)
+                if task_path and (count := self._downloaded_file_count(task_path)) >= task_obj.tasks_count:
+                    self.record_sql.add(taskid, pages_count=count)
 
     @classmethod
     def from_crawler(cls, crawler, *args, **kwargs):
@@ -388,6 +452,12 @@ class BaseComicSpider(scrapy.Spider):
             raise RuntimeError(f"{cls.__name__} requires runtime_thread")
 
         spider._runtime_thread = runtime_thread
+        spider.process_state = ProcessState(process='init')
+        spider.text_browser_state = TextBrowserState(text='')
+        spider._all_postprocess_futures = []
+        spider._finalized_tasks = set()
+        spider._missing_pages = {}
+        spider._expected_task_counts = {}
         job_id = job.job_id if job else None
         spider.emit(ProcessStateEvent(job_id=job_id, process='spider_init'))
         spider.say = SayToGui(spider, state=spider.text_browser_state, event_q=runtime_thread.event_q, job_id=job_id)
@@ -419,52 +489,122 @@ class BaseComicSpider(scrapy.Spider):
         total = self.job_context.total if self.job_context else self.total
         return downloaded_count, uptodate_count, downloaded_count + uptodate_count, total
 
+    def _flush_unfinalized_missing_manifests(self, skip_corrupt: bool) -> None:
+        if not skip_corrupt:
+            return
+        missing_map = getattr(self, "_missing_pages", None) or {}
+        if not missing_map:
+            return
+        finalized = getattr(self, "_finalized_tasks", None) or set()
+        tasks_map = self.tasks_store if getattr(self, "job_context", None) else getattr(self, "tasks", {})
+        paths_map = self.tasks_path_store if getattr(self, "job_context", None) else getattr(self, "tasks_path", {})
+        for taskid, entries in missing_map.items():
+            if not entries or taskid in finalized:
+                continue
+            tasks_obj = tasks_map.get(taskid) if isinstance(tasks_map, dict) else None
+            raw_path = (paths_map.get(taskid) if isinstance(paths_map, dict) else None) or getattr(tasks_obj, "local_path", None)
+            if raw_path is None:
+                continue
+            src = pathlib.Path(raw_path)
+            meta_info = getattr(tasks_obj, "meta_info", None)
+            is_ep = bool(getattr(meta_info, "is_ep", False)) or bool(getattr(tasks_obj, "episode_name", None))
+            manifest_dir = src.parent if is_ep else src
+            book_label = src.parent.name if is_ep else src.name
+            _write_missing_manifest(
+                manifest_dir,
+                book_label,
+                entries,
+                episode_name=src.name if is_ep else None,
+            )
+
+    def _drain_postprocess_futures(self) -> list[BaseException]:
+        all_pp = list(getattr(self, "_all_postprocess_futures", ()) or ())
+        pending_pp = list(getattr(self, "_pending_postprocess", ()) or ())
+        if pending_pp:
+            seen_ids = {id(f) for f in all_pp}
+            all_pp.extend(f for f in pending_pp if id(f) not in seen_ids)
+        if not all_pp:
+            return []
+        errors = get_postprocess_executor().wait_pending(all_pp, timeout=None)
+        if isinstance(getattr(self, "_all_postprocess_futures", None), list):
+            self._all_postprocess_futures.clear()
+        return errors
+
+    def _is_skip_corrupt_tolerated(self, downloaded_count: int, uptodate_count: int, total: int) -> bool:
+        if not get_postprocess_skip_corrupt():
+            return False
+        processed_count = downloaded_count + uptodate_count
+        if processed_count <= 0:
+            return False
+        missing_map = getattr(self, "_missing_pages", None) or {}
+        skipped_missing_count = sum(len(entries) for entries in missing_map.values())
+        return not total or (processed_count + skipped_missing_count) >= total
+
     def close(self, reason):
+        skip_corrupt = get_postprocess_skip_corrupt()
+        self._flush_unfinalized_missing_manifests(skip_corrupt)
+        pp_errors = self._drain_postprocess_futures()
+        if pp_errors and getattr(self, "logger", None):
+            self.logger.error("postprocess failed during spider close: %s", pp_errors[0])
+
         stats = self.crawler.stats
         downloaded_count, uptodate_count, processed_count, total = self._finish_counters(stats)
+        skip_corrupt_tolerated = self._is_skip_corrupt_tolerated(downloaded_count, uptodate_count, total)
+        incomplete = reason == "finished" and bool(total) and processed_count < total and not skip_corrupt_tolerated
         if self.current_job:
             self.current_job.finish_reason = reason
-            incomplete = reason == "finished" and total and processed_count < total
-            self.current_job.runtime_success = reason == "finished" and not incomplete
-            self.current_job.runtime_error = (
-                f"incomplete download: processed={processed_count}/{total}, downloaded={downloaded_count}, uptodate={uptodate_count}"
-                if incomplete else
-                reason if "error" in reason else None
-            )
+            if pp_errors:
+                self.current_job.runtime_success = False
+                self.current_job.runtime_error = f"postprocess failed: {pp_errors[0]}"
+            else:
+                self.current_job.runtime_success = reason == "finished" and not incomplete
+                self.current_job.runtime_error = (
+                    f"incomplete download: processed={processed_count}/{total}, downloaded={downloaded_count}, uptodate={uptodate_count}"
+                    if incomplete else
+                    reason if "error" in reason else None
+                )
         try:
             self.makesure_tasks_status()
         except Exception as e:
             self.logger.error(f"Error closing resources: {e}")
             reason = "error"
         sleep(0.3)
-        self.record_sql.close()
-        self.rv_sql.close()
+        if self.record_sql:
+            self.record_sql.close()
+        if self.rv_sql:
+            self.rv_sql.close()
         if reason == "ConnectionResetError":
             return
         elif reason == "finished":
-            self._handle_finished_status(stats)
+            self._handle_finished_status(stats, skip_corrupt_tolerated=skip_corrupt_tolerated)
+            if not pp_errors:
+                self._emit_process('fin')
         elif "error" in reason:
             self._handle_error_status(reason)
             self._remove_cache()
 
-    def _handle_finished_status(self, stats):
+    def _handle_finished_status(self, stats, *, skip_corrupt_tolerated: bool | None = None):
         if 'init' in self.process_state.process:
             self.say(font_color('unknown init end, if cgs not work, please contact maintainer with log', cls='theme-tip'))
             return
         downloaded_count, uptodate_count, processed_count, total = self._finish_counters(stats)
+        if skip_corrupt_tolerated is None:
+            skip_corrupt_tolerated = self._is_skip_corrupt_tolerated(downloaded_count, uptodate_count, total)
         exception_count = stats.get_value('process_exception/count', 0)
         remove_domain_cache = bool(self.remove_domain_cache_on_finished_miss)
         if total and processed_count < total:
             missing_count = total - processed_count
             self.say(font_color(f'miss: new[{downloaded_count}], cache[{uptodate_count}], miss[{missing_count}]<br>',
-                cls='theme-err', size=3))
-            if remove_domain_cache:
+                cls='theme-err' if not skip_corrupt_tolerated else 'theme-tip', size=3))
+            if remove_domain_cache and not skip_corrupt_tolerated:
                 self._remove_cache()
         elif total != 0 and processed_count > 0:
             if downloaded_count:
                 _str = f'{self.res.finished_success % downloaded_count}'
                 if uptodate_count:
                     _str = f'cache[{uptodate_count}] / {_str}'
+            else:
+                _str = f'cache[{uptodate_count}]'
             self.say(font_color(_str, cls='theme-success', size=4))
         elif not downloaded_count and exception_count > 0:
             last_exception = stats.get_value("process_exception/last_exception", "")

@@ -12,7 +12,7 @@ from utils.website.info import InfoMinix
 from assets import res
 from deploy.update import Proj
 from GUI.core.font import font_color
-from utils.protocol import JobAcceptedEvent, LogEvent, ProcessStateEvent, TasksObjEvent, BarProgressEvent, JobFinishedEvent, ErrorEvent
+from utils.protocol import JobAcceptedEvent, LogEvent, ProcessStateEvent, TasksObjEvent, BarProgressEvent, JobFinishedEvent, ErrorEvent, BackoffEvent
 
 from .ags import AggrSearchThread   # noqa
 
@@ -100,6 +100,7 @@ class WorkThread(QThread):
     tasks_signal = Signal(int, object, object)
     process_state_signal = Signal(int, object, str)
     worker_finished_signal = Signal(int, object, str, bool, object)
+    backoff_signal = Signal(int, object, object)
 
     def __init__(self, gui, event_q: queue.Queue, authority=None):
         super(WorkThread, self).__init__(gui)
@@ -193,6 +194,8 @@ class WorkThread(QThread):
                     self.tasks_signal.emit(generation, event.job_id, event.task_obj)
                 elif isinstance(event, BarProgressEvent):
                     self.item_count_signal.emit(generation, event.job_id, event.percent)
+                elif isinstance(event, BackoffEvent):
+                    self.backoff_signal.emit(generation, event.job_id, event)
                 elif isinstance(event, JobFinishedEvent):
                     imgs_path = str(getattr(gui, "sv_path", conf.sv_path))
                     self.worker_finished_signal.emit(generation, event.job_id, imgs_path, event.success, event.error)
