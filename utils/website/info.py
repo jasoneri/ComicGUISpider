@@ -112,7 +112,8 @@ class Ero(BookInfo):
                 self.artist or "-", self.pages, self.tags[:20] if self.tags else [], episodes
 
     def to_tasks_obj(self):
-        assert self.pages is not None
+        if self.pages is None:
+            raise ValueError(f"cannot build TasksObj without pages for {self.name!r}")
         tasks_obj = TasksObj(
             self.u_md5, self.name, int(self.pages), self.preview_url, None, self.img_preview, source=self.source
         )
@@ -149,7 +150,8 @@ class Episode(InfoMinix):
 
     def to_tasks_obj(self):
         _, u_md5 = self.id_and_md5()
-        assert self.pages is not None
+        if self.pages is None:
+            raise ValueError(f"cannot build TasksObj without pages for {self.name!r}")
         tasks_obj = TasksObj(
             u_md5, self.from_book.name, int(self.pages), self.from_book.preview_url, self.name,
             self.from_book.img_preview, source=self.from_book.source,

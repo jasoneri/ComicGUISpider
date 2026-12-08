@@ -160,7 +160,7 @@ class FixPreviewFeature(MangaPreviewFeature):
         batch_items = []
         for book in books:
             book_key = str(getattr(book, "idx", ""))
-            if book.pages is not None:
+            if self._has_valid_pages(book):
                 ready_books.append(book)
                 continue
             if not book_key or book_key in self._inflight_book_pages:
@@ -177,7 +177,7 @@ class FixPreviewFeature(MangaPreviewFeature):
     def _submit_selected_episodes_for_book(self, book_key, book, selected_eps):
         if not selected_eps:
             return
-        needs_pages = [ep for ep in selected_eps if ep.pages is None]
+        needs_pages = [ep for ep in selected_eps if not self._has_valid_pages(ep)]
         if not needs_pages:
             book.episodes = list(selected_eps)
             self.gui.sel_mgr.submit_decision("EP", book)
@@ -237,9 +237,9 @@ class FixPreviewFeature(MangaPreviewFeature):
         book = self._inflight_book_pages.pop(book_key, None)
         if book is not None:
             if generation == self.mgr._generation:
-                ready_book = next((item for item in items if hasattr(item, "to_tasks_obj")), book)
-                if ready_book.pages is None:
-                    # Submitting without pages trips to_tasks_obj's assertion and
+                ready_book = next((item for item in (items or ()) if hasattr(item, "to_tasks_obj")), book)
+                if not self._has_valid_pages(ready_book):
+                    # Submitting without valid pages fails in to_tasks_obj and
                     # turns a fetch failure into a misleading traceback.
                     self.on_pages_error(generation, book_key, "pages fetch returned no page urls")
                     return
@@ -260,18 +260,31 @@ class FixPreviewFeature(MangaPreviewFeature):
             return
         if generation == self.mgr._generation:
             book, selected_eps = pending
-            book.episodes = list(selected_eps)
-            self.gui.sel_mgr.submit_decision("EP", book)
+            resolved_eps = list(items) if items is not None else list(selected_eps)
+            valid_eps = [ep for ep in resolved_eps if self._has_valid_pages(ep)]
+            if valid_eps:
+                book.episodes = valid_eps
+                self.gui.sel_mgr.submit_decision("EP", book)
+            else:
+                self.mgr.send_command(
+                    "manga.episodes.error",
+                    {"bookKey": str(book_key), "code": "pages_fetch_failed"},
+                )
         self._hide_scan_if_idle()
 
     def on_pages_error(self, generation, book_key, error):
-        self._inflight_book_pages.pop(book_key, None)
-        self._inflight_pages.pop(book_key, None)
+        # PreviewWorker._do_fetch_pages_batch emits pages_error per failed item
+        # and always follows with pages_done. Keep inflight entries intact while
+        # a batch is still pending; standalone calls (e.g. book-level failure
+        # after _inflight_book_pages.pop) still emit error and clear loading.
         if generation == self.mgr._generation:
-            self.mgr.send_command(
-                "manga.episodes.error",
-                {"bookKey": str(book_key), "code": "pages_fetch_failed"},
-            )
+            if error and getattr(self.gui, "log", None):
+                self.gui.log.warning(f"pages fetch error for book {book_key}: {error}")
+            if book_key not in self._inflight_book_pages and book_key not in self._inflight_pages:
+                self.mgr.send_command(
+                    "manga.episodes.error",
+                    {"bookKey": str(book_key), "code": "pages_fetch_failed"},
+                )
         self._hide_scan_if_idle()
 
     def _submit_payload(self, payload: dict, *, confirmed: bool = False) -> bool:

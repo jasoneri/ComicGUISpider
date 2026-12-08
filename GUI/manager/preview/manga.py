@@ -489,6 +489,16 @@ class MangaPreviewFeature:
     # Pages fetch
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _has_valid_pages(item) -> bool:
+        pages = getattr(item, "pages", None)
+        if pages is None or isinstance(pages, bool):
+            return False
+        try:
+            return int(pages) > 0
+        except (TypeError, ValueError):
+            return False
+
     def on_pages_done(self, generation, book_key, episodes):
         pending = self._inflight_pages.pop(book_key, None)
         if pending is None:
@@ -499,16 +509,29 @@ class MangaPreviewFeature:
                 self._stop_submit_loading()
             return
         book, selected_eps = pending
-        book.episodes = list(selected_eps)
-        self.gui.sel_mgr.submit_decision("EP", book)
+        resolved_eps = list(episodes) if episodes is not None else list(selected_eps)
+        valid_eps = [ep for ep in resolved_eps if self._has_valid_pages(ep)]
+        if valid_eps:
+            book.episodes = valid_eps
+            self.gui.sel_mgr.submit_decision("EP", book)
+        else:
+            self.mgr.send_command(
+                "manga.episodes.error",
+                {"bookKey": str(book_key), "code": "pages_fetch_failed"},
+            )
         if not self._inflight_pages:
             self.mgr.send_command("preview.scan.hide", {})
             self._stop_submit_loading()
 
     def on_pages_error(self, generation, book_key, error):
-        self._inflight_pages.pop(book_key, None)
+        # PreviewWorker._do_fetch_pages_batch emits pages_error per failed
+        # episode and always follows with pages_done for the book batch.
+        # Keep _inflight_pages intact so surviving episodes can still submit.
         if generation == self.mgr._generation:
-            self.mgr.send_command("manga.episodes.error", {"bookKey": str(book_key), "code": "pages_fetch_failed"})
+            if error and getattr(self.gui, "log", None):
+                self.gui.log.warning(f"pages fetch error for book {book_key}: {error}")
+            if book_key not in self._inflight_pages:
+                self.mgr.send_command("manga.episodes.error", {"bookKey": str(book_key), "code": "pages_fetch_failed"})
         if not self._inflight_pages:
             self.mgr.send_command("preview.scan.hide", {})
             self._stop_submit_loading()
@@ -576,7 +599,10 @@ class MangaPreviewFeature:
             book = self.mgr.books_cache.get(book_key)
             if book is None or not selected_eps:
                 continue
-            needs_pages = [ep for ep in selected_eps if not getattr(ep, "page_urls", None)]
+            needs_pages = [
+                ep for ep in selected_eps
+                if not getattr(ep, "page_urls", None) or not self._has_valid_pages(ep)
+            ]
             if not needs_pages:
                 book.episodes = list(selected_eps)
                 self.gui.sel_mgr.submit_decision("EP", book)
