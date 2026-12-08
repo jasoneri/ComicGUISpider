@@ -5,6 +5,7 @@ import json
 import pathlib
 import codecs
 from functools import partial
+from urllib.parse import urlparse
 
 import yaml
 from PySide6 import QtCore, QtWidgets
@@ -15,13 +16,14 @@ from qfluentwidgets import (
     Action, FluentIcon as FIF, PushButton, PrimaryPushButton, PrimarySplitPushButton,
     TransparentPushButton, TransparentToolButton, PushSettingCard, InfoBarPosition,
     TransparentToggleToolButton, InfoBarIcon, ComboBox, TeachingTipTailPosition,
-    PrimaryToolButton, RoundMenu, TogglePushButton, qconfig,
+    PrimaryToolButton, RoundMenu, qconfig,
 )
 import uncurl
 
 from variables import SPIDERS, SPIDERS_LABELS, COOKIES_PLACEHOLDER, COOKIES_SUPPORT, LANG, CGS_DOC, cgs_doc_url
 from utils import conf, convert_punctuation as cp, exc_p, curr_os, ori_path
 from utils.config.rule import CgsRuleMgr
+from utils.env_probe import probe_dir_writable
 from utils.i18n import t
 from GUI.thread import ProjUpdateThread
 from GUI.uic.conf_dia import Ui_Dialog as Ui_ConfDialog
@@ -39,8 +41,85 @@ from GUI.uic.qfluent.components import (
 from GUI.uic.qfluent.components.site_toggle_grid import SiteToggleGrid
 from GUI.uic.qfluent.components.cookie_card import CookieCardWidget, CookieCardFlyoutView
 
+AUTOSAVE_DEBOUNCE_MS = 500
+
+
+def _parse_proxies_text(raw: str) -> tuple[list[str] | None, bool]:
+    cleaned = cp(str(raw or "")).replace(" ", "")
+    if not cleaned:
+        return None, True
+    entries = [e for e in cleaned.split(",") if e]
+    if not entries:
+        return None, True
+    for entry in entries:
+        if "://" in entry:
+            parsed = urlparse(entry)
+            try:
+                port = parsed.port
+            except ValueError:
+                return None, False
+            if not parsed.scheme or not parsed.hostname or not port or not (1 <= port <= 65535):
+                return None, False
+        else:
+            if ":" not in entry:
+                return None, False
+            host, port_str = entry.rsplit(":", 1)
+            if not host or not port_str.isdigit():
+                return None, False
+            port = int(port_str)
+            if not (1 <= port <= 65535):
+                return None, False
+    return entries, True
+
+
+def _parse_yaml_mapping(raw: str) -> tuple[dict | None, bool]:
+    cleaned = cp(str(raw or "")).strip()
+    if not cleaned:
+        return {}, True
+    try:
+        parsed = yaml.safe_load(cleaned)
+    except yaml.YAMLError:
+        return None, False
+    if parsed is None:
+        return {}, True
+    if not isinstance(parsed, dict):
+        return None, False
+    return parsed, True
+
+
+def _parse_cookies_text(raw: str, cookie_type: str) -> tuple[dict | None, str | None]:
+    cookies_str = cp(str(raw or "")).replace("cookies = ", "").strip()
+    if not cookies_str:
+        return {}, None
+    try:
+        if cookies_str.startswith("curl"):
+            decoded = codecs.decode(cookies_str, "unicode_escape")
+            context = uncurl.parse_context(decoded)
+            cookie_data = dict(context.cookies)
+        else:
+            try:
+                evaluated = ast.literal_eval(cookies_str)
+                if not isinstance(evaluated, dict):
+                    raise ValueError("not a dict")
+                cookie_data = dict(evaluated)
+            except (SyntaxError, ValueError):
+                from utils.cookie_manager import parse_cookies_text
+                cookie_data = parse_cookies_text(cookies_str)
+    except (SyntaxError, ValueError):
+        return None, t("格式错误，请看清楚最新gif的操作重新复制")
+
+    required_fields = COOKIES_SUPPORT.get(cookie_type, set())
+    if required_fields and cookie_data:
+        cookie_keys = set(cookie_data.keys())
+        if not required_fields.issubset(cookie_keys):
+            missing_keys = sorted(required_fields - cookie_keys)
+            return None, f"miss cookies: {', '.join(missing_keys)}"
+        cookie_data = {key: cookie_data[key] for key in required_fields}
+    return cookie_data, None
+
 
 class SvPathCard(PushSettingCard):
+    pathChanged = QtCore.Signal(str)
     def __init__(self, parent=None):
         super().__init__(t("选择目录"), FIF.DOWNLOAD, t("存储路径"), "D:/Comic", parent)
         self.conf_dia = parent
@@ -73,6 +152,7 @@ class SvPathCard(PushSettingCard):
                     position=InfoBarPosition.TOP, duration=-1, icon=InfoBarIcon.ERROR)
                 return
             self.setContent(folder)
+            self.pathChanged.emit(folder)
 
 
 class SiteChoicePanel(SiteToggleGrid):
@@ -95,16 +175,27 @@ class SiteChoicePanel(SiteToggleGrid):
         cgs_cfg.site_choices.set_hidden(site_index, not visible, SPIDERS_LABELS.keys())
         self.conf_dia.gui.site_choice_combo.set_site_visible(site_index, visible)
         self.conf_dia.gui.refresh_lifecycle_state()
+        self.conf_dia._present_autosave_toast(t("已自动保存"), level="success")
 
 
 class ConfDialog(FramelessDialog, Ui_ConfDialog):
+    confSaved = QtCore.Signal()
+
     def __init__(self, parent=None):
         super(ConfDialog, self).__init__(parent)
         self._init_flag = True
+        self._hydrating = False
+        self._dirty_fields: set[str] = set()
+        self._last_invalid_signature: tuple[str, ...] | None = None
+        self._autosave_toast = None
         self._site_choice_tip = None
         self._tour_overlay = None
         self.puThread = None
         self.gui = parent
+        self._auto_save_timer = QtCore.QTimer(self)
+        self._auto_save_timer.setSingleShot(True)
+        self._auto_save_timer.setInterval(AUTOSAVE_DEBOUNCE_MS)
+        self._auto_save_timer.timeout.connect(self._on_auto_save_timeout)
         self.setupUi(self)
 
     def _sync_dialog_width(self):
@@ -124,8 +215,12 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         Dialog.resize(800, 336)
         self.titleBar.closeBtn.hide()
         self.retranslateUiAgain(Dialog)
-        self.acceptBtn.clicked.connect(self.save_conf)
-        self.acceptBtn.setIcon(FIF.SAVE)
+        if getattr(self, "acceptBtn", None) is not None:
+            self.bottom_btn_horizontalLayout.removeWidget(self.acceptBtn)
+            self.acceptBtn.hide()
+            self.acceptBtn.setParent(None)
+            self.acceptBtn.deleteLater()
+            self.acceptBtn = None
         self.cancelBtn.setIcon(FIF.CLOSE)
         self.insert_btn()
         self._preset()
@@ -278,15 +373,6 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.siteStatusLine.hide()
         self.clearSiteStatusBtn.hide()
 
-        self.compactHeaderBtn = TogglePushButton(
-            FIF.LAYOUT, t("紧凑悬浮舱"), self
-        )
-        self.compactHeaderBtn.setObjectName("compactHeaderBtn")
-        self.groupBySiteBtn = TogglePushButton(
-            FIF.APPLICATION, t("任务面板按站点分组"), self
-        )
-        self.groupBySiteBtn.setObjectName("groupBySiteBtn")
-
         self.advBtn = TransparentPushButton(FIF.MORE, t("点击展开其他设置"), self)
         self._adv_content = ExpandSettings(self)
         self.expandLayout.insertWidget(0, self.advBtn)
@@ -305,7 +391,10 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.monitorBtn.clicked.connect(lambda: _open_docs("/deploy/monitor"))
         self.logPathBtn.clicked.connect(lambda: curr_os.open_folder(ori_path.joinpath("log")))
         def _switch_mode(checked: bool):
+            if self._hydrating:
+                return
             theme_mgr.set_dark(checked, save=True)
+            self._present_autosave_toast(t("已自动保存"), level="success")
         self.darkTheme.toggled.connect(_switch_mode)
         theme_mgr.subscribe(self._sync_dark_theme_button)
         self.destroyed.connect(lambda _obj=None: theme_mgr.unsubscribe(self._sync_dark_theme_button))
@@ -322,85 +411,110 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             if not file:
                 return
             conf.update(clip_db=file)
-            notify.show(
-                "success", title="", content="set db success", duration=3000, parent=self,
-                position=InfoBarPosition.TOP
-            )
+            self.confSaved.emit()
+            self._present_autosave_toast(t("已自动保存"), level="success")
         self.clipDbBtn.clicked.connect(set_clipDb)
         self.supportBtn.clicked.connect(lambda: CustomFlyout.make(view=SupportView(self), target=self.supportBtn, parent=self))
         self.siteChoiceBtn.clicked.connect(self._show_site_choice_tip)
         self.serverModeBtn.clicked.connect(lambda: self.gui.request_server_mode_switch(self))
-        def _tip_lang_change(idx):
-            if self.langBox.itemData(idx) != conf.lang:
-                notify.show(
-                    "success", title="", content=t("⚠️ui语言设置需保存配置并关闭程序后重启才生效"),
-                    position=InfoBarPosition.TOP,
-                    duration=5000, parent=self
+        self.sv_path_card.pathChanged.connect(self._on_sv_path_changed)
+        self.logLevelComboBox.currentIndexChanged.connect(self._on_discrete_changed)
+        self.pypiSourceBox.currentIndexChanged.connect(self._on_discrete_changed)
+        self.concurr_numEdit.valueChanged.connect(self._on_discrete_changed)
+        self.clip_read_numEdit.valueChanged.connect(self._on_discrete_changed)
+        def _on_lang_changed(idx: int):
+            if self._hydrating or idx < 0:
+                return
+            new_lang = self.langBox.itemData(idx)
+            changed = new_lang != conf.lang
+            if self._auto_save_immediate(announce_autosave=not changed) and changed:
+                self._present_autosave_toast(
+                    t("⚠️ui语言设置已自动保存，重启程序后生效"), level="success", duration_ms=4000,
                 )
-        self.langBox.activated.connect(_tip_lang_change)
-        def _tip_meta_change(idx):
+        self.langBox.currentIndexChanged.connect(_on_lang_changed)
+        def _on_dled_handle_changed(idx: int):
+            if self._hydrating or idx < 0:
+                return
             n_dledHandle = self.dledHandleBox.itemText(idx)
-            
             if self.sv_path_card.contentLabel.text() == str(conf.sv_path) and CgsRuleMgr.exists(conf.sv_path):
                 is_valid, _msg = CgsRuleMgr.validate(conf.sv_path, n_dledHandle)
                 if not is_valid:
-                    notify.show("error", title="", content=_msg, duration=-1, parent=self,
-                        position=InfoBarPosition.BOTTOM_LEFT)
-                    self.dledHandleBox.setCurrentText(conf.downloaded_handle)
+                    self._present_autosave_toast(_msg, level="error", duration_ms=4500)
+                    with QtCore.QSignalBlocker(self.dledHandleBox):
+                        self.dledHandleBox.setCurrentText(conf.downloaded_handle)
                     return
-
-            match n_dledHandle:
-                case ".cbz":
-                    _meta_tip = t("适配平台例如：ComicRack, Komga, kavita\n保存并重置搜索后生效")
-                case _:
-                    _meta_tip = ""
-            if _meta_tip:
-                notify.show(
-                    "success", title="", content=_meta_tip,
-                    position=InfoBarPosition.TOP,
-                    duration=5000, parent=self
+            prev_handle = conf.downloaded_handle
+            show_cbz_tip = n_dledHandle != prev_handle and n_dledHandle == ".cbz"
+            if self._auto_save_immediate(announce_autosave=not show_cbz_tip) and show_cbz_tip:
+                self._present_autosave_toast(
+                    t("适配平台例如：ComicRack, Komga, kavita\n已自动保存，重置搜索后生效"), level="success", duration_ms=4000,
                 )
-        self.dledHandleBox.activated.connect(_tip_meta_change)
+        self.dledHandleBox.currentIndexChanged.connect(_on_dled_handle_changed)
         self.cookiesBox.currentTextChanged.connect(self._on_cookie_type_changed)
-        def _tip_on(is_checked: bool, tip_content=None):
-            if is_checked:
-                notify.show(
-                    "success", title="", content=tip_content,
-                    position=InfoBarPosition.TOP,
-                    duration=4000, parent=self
-                )
-        self.isDeduplicate.toggled.connect(partial(_tip_on, tip_content=t("「去重模式」需保存并重置搜索后生效")))
-        self.addUuid.toggled.connect(partial(_tip_on, tip_content=t("「增加标识」需保存并重置搜索后生效")))
-        self.kbShowDhb.checkedChanged.connect(partial(_tip_on, tip_content=t("「展示拷贝单行本」需保存并重置搜索后生效\n注意章节选择时的序号变化")))
+        def _on_toggle_with_tip(is_checked: bool, tip_content=None):
+            if self._hydrating:
+                return
+            show_tip = bool(is_checked and tip_content)
+            if self._auto_save_immediate(announce_autosave=not show_tip) and show_tip:
+                self._present_autosave_toast(tip_content, level="success", duration_ms=3500)
+        self.isDeduplicate.toggled.connect(partial(_on_toggle_with_tip, tip_content=t("「去重模式」已自动保存，重置搜索后生效")))
+        self.addUuid.toggled.connect(partial(_on_toggle_with_tip, tip_content=t("「增加标识」已自动保存，重置搜索后生效")))
+        self.kbShowDhb.checkedChanged.connect(partial(_on_toggle_with_tip, tip_content=t("「展示拷贝单行本」已自动保存，重置搜索后生效\n注意章节选择时的序号变化")))
         def _on_compact_header(checked: bool):
+            if self._hydrating:
+                return
             cgs_cfg.compactHeader.value = bool(checked)
             cgs_cfg.save()
             if hasattr(self.gui, "apply_compact_header"):
                 self.gui.apply_compact_header(bool(checked))
+            self.confSaved.emit()
             if checked:
-                notify.show(
-                    "success", title="", content=t("已开启紧凑悬浮舱模式"),
-                    position=InfoBarPosition.TOP, duration=3000, parent=self,
-                )
+                self._present_autosave_toast(t("已开启紧凑悬浮舱模式"), level="success", duration_ms=2500)
+            else:
+                self._present_autosave_toast(t("已自动保存"), level="success")
 
         def _on_group_by_site(checked: bool):
+            if self._hydrating:
+                return
             cgs_cfg.TaskPanelGroupBySite.value = bool(checked)
             cgs_cfg.save()
             task_mgr = getattr(self.gui, "task_mgr", None)
             if task_mgr is not None and hasattr(task_mgr, "set_grouped"):
                 task_mgr.set_grouped(bool(checked))
+            self.confSaved.emit()
             if checked:
-                notify.show(
-                    "success", title="", content=t("已开启任务面板按站点分组"),
-                    position=InfoBarPosition.TOP, duration=3000, parent=self,
+                msg = t("已开启任务面板按站点分组")
+                self._present_autosave_toast(
+                    msg, level="success", duration_ms=2500
                 )
+            else:
+                self._present_autosave_toast(t("已自动保存"), level="success")
 
-        self.compactHeaderBtn.toggled.connect(_on_compact_header)
-        self.groupBySiteBtn.toggled.connect(_on_group_by_site)
+        self.compactHeaderBtn.checkedChanged.connect(_on_compact_header)
+        self.groupBySiteBtn.checkedChanged.connect(_on_group_by_site)
+        def _on_postprocess_autosaved(*_args):
+            if self._hydrating:
+                return
+            self._present_autosave_toast(t("已自动保存"), level="success")
+        self.postprocessImageFormatBox.currentIndexChanged.connect(_on_postprocess_autosaved)
+        self.postprocessSkipCorruptCheck.checkedChanged.connect(_on_postprocess_autosaved)
+        self.comicInfoCheck.checkedChanged.connect(_on_postprocess_autosaved)
         def _on_skip_dev_changed(checked: bool):
+            if self._hydrating:
+                return
             conf.update(skipDev=checked)
-            self.gui.update_notifier.refresh_badges()
+            if self.gui is not None and getattr(self.gui, "update_notifier", None) is not None:
+                self.gui.update_notifier.refresh_badges()
+            self.confSaved.emit()
+            self._present_autosave_toast(t("已自动保存"), level="success")
         self.skipDev.checkedChanged.connect(_on_skip_dev_changed)
+        self.proxiesEdit.textChanged.connect(lambda *_args: self._schedule_auto_save("proxies"))
+        self.proxiesEdit.editingFinished.connect(self._on_proxies_editing_finished)
+        self.completerEdit.textChanged.connect(lambda *_args: self._schedule_auto_save("completer"))
+        self.custom_mapEdit.textChanged.connect(lambda *_args: self._schedule_auto_save("custom_map"))
+        self.cookiesEdit.textChanged.connect(lambda *_args: self._schedule_auto_save("cookies"))
+        for editor in (self.completerEdit, self.custom_mapEdit, self.cookiesEdit):
+            editor.installEventFilter(self)
 
     def refresh_site_status_btn(self):
         """有任一站点在当前 6 小时时隙留有缓存时显示清除按钮，否则隐藏。"""
@@ -432,43 +546,50 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         tip.destroyed.connect(lambda *_args: setattr(self, "_site_choice_tip", None))
 
     def show_self(self):  # can't naming `show`. If done, just run code once
-        # 1. Text类配置
-        for _ in ('proxies', 'custom_map', "completer"):
-            getattr(self, f"{_}Edit").setText(self.transfer_to_gui(getattr(conf, _) or ""))
-        # 处理cookies配置
-        self._load_cookie_config()
-        # 2. CheckBox类配置
-        for _ in ('addUuid', 'isDeduplicate', "kbShowDhb", "skipDev"):
-            w = getattr(self, f"{_}")
-            with QtCore.QSignalBlocker(w):
-                w.setChecked(getattr(conf, f"{_}"))
-        with QtCore.QSignalBlocker(self.compactHeaderBtn):
-            self.compactHeaderBtn.setChecked(bool(cgs_cfg.compactHeader.value))
-        with QtCore.QSignalBlocker(self.groupBySiteBtn):
-            self.groupBySiteBtn.setChecked(bool(cgs_cfg.TaskPanelGroupBySite.value))
-        self._adv_content.sync_postprocess_controls()
-        self._sync_dark_theme_button()
-        # 3. SpinBox类配置
-        for _ in ('clip_read_num', 'concurr_num'):
-            getattr(self, f"{_}Edit").setValue(int(getattr(conf, _)))
-        self._sync_dialog_width()
-        abs_y = self.gui.y()-self.height()+30
-        pos = (self.gui.x(), abs_y if abs_y > 0 else 0)
-        target_rect = QRect(*pos, self.width(), self.height())
-        self.move(*pos)
-        PopupAnimator.show(self, target_rect, duration_ms=500, direction="up")
-        # 4. SettingCard卡片类配置
-        self.sv_path_card.setContent(str(getattr(conf, "sv_path")))
-        # 5. ComboBox类
-        self.logLevelComboBox.setCurrentIndex(self.logLevelComboBox.findText(getattr(conf, "log_level")))
-        self.pypiSourceBox.setCurrentIndex(getattr(conf, "pypi_source"))
-        self.langBox.setCurrentIndex(self.langBox.findData(getattr(conf, "lang")))
-        self.dledHandleBox.setCurrentIndex(self.dledHandleBox.findText(getattr(conf, "downloaded_handle")))
-        self.refresh_site_status_btn()
-        # 仅当 初次confdia ui创建 & conf值设入ui后，才绑定槽函数
-        if self._init_flag:
-            self.bind_logic()
-            self._init_flag = False
+        self._auto_save_timer.stop()
+        self._dirty_fields.clear()
+        self._last_invalid_signature = None
+        self._hydrating = True
+        try:
+            # 1. Text类配置
+            for _ in ('proxies', 'custom_map', "completer"):
+                getattr(self, f"{_}Edit").setText(self.transfer_to_gui(getattr(conf, _) or ""))
+            # 处理cookies配置
+            self._load_cookie_config()
+            # 2. CheckBox类配置
+            for _ in ('addUuid', 'isDeduplicate', "kbShowDhb", "skipDev"):
+                w = getattr(self, f"{_}")
+                with QtCore.QSignalBlocker(w):
+                    w.setChecked(getattr(conf, f"{_}"))
+            with QtCore.QSignalBlocker(self.compactHeaderBtn):
+                self.compactHeaderBtn.setChecked(bool(cgs_cfg.compactHeader.value))
+            with QtCore.QSignalBlocker(self.groupBySiteBtn):
+                self.groupBySiteBtn.setChecked(bool(cgs_cfg.TaskPanelGroupBySite.value))
+            self._adv_content.sync_postprocess_controls()
+            self._sync_dark_theme_button()
+            # 3. SpinBox类配置
+            for _ in ('clip_read_num', 'concurr_num'):
+                getattr(self, f"{_}Edit").setValue(int(getattr(conf, _)))
+            self._sync_dialog_width()
+            abs_y = self.gui.y()-self.height()+30
+            pos = (self.gui.x(), abs_y if abs_y > 0 else 0)
+            target_rect = QRect(*pos, self.width(), self.height())
+            self.move(*pos)
+            PopupAnimator.show(self, target_rect, duration_ms=500, direction="up")
+            # 4. SettingCard卡片类配置
+            self.sv_path_card.setContent(str(getattr(conf, "sv_path")))
+            # 5. ComboBox类
+            self.logLevelComboBox.setCurrentIndex(self.logLevelComboBox.findText(getattr(conf, "log_level")))
+            self.pypiSourceBox.setCurrentIndex(getattr(conf, "pypi_source"))
+            self.langBox.setCurrentIndex(self.langBox.findData(getattr(conf, "lang")))
+            self.dledHandleBox.setCurrentIndex(self.dledHandleBox.findText(getattr(conf, "downloaded_handle")))
+            self.refresh_site_status_btn()
+            # 仅当 初次confdia ui创建 & conf值设入ui后，才绑定槽函数
+            if self._init_flag:
+                self.bind_logic()
+                self._init_flag = False
+        finally:
+            self._hydrating = False
         safe_single_shot(560, self._maybe_auto_start_tour)
 
     def _replay_main_tour(self):
@@ -517,23 +638,196 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             return
         self.start_tour(replay=False)
 
+    def eventFilter(self, obj, event):
+        if (
+            event.type() == QtCore.QEvent.Type.FocusOut
+            and obj in (self.completerEdit, self.custom_mapEdit, self.cookiesEdit)
+        ):
+            self.flush_auto_save(notify_invalid=False)
+        return super().eventFilter(obj, event)
+
+    def closeEvent(self, event):
+        self.flush_auto_save(notify_invalid=True)
+        super().closeEvent(event)
+
     def hideEvent(self, event):
         if self._tour_overlay is not None and self._tour_overlay.is_running:
             self._tour_overlay.dismiss()
+        self.flush_auto_save(notify_invalid=True)
         super().hideEvent(event)
 
+    def _on_sv_path_changed(self, folder: str):
+        if self._hydrating:
+            return
+        probe = probe_dir_writable(folder)
+        if not probe.writable:
+            self._present_autosave_toast(
+                t("所选存储路径不可写（%s），已保留原路径", probe.error or probe.reason),
+                level="error",
+                duration_ms=5000,
+            )
+            self.sv_path_card.setContent(str(conf.sv_path))
+            return
+        n_dledHandle = self.dledHandleBox.currentText()
+        is_valid, _msg = CgsRuleMgr.validate(pathlib.Path(folder), n_dledHandle)
+        if not is_valid:
+            self._present_autosave_toast(_msg, level="error", duration_ms=4500)
+            self.sv_path_card.setContent(str(conf.sv_path))
+            return
+        self._auto_save_immediate()
+
+    def _on_discrete_changed(self, *_args):
+        if self._hydrating:
+            return
+        self._auto_save_immediate()
+
+    def _schedule_auto_save(self, field_name: str):
+        if self._hydrating:
+            return
+        self._dirty_fields.add(field_name)
+        self._last_invalid_signature = None
+        self._auto_save_timer.start()
+
+    def _on_auto_save_timeout(self):
+        if self._hydrating:
+            return
+        self.save_conf(silent_invalid=True, record_history=False, force_write=False)
+
+    def _auto_save_immediate(self, *, announce_autosave: bool = True) -> bool:
+        if self._hydrating:
+            return False
+        if self._auto_save_timer.isActive():
+            self._auto_save_timer.stop()
+        return self.save_conf(
+            silent_invalid=True,
+            record_history=False,
+            force_write=False,
+            announce_autosave=announce_autosave,
+        )
+
+    def _on_proxies_editing_finished(self):
+        if self._hydrating:
+            return
+        if "proxies" in self._dirty_fields or self._auto_save_timer.isActive():
+            self.flush_auto_save(notify_invalid=True, record_history=True)
+        else:
+            proxies_val, proxies_ok = _parse_proxies_text(self.proxiesEdit.text())
+            if proxies_ok and proxies_val:
+                self._record_proxy_history(proxies_val)
+
+    def flush_auto_save(self, *, notify_invalid: bool = True, record_history: bool = True) -> bool:
+        if self._hydrating:
+            return True
+        pending = self._auto_save_timer.isActive() or bool(self._dirty_fields)
+        if self._auto_save_timer.isActive():
+            self._auto_save_timer.stop()
+        if not pending:
+            return True
+        return self.save_conf(
+            silent_invalid=not notify_invalid,
+            record_history=record_history,
+            force_write=False,
+        )
+
+    def _record_proxy_history(self, entries: list[str]) -> None:
+        if not entries:
+            return
+        history = list(cgs_cfg.proxyHistory.value or [])
+        updated = False
+        for entry in entries:
+            if entry not in history:
+                history = [entry] + history
+                updated = True
+        if updated:
+            cgs_cfg.proxyHistory.value = history
+            cgs_cfg.save()
+            completer = self.proxiesEdit.completer()
+            if completer is not None:
+                completer.setModel(QStringListModel(history))
+
+    def _autosave_toast_parent(self):
+        if self.isVisible():
+            return self
+        if self.gui is not None:
+            if hasattr(self.gui, "infobar_surface"):
+                return self.gui.infobar_surface()
+            if hasattr(self.gui, "showArea"):
+                return self.gui.showArea
+        return self
+
+    def _present_autosave_toast(self, text: str, *, level: str = "success", duration_ms: int | None = None):
+        if not text:
+            return None
+        duration = notify.AUTOSAVE_TOAST_MS if duration_ms is None else int(duration_ms)
+        target_parent = self._autosave_toast_parent()
+        existing = self._autosave_toast
+        if notify.is_toast_live(existing) and existing.parent() is target_parent:
+            notify.refresh_bottom_right_toast(existing, text, level=level, duration_ms=duration)
+            return existing
+        toast = notify.show_bottom_right_toast(
+            target_parent,
+            text,
+            level=level,
+            duration=duration,
+            is_closable=(level == "error"),
+        )
+        self._autosave_toast = toast
+
+        def _clear_toast():
+            if self._autosave_toast is toast:
+                self._autosave_toast = None
+
+        toast.closedSignal.connect(_clear_toast)
+        return toast
+
+    def _notify_save_error(self, message: str, signature: tuple[str, ...]) -> None:
+        if signature == self._last_invalid_signature:
+            return
+        self._last_invalid_signature = signature
+        self._present_autosave_toast(message, level="error", duration_ms=4000)
+
+    def _persist_current_cookies(self, *, raise_on_invalid: bool = False, silent_invalid: bool = False, force_write: bool = False) -> bool:
+        cookie_data, err_msg = _parse_cookies_text(self.cookiesEdit.toPlainText(), conf.cookies.current_type)
+        if err_msg is not None:
+            if raise_on_invalid:
+                if err_msg == t("格式错误，请看清楚最新gif的操作重新复制"):
+                    raise SyntaxError(err_msg)
+                raise ValueError(err_msg)
+            if not silent_invalid:
+                self._notify_save_error(err_msg, ("cookies", conf.cookies.current_type, err_msg))
+            return False
+        self._dirty_fields.discard("cookies")
+        if force_write or cookie_data != conf.cookies.show():
+            conf.cookies.update_current(cookie_data)
+            return True
+        return False
+
     def _on_cookie_type_changed(self, cookie_type):
+        if not self._hydrating and "cookies" in self._dirty_fields:
+            if self._auto_save_timer.isActive():
+                self._auto_save_timer.stop()
+            cookies_written = self._persist_current_cookies(silent_invalid=False, force_write=False)
+            self._dirty_fields.discard("cookies")
+            if cookies_written:
+                self.confSaved.emit()
+                self._present_autosave_toast(t("已自动保存"), level="success")
         conf.cookies.switch(cookie_type)
         self._update_cookie_display()
 
     def _load_cookie_config(self):
         current_type = conf.cookies.current_type
-        self.cookiesBox.setCurrentText(current_type)
+        with QtCore.QSignalBlocker(self.cookiesBox):
+            self.cookiesBox.setCurrentText(current_type)
         self._update_cookie_display()
 
     def _update_cookie_display(self):
-        self.cookiesEdit.setText(self.transfer_to_gui(conf.cookies.show(), is_cookies=True))
-        self.cookiesEdit.setPlaceholderText(COOKIES_PLACEHOLDER.get(conf.cookies.current_type, ""))
+        prev_hydrating = self._hydrating
+        self._hydrating = True
+        try:
+            self.cookiesEdit.setText(self.transfer_to_gui(conf.cookies.show(), is_cookies=True))
+            self.cookiesEdit.setPlaceholderText(COOKIES_PLACEHOLDER.get(conf.cookies.current_type, ""))
+        finally:
+            self._hydrating = prev_hydrating
         self._sync_cookie_card()
 
     def _sync_cookie_card(self):
@@ -558,6 +852,9 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
 
     def _apply_imported_cookie_text(self, formatted_text: str):
         self.cookiesEdit.setText(formatted_text)
+        if not self._hydrating:
+            self._dirty_fields.add("cookies")
+            self.flush_auto_save(notify_invalid=True, record_history=False)
 
     def _sync_dark_theme_button(self, _theme=None):
         self.darkTheme.blockSignals(True)
@@ -579,88 +876,138 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         else:
             return str(val)
 
-    def save_conf(self, _checked=False, *, raise_on_invalid=False):
+    def save_conf(
+        self,
+        _checked=False,
+        *,
+        raise_on_invalid: bool = False,
+        silent_invalid: bool = False,
+        record_history: bool = True,
+        force_write: bool = True,
+        announce_autosave: bool = True,
+    ):
         sv_path = self.sv_path_card.contentLabel.text()
         n_dledHandle = self.dledHandleBox.currentText()
-        
+
         is_valid, _msg = CgsRuleMgr.validate(pathlib.Path(sv_path), n_dledHandle)
         if not is_valid:
             if raise_on_invalid:
                 raise ValueError(f"{_msg}\nconf save fail")
-            notify.show("error", title="", content=f"{_msg}\n❌conf save fail", duration=-1,
-                parent=self.gui.showArea, position=InfoBarPosition.BOTTOM)
+            if not silent_invalid:
+                self._notify_save_error(f"{_msg}\n❌conf save fail", ("sv_path", sv_path, n_dledHandle))
             return False
-        
-        self.format_cookie()
 
-        proxies_text = cp(self.proxiesEdit.text()).replace(" ", "")
-        if proxies_text:
-            history = cgs_cfg.proxyHistory.value
-            entries = [e for e in proxies_text.split(",") if e]
-            for entry in entries:
-                if entry not in history:
-                    history = [entry] + history
-            cgs_cfg.proxyHistory.value = history
-            cgs_cfg.save()
-            self.proxiesEdit.completer().setModel(QStringListModel(history))
+        cookies_written = self._persist_current_cookies(
+            raise_on_invalid=raise_on_invalid,
+            silent_invalid=silent_invalid or ("cookies" not in self._dirty_fields and not force_write),
+            force_write=force_write,
+        )
+
+        invalid_errors: list[tuple[str, str]] = []
+
+        proxies_val, proxies_ok = _parse_proxies_text(self.proxiesEdit.text())
+        if proxies_ok:
+            self._dirty_fields.discard("proxies")
+            if record_history and proxies_val:
+                self._record_proxy_history(proxies_val)
+        else:
+            if raise_on_invalid:
+                raise ValueError("Invalid proxy format")
+            if not silent_invalid and (force_write or "proxies" in self._dirty_fields):
+                invalid_errors.append(("proxies", t("输入格式错误，请鼠标移到输入框查看规则提示")))
+
+        custom_map_val, custom_map_ok = _parse_yaml_mapping(self.custom_mapEdit.toPlainText())
+        if custom_map_ok:
+            self._dirty_fields.discard("custom_map")
+        else:
+            if raise_on_invalid:
+                raise ValueError("Invalid custom_map YAML")
+            if not silent_invalid and (force_write or "custom_map" in self._dirty_fields):
+                invalid_errors.append(("custom_map", t("输入格式错误，请鼠标移到输入框查看规则提示")))
+
+        completer_val, completer_ok = _parse_yaml_mapping(self.completerEdit.toPlainText())
+        if completer_ok:
+            self._dirty_fields.discard("completer")
+        else:
+            if raise_on_invalid:
+                raise ValueError("Invalid completer YAML")
+            if not silent_invalid and (force_write or "completer" in self._dirty_fields):
+                invalid_errors.append(("completer", t("输入格式错误，请鼠标移到输入框查看规则提示")))
+
+        if invalid_errors:
+            sig = tuple(f"{k}:{m}" for k, m in invalid_errors)
+            self._notify_save_error(invalid_errors[0][1], sig)
 
         config = {
             "sv_path": sv_path,
-            "log_level": getattr(self, "logLevelComboBox").currentText(),
-            "lang": getattr(self, "langBox").currentData(),
-            "downloaded_handle": getattr(self, "dledHandleBox").currentText(),
-            "concurr_num": getattr(self, "concurr_numEdit").value(),
-            "isDeduplicate": getattr(self, "isDeduplicate").isChecked(),
-            "addUuid": getattr(self, "addUuid").isChecked(),
-            "kbShowDhb": getattr(self, "kbShowDhb").isChecked(),
-            "skipDev": getattr(self, "skipDev").isChecked(),
-            "proxies": cp(self.proxiesEdit.text()).replace(" ", "").split(",") if self.proxiesEdit.text() else None,
-            "pypi_source": getattr(self, "pypiSourceBox").currentIndex(),
-            "custom_map": yaml.safe_load(cp(getattr(self, "custom_mapEdit").toPlainText())),
-            "completer": yaml.safe_load(cp(getattr(self, "completerEdit").toPlainText())),
-            "clip_read_num": getattr(self, "clip_read_numEdit").value(),
+            "log_level": self.logLevelComboBox.currentText(),
+            "lang": self.langBox.currentData(),
+            "downloaded_handle": n_dledHandle,
+            "concurr_num": self.concurr_numEdit.value(),
+            "isDeduplicate": self.isDeduplicate.isChecked(),
+            "addUuid": self.addUuid.isChecked(),
+            "kbShowDhb": self.kbShowDhb.isChecked(),
+            "skipDev": self.skipDev.isChecked(),
+            "pypi_source": self.pypiSourceBox.currentIndex(),
+            "clip_read_num": self.clip_read_numEdit.value(),
         }
-        conf.update(**config)
-        qconfig.set(cgs_cfg.postprocessImageFormat, str(self.postprocessImageFormatBox.currentData() or "keep"))
-        qconfig.set(cgs_cfg.postprocessSkipCorrupt, bool(self.postprocessSkipCorruptCheck.isChecked()))
-        qconfig.set(cgs_cfg.comicInfoEnabled, bool(self.comicInfoCheck.isChecked()))
-        cgs_cfg.save()
-        if self.gui is not None and getattr(self.gui, "rv_mgr", None) is not None:
+        if proxies_ok:
+            config["proxies"] = proxies_val
+        if custom_map_ok:
+            config["custom_map"] = custom_map_val
+        if completer_ok:
+            config["completer"] = completer_val
+
+        def _field_changed(key: str, new_val) -> bool:
+            cur_val = getattr(conf, key, None)
+            if key == "sv_path":
+                return str(cur_val) != str(new_val)
+            if key in ("concurr_num", "clip_read_num"):
+                try:
+                    return int(cur_val) != int(new_val)
+                except (TypeError, ValueError):
+                    return cur_val != new_val
+            if key == "proxies":
+                return (list(cur_val) if cur_val else None) != (list(new_val) if new_val else None)
+            if key in ("custom_map", "completer"):
+                return (cur_val or {}) != (new_val or {})
+            return cur_val != new_val
+
+        conf_changed = any(_field_changed(k, v) for k, v in config.items())
+        rv_context_dirty = force_write or _field_changed("sv_path", sv_path) or _field_changed("downloaded_handle", n_dledHandle)
+        if force_write or conf_changed:
+            conf.update(**config)
+
+        fmt_val = str(self.postprocessImageFormatBox.currentData() or "keep")
+        skip_corrupt_val = bool(self.postprocessSkipCorruptCheck.isChecked())
+        comic_info_val = bool(self.comicInfoCheck.isChecked())
+        qcfg_changed = (
+            str(cgs_cfg.postprocessImageFormat.value or "keep") != fmt_val
+            or bool(cgs_cfg.postprocessSkipCorrupt.value) != skip_corrupt_val
+            or bool(cgs_cfg.comicInfoEnabled.value) != comic_info_val
+        )
+        if force_write or qcfg_changed:
+            qconfig.set(cgs_cfg.postprocessImageFormat, fmt_val)
+            qconfig.set(cgs_cfg.postprocessSkipCorrupt, skip_corrupt_val)
+            qconfig.set(cgs_cfg.comicInfoEnabled, comic_info_val)
+            cgs_cfg.save()
+
+        if rv_context_dirty and self.gui is not None and getattr(self.gui, "rv_mgr", None) is not None:
             self.gui.rv_mgr.sync_context()
-        return True
 
-    def format_cookie(self):
+        if force_write or conf_changed or qcfg_changed or cookies_written:
+            self.confSaved.emit()
+            if announce_autosave and not invalid_errors and not ("cookies" in self._dirty_fields and not silent_invalid):
+                self._present_autosave_toast(t("已自动保存"), level="success")
+        return not invalid_errors
+
+    def format_cookie(self, *, clear_on_error: bool = False):
         """格式化并保存当前cookiesEdit的内容到当前所选"""
-        cookies_str = cp(getattr(self, "cookiesEdit").toPlainText()).replace("cookies = ", "")
-        if cookies_str:
-            try:
-                if cookies_str.startswith("curl"):
-                    cookies_str = codecs.decode(cookies_str, 'unicode_escape')
-                    context = uncurl.parse_context(cookies_str)
-                    cookie_data = dict(context.cookies)
-                else:
-                    try:
-                        evaluated = ast.literal_eval(cookies_str)
-                        assert isinstance(evaluated, dict)
-                        cookie_data = dict(evaluated)
-                    except (SyntaxError, ValueError, AssertionError):
-                        from utils.cookie_manager import parse_cookies_text
-                        cookie_data = parse_cookies_text(cookies_str)
-            except (SyntaxError, ValueError, AssertionError) as e:
+        cookie_data, err_msg = _parse_cookies_text(self.cookiesEdit.toPlainText(), conf.cookies.current_type)
+        if err_msg is not None:
+            if clear_on_error:
                 self.cookiesEdit.setText("")
-                raise SyntaxError(t("格式错误，请看清楚最新gif的操作重新复制"))
-        else:
-            cookie_data = {}
-
-        # 验证并精简cookie_data到required_fields
-        current_type = conf.cookies.current_type
-        required_fields = COOKIES_SUPPORT.get(current_type, set())
-        if required_fields and cookie_data:
-            cookie_keys = set(cookie_data.keys())
-            if not required_fields.issubset(cookie_keys):
-                missing_keys = required_fields - cookie_keys
-                raise ValueError(f"miss cookies: {', '.join(missing_keys)}")
-            # 精简cookie_data，只保留required_fields中的字段
-            cookie_data = {key: cookie_data[key] for key in required_fields}
-
+            if err_msg == t("格式错误，请看清楚最新gif的操作重新复制"):
+                raise SyntaxError(err_msg)
+            raise ValueError(err_msg)
         conf.cookies.update_current(cookie_data)

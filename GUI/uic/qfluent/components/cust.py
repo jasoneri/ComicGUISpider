@@ -298,19 +298,41 @@ class ExpandSettings(QtWidgets.QWidget):
         custMapLayout.addWidget(self.custMapLeftHost)
         setattr(self.conf_dia, "horizontalLayout_label_custom_map", custMapLayout)
 
+        def _make_switch(obj_name: str, text: str) -> SwitchButton:
+            sw = SwitchButton(self)
+            sw.setObjectName(obj_name)
+            sw.setMinimumHeight(0)
+            sw.setOnText(text)
+            sw.setOffText(text)
+            lbl = getattr(sw, "label", None)
+            if lbl is not None:
+                lbl.setMinimumWidth(lbl.fontMetrics().horizontalAdvance(lbl.text()) + 8)
+            sw.adjustSize()
+            return sw
+
         second_row = QtWidgets.QHBoxLayout()
+        second_row.setContentsMargins(0, 0, 0, 0)
         second_row.setSpacing(10)
-        pypi_label = StrongBodyLabel(t("pypi源"), self)
-        pypi_label.setMinimumSize(QtCore.QSize(56, 0))
         lang_label = StrongBodyLabel(t("语言"), self)
-        lang_label.setMinimumSize(QtCore.QSize(48, 0))
-        self.conf_dia.pypi_label = pypi_label
+        pypi_label = StrongBodyLabel(t("pypi源"), self)
+        postprocess_label = StrongBodyLabel(t("图片压缩转换"), self)
+        postprocess_label.setObjectName("postprocessFormatLabel")
         self.conf_dia.lang_label = lang_label
+        self.conf_dia.pypi_label = pypi_label
+        self.conf_dia.postprocessFormatLabel = postprocess_label
+        self.conf_dia.postprocessImageFormatBox = ComboBox(self)
+        self.conf_dia.postprocessImageFormatBox.setObjectName("postprocessImageFormatBox")
+        for label_text, fmt_key in ((t("保持原图"), "keep"), (t("高压缩 WebP"), "webp"), (t("高压缩 AVIF"), "avif")):
+            self.conf_dia.postprocessImageFormatBox.addItem(label_text, userData=fmt_key)
         second_row.addWidget(lang_label)
         second_row.addWidget(self.conf_dia.langBox)
+        second_row.addSpacing(8)
         second_row.addWidget(pypi_label)
         second_row.addWidget(self.conf_dia.pypiSourceBox)
-        second_row.addStretch()
+        second_row.addSpacing(8)
+        second_row.addWidget(postprocess_label)
+        second_row.addWidget(self.conf_dia.postprocessImageFormatBox)
+        second_row.addStretch(1)
 
         cookies_section_layout = QtWidgets.QVBoxLayout(self.cookies_section)
         cookies_section_layout.setContentsMargins(0, 0, 0, 0)
@@ -328,36 +350,38 @@ class ExpandSettings(QtWidgets.QWidget):
         second_row_section_layout.setSpacing(0)
         second_row_section_layout.addLayout(second_row)
 
+        self.conf_dia.skipDev = _make_switch("skipDev", t("跳过开发版"))
+        self.conf_dia.kbShowDhb = _make_switch("kbShowDhb", t("展示拷贝单行本"))
+        self.conf_dia.postprocessSkipCorruptCheck = _make_switch(
+            "postprocessSkipCorruptCheck", t("坏图跳过并生成缺页清单")
+        )
+        self.conf_dia.comicInfoCheck = _make_switch("comicInfoCheck", t("自动生成 ComicInfo.xml"))
+        self.conf_dia.compactHeaderBtn = _make_switch(
+            "compactHeaderBtn", t("紧凑悬浮舱")
+        )
+        self.conf_dia.groupBySiteBtn = _make_switch(
+            "groupBySiteBtn", t("任务面板按站点分组")
+        )
+        col1_w = max(
+            self.conf_dia.skipDev.sizeHint().width(),
+            self.conf_dia.comicInfoCheck.sizeHint().width(),
+        )
+        col2_w = max(
+            self.conf_dia.kbShowDhb.sizeHint().width(),
+            self.conf_dia.compactHeaderBtn.sizeHint().width(),
+        )
+        self.conf_dia.skipDev.setMinimumWidth(col1_w)
+        self.conf_dia.comicInfoCheck.setMinimumWidth(col1_w)
+        self.conf_dia.kbShowDhb.setMinimumWidth(col2_w)
+        self.conf_dia.compactHeaderBtn.setMinimumWidth(col2_w)
+
         postprocess_row = QtWidgets.QHBoxLayout()
-        postprocess_row.setSpacing(10)
-        postprocess_label = StrongBodyLabel(t("图片压缩转换"), self)
-        postprocess_label.setMinimumWidth(98)
-        postprocess_label.setObjectName("postprocessFormatLabel")
-        self.conf_dia.postprocessFormatLabel = postprocess_label
-        self.conf_dia.postprocessImageFormatBox = ComboBox(self)
-        self.conf_dia.postprocessImageFormatBox.setObjectName("postprocessImageFormatBox")
-        for label_text, fmt_key in ((t("保持原图"), "keep"), (t("高压缩 WebP"), "webp"), (t("高压缩 AVIF"), "avif")):
-            self.conf_dia.postprocessImageFormatBox.addItem(label_text, userData=fmt_key)
-        self.conf_dia.postprocessSkipCorruptCheck = SwitchButton(self)
-        self.conf_dia.postprocessSkipCorruptCheck.setObjectName("postprocessSkipCorruptCheck")
-        self.conf_dia.postprocessSkipCorruptCheck.setMinimumHeight(0)
-        self.conf_dia.postprocessSkipCorruptCheck.setOnText("坏图跳过并生成缺页清单")
-        self.conf_dia.postprocessSkipCorruptCheck.setOffText("坏图跳过并生成缺页清单")
-        self.conf_dia.comicInfoCheck = SwitchButton(self)
-        self.conf_dia.comicInfoCheck.setObjectName("comicInfoCheck")
-        self.conf_dia.comicInfoCheck.setMinimumHeight(0)
-        self.conf_dia.comicInfoCheck.setOnText("自动生成 ComicInfo.xml")
-        self.conf_dia.comicInfoCheck.setOffText("自动生成 ComicInfo.xml")
-        for sw in (self.conf_dia.postprocessSkipCorruptCheck, self.conf_dia.comicInfoCheck):
-            lbl = getattr(sw, "label", None)
-            if lbl is not None:
-                lbl.setMinimumWidth(lbl.fontMetrics().horizontalAdvance(lbl.text()) + 8)
-            sw.adjustSize()
-        postprocess_row.addWidget(postprocess_label)
-        postprocess_row.addWidget(self.conf_dia.postprocessImageFormatBox)
-        postprocess_row.addStretch()
+        postprocess_row.setContentsMargins(0, 2, 0, 0)
+        postprocess_row.setSpacing(16)
+        postprocess_row.addWidget(self.conf_dia.skipDev)
+        postprocess_row.addWidget(self.conf_dia.kbShowDhb)
         postprocess_row.addWidget(self.conf_dia.postprocessSkipCorruptCheck)
-        postprocess_row.addWidget(self.conf_dia.comicInfoCheck)
+        postprocess_row.addStretch(1)
 
         self.postprocess_section = QtWidgets.QWidget(self)
         postprocess_section_layout = QtWidgets.QVBoxLayout(self.postprocess_section)
@@ -369,13 +393,10 @@ class ExpandSettings(QtWidgets.QWidget):
         ux_prefs_section_layout = QtWidgets.QVBoxLayout(self.ux_prefs_section)
         ux_prefs_section_layout.setContentsMargins(0, 0, 0, 0)
         ux_prefs_section_layout.setSpacing(0)
-        ux_prefs_label = StrongBodyLabel(t("交互偏好"), self)
-        ux_prefs_label.setMinimumWidth(98)
-        ux_prefs_label.setObjectName("uxPrefsLabel")
         ux_prefs_row = QtWidgets.QHBoxLayout()
         ux_prefs_row.setContentsMargins(0, 0, 0, 0)
-        ux_prefs_row.setSpacing(10)
-        ux_prefs_row.addWidget(ux_prefs_label)
+        ux_prefs_row.setSpacing(16)
+        ux_prefs_row.addWidget(self.conf_dia.comicInfoCheck)
         ux_prefs_row.addWidget(self.conf_dia.compactHeaderBtn)
         ux_prefs_row.addWidget(self.conf_dia.groupBySiteBtn)
         ux_prefs_row.addStretch(1)
@@ -393,22 +414,6 @@ class ExpandSettings(QtWidgets.QWidget):
             self.postprocess_section,
             self.ux_prefs_section,
         ]
-
-        self.conf_dia.skipDev = SwitchButton(self)
-        self.conf_dia.skipDev.setMinimumHeight(0)
-        self.conf_dia.skipDev.setOnText(t("跳过开发版"))
-        self.conf_dia.skipDev.setOffText(t("跳过开发版"))
-        self.conf_dia.kbShowDhb = SwitchButton(self)
-        self.conf_dia.kbShowDhb.setMinimumHeight(0)
-        self.conf_dia.kbShowDhb.setOnText(t("展示拷贝单行本"))
-        self.conf_dia.kbShowDhb.setOffText(t("展示拷贝单行本"))
-        for sw in (self.conf_dia.skipDev, self.conf_dia.kbShowDhb):
-            lbl = getattr(sw, "label", None)
-            if lbl is not None:
-                lbl.setMinimumWidth(lbl.fontMetrics().horizontalAdvance(lbl.text()) + 8)
-            sw.adjustSize()
-        second_row.addWidget(self.conf_dia.skipDev)
-        second_row.addWidget(self.conf_dia.kbShowDhb)
 
     def bind(self):
         self._driver = ExpandCollapseOrchestrator(
@@ -494,16 +499,30 @@ class ExpandSettings(QtWidgets.QWidget):
             self.conf_dia.comicInfoCheck.setChecked(bool(cgs_cfg.comicInfoEnabled.value))
 
     def _on_postprocess_format_changed(self, _idx: int = 0):
+        if getattr(self.conf_dia, "_hydrating", False):
+            return
         val = str(self.conf_dia.postprocessImageFormatBox.currentData() or "keep")
+        if str(cgs_cfg.postprocessImageFormat.value or "keep") == val:
+            return
         qconfig.set(cgs_cfg.postprocessImageFormat, val)
         cgs_cfg.save()
 
     def _on_postprocess_skip_corrupt_toggled(self, checked: bool):
-        qconfig.set(cgs_cfg.postprocessSkipCorrupt, bool(checked))
+        if getattr(self.conf_dia, "_hydrating", False):
+            return
+        flag = bool(checked)
+        if bool(cgs_cfg.postprocessSkipCorrupt.value) == flag:
+            return
+        qconfig.set(cgs_cfg.postprocessSkipCorrupt, flag)
         cgs_cfg.save()
 
     def _on_comic_info_toggled(self, checked: bool):
-        qconfig.set(cgs_cfg.comicInfoEnabled, bool(checked))
+        if getattr(self.conf_dia, "_hydrating", False):
+            return
+        flag = bool(checked)
+        if bool(cgs_cfg.comicInfoEnabled.value) == flag:
+            return
+        qconfig.set(cgs_cfg.comicInfoEnabled, flag)
         cgs_cfg.save()
 
     def _open_remap_rules_dialog(self):
@@ -549,11 +568,18 @@ class SupportView(FlyoutViewBase):
         discordTokenEdit.setPlaceholderText(t("前往 discord 向 bot 获取.."))
         discordTokenEdit.setText(str(getattr(conf, "discord_share_user_token", "") or ""))
         discordTokenEdit.setClearButtonEnabled(True)
-        def _save():
-            conf.update(discord_share_user_token=str(discordTokenEdit.text() or "").strip())
+        self._discord_save_timer = QtCore.QTimer(self)
+        self._discord_save_timer.setSingleShot(True)
+        self._discord_save_timer.setInterval(500)
+        self._discord_save_timer.timeout.connect(self._persist_discord_token)
+        discordTokenEdit.textChanged.connect(lambda *_args: self._discord_save_timer.start())
+        discordTokenEdit.editingFinished.connect(self._flush_discord_token)
+        discordTokenEdit.clearSignal.connect(self._flush_discord_token)
+        def _save_and_close(*_args):
+            self._flush_discord_token()
             self.close()
-        discordTokenEdit.returnPressed.connect(_save)
-        discordTokenEdit.custSignal.connect(_save)
+        discordTokenEdit.returnPressed.connect(_save_and_close)
+        discordTokenEdit.custSignal.connect(_save_and_close)
         spacerItem = QtWidgets.QSpacerItem(10, 10, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
         self.closeBtn = TransparentToolButton(FluentIcon.CLOSE, self)
         self.closeBtn.clicked.connect(self.closed)
@@ -580,6 +606,20 @@ class SupportView(FlyoutViewBase):
         self.layout.addLayout(self.promoteLayout)
         self.setFixedWidth(self._view_width)
         self.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Preferred)
+
+    def _persist_discord_token(self):
+        val = str(self.discordTokenEdit.text() or "").strip()
+        if val != str(getattr(conf, "discord_share_user_token", "") or "").strip():
+            conf.update(discord_share_user_token=val)
+
+    def _flush_discord_token(self):
+        if self._discord_save_timer.isActive():
+            self._discord_save_timer.stop()
+        self._persist_discord_token()
+
+    def hideEvent(self, event):
+        self._flush_discord_token()
+        super().hideEvent(event)
 
     def _open_feed_page(self):
         self.closed.emit()

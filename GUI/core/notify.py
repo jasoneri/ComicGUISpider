@@ -13,12 +13,16 @@ from typing import Optional
 import weakref
 
 from qfluentwidgets import FluentIcon, HyperlinkButton, InfoBar, InfoBarIcon, InfoBarPosition
-from PySide6.QtCore import Qt, QTimer
+from qfluentwidgets.components.widgets.info_bar import InfoBarManager
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import isValid
 
 _MERGE_WINDOW_MS = 1500
 _MAX_VISIBLE_PER_KIND = 2
+SLIDE_OUT_DISTANCE = 220
+SLIDE_OUT_MS = 180
+AUTOSAVE_TOAST_MS = 1600
 
 # (position, duration, icon) 按级别默认值；调用点显式实参原样透传（AC6）。
 _LEVEL_DEFAULTS = {
@@ -196,3 +200,166 @@ def show(
 def close_all(parent: QWidget | None = None) -> None:
     """关闭出口创建的可见条目；parent 限定容器（async_task cleanup 迁移点，design §2.4）。"""
     _OPEN_BARS.close_all(parent)
+
+
+class BottomRightRiseManager(InfoBarManager):
+    """Stack at bottom-right, rise in from below, re-flow like stock BottomRightInfoBarManager."""
+
+    _instance = None
+
+    def _pos(self, infoBar: InfoBar, parentSize=None) -> QPoint:
+        parent = infoBar.parent()
+        parentSize = parentSize or parent.size()
+
+        x = parentSize.width() - infoBar.width() - self.margin
+        y = parentSize.height() - infoBar.height() - self.margin
+
+        index = self.infoBars[parent].index(infoBar)
+        for bar in self.infoBars[parent][0:index]:
+            y -= (bar.height() + self.spacing)
+
+        return QPoint(x, y)
+
+    def _slideStartPos(self, infoBar: InfoBar) -> QPoint:
+        """Start below the final resting position so the toast rises upward into view."""
+        pos = self._pos(infoBar)
+        return QPoint(pos.x(), pos.y() + infoBar.height() + self.margin)
+
+
+def register_bottom_right_rise() -> None:
+    """Install the rise-in manager for ``BOTTOM_RIGHT`` (idempotent)."""
+    InfoBarManager.managers[InfoBarPosition.BOTTOM_RIGHT] = BottomRightRiseManager
+
+
+def _patch_slide_out_right(info_bar: InfoBar) -> None:
+    """Replace the stock fade-out with a horizontal slide-out to the right."""
+    original = info_bar._InfoBar__fadeOut
+
+    def slide_out():
+        if not isValid(info_bar) or getattr(info_bar, "_cgs_leaving", False):
+            return
+        info_bar._cgs_leaving = True
+        slide_ani = info_bar.property("slideAni")
+        if isinstance(slide_ani, QPropertyAnimation) and slide_ani.state() == QPropertyAnimation.Running:
+            slide_ani.stop()
+        start_pos = info_bar.pos()
+        ani = QPropertyAnimation(info_bar, b"pos", info_bar)
+        ani.setDuration(SLIDE_OUT_MS)
+        ani.setEasingCurve(QEasingCurve.InQuad)
+        ani.setStartValue(start_pos)
+        ani.setEndValue(QPoint(start_pos.x() + SLIDE_OUT_DISTANCE, start_pos.y()))
+
+        def _finish():
+            if not isValid(info_bar):
+                return
+            info_bar.hide()
+            original()
+
+        ani.finished.connect(_finish)
+        ani.start(QPropertyAnimation.DeleteWhenStopped)
+        info_bar._cgs_slide_out = ani
+
+    info_bar._InfoBar__fadeOut = slide_out
+
+
+def _arm_exit_timer(info_bar: InfoBar, duration_ms: int) -> None:
+    """Own a cancellable dismissal timer so refreshing a live toast restarts its deadline."""
+    timer = getattr(info_bar, "_cgs_exit_timer", None)
+    if timer is not None and isValid(timer):
+        timer.stop()
+    timer = QTimer(info_bar)
+    timer.setSingleShot(True)
+    timer.timeout.connect(info_bar._InfoBar__fadeOut)
+    timer.start(max(0, int(duration_ms)))
+    info_bar._cgs_exit_timer = timer
+
+
+def is_toast_live(info_bar) -> bool:
+    """Return True while ``info_bar`` is still visible on screen and not already sliding out."""
+    return (
+        info_bar is not None
+        and isValid(info_bar)
+        and info_bar.isVisible()
+        and not getattr(info_bar, "_cgs_leaving", False)
+    )
+
+
+def refresh_bottom_right_toast(
+    info_bar: InfoBar,
+    content: str,
+    *,
+    level: str | None = None,
+    duration_ms: int = AUTOSAVE_TOAST_MS,
+) -> None:
+    """Update a live bottom-right toast in place, preserve right-edge alignment, and restart its timer."""
+    info_bar.content = content
+    info_bar.contentLabel.setText(content)
+    info_bar.contentLabel.adjustSize()
+    if level is not None and level in _LEVEL_DEFAULTS:
+        new_icon = _LEVEL_DEFAULTS[level][2]
+        info_bar.icon = new_icon
+        info_bar.iconWidget.icon = new_icon
+        info_bar.iconWidget.update()
+        info_bar.setProperty("type", new_icon.value)
+        style = info_bar.style()
+        if style is not None:
+            style.unpolish(info_bar)
+            style.polish(info_bar)
+        info_bar.closeButton.setVisible(level == "error")
+        info_bar.update()
+    info_bar.adjustSize()
+
+    parent = info_bar.parent()
+    if parent is not None:
+        manager = InfoBarManager.make(InfoBarPosition.BOTTOM_RIGHT)
+        bars = manager.infoBars.get(parent)
+        if bars is not None and info_bar in bars:
+            target_pos = manager._pos(info_bar)
+        else:
+            target_pos = QPoint(
+                parent.width() - info_bar.width() - manager.margin,
+                parent.height() - info_bar.height() - manager.margin,
+            )
+        slide_ani = info_bar.property("slideAni")
+        if isinstance(slide_ani, QPropertyAnimation) and slide_ani.state() == QPropertyAnimation.Running:
+            start_val = slide_ani.startValue()
+            if isinstance(start_val, QPoint):
+                slide_ani.setStartValue(QPoint(target_pos.x(), start_val.y()))
+            slide_ani.setEndValue(target_pos)
+            info_bar.move(target_pos.x(), info_bar.pos().y())
+        else:
+            info_bar.move(target_pos)
+
+    if duration_ms >= 0:
+        _arm_exit_timer(info_bar, duration_ms)
+
+
+def show_bottom_right_toast(
+    parent: QWidget,
+    content: str,
+    *,
+    level: str = "success",
+    duration: int = AUTOSAVE_TOAST_MS,
+    title: str = "",
+    is_closable: bool = False,
+) -> InfoBar:
+    """Show one bottom-right toast that rises in from below and slides out to the right."""
+    if level not in _LEVEL_DEFAULTS:
+        raise ValueError(f"unsupported notify level: {level!r}")
+    register_bottom_right_rise()
+    bar = InfoBar(
+        icon=_LEVEL_DEFAULTS[level][2],
+        title=title,
+        content=content,
+        orient=Qt.Horizontal,
+        isClosable=is_closable,
+        position=InfoBarPosition.BOTTOM_RIGHT,
+        duration=-1,
+        parent=parent,
+    )
+    _OPEN_BARS.add(bar)
+    _patch_slide_out_right(bar)
+    bar.show()
+    if duration >= 0:
+        _arm_exit_timer(bar, duration)
+    return bar

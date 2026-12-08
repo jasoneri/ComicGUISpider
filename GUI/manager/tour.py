@@ -970,14 +970,14 @@ def build_conf_tour_steps(conf_dia: "ConfDialog") -> list[TourStep]:
         ),
         TourStep(
             step_id="conf_bottom",
-            icon=FIF.SAVE,
-            title=t("选站显隐、服务模式与保存"),
+            icon=FIF.VIEW,
+            title=t("选站显隐、服务模式与自动保存"),
             body=t(
                 "+ 「选站显隐」可隐藏不常用的站；「CGS Server」一键切到后台托盘模式\n"
-                "+ 改完所有设置后，记得点右下角蓝色保存图标落盘生效"
+                "+ 所有配置项修改后自动保存生效，无需手动点击保存"
             ),
             preferred_placement="top",
-            target_resolver=lambda: (conf_dia.siteChoiceBtn, conf_dia.serverModeBtn, conf_dia.acceptBtn),
+            target_resolver=lambda: (conf_dia.siteChoiceBtn, conf_dia.serverModeBtn),
         ),
         TourStep(
             step_id="conf_guide_replay",

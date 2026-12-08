@@ -3,6 +3,7 @@ import inspect
 import os
 import pathlib
 import re
+import sqlite3
 import threading
 from io import BytesIO
 from time import sleep
@@ -447,7 +448,17 @@ class ComicPipeline(ImagesPipeline):
         if actual_pages > 0:
             if conf.isDeduplicate:
                 spider.record_sql.add(tasks_obj.taskid, pages_count=actual_pages)
-            spider.rv_sql.write_episode(tasks_obj.title, tasks_obj.episode_name)
+            rv_sql = getattr(spider, "rv_sql", None)
+            if rv_sql is not None:
+                try:
+                    rv_sql.write_episode(tasks_obj.title, tasks_obj.episode_name)
+                except (sqlite3.Error, OSError) as exc:
+                    if hasattr(spider, "_degrade_rv_sql"):
+                        spider._degrade_rv_sql(exc, "write_episode")
+                    else:
+                        if logger := getattr(spider, "logger", None):
+                            logger.warning("rV.db degraded at write_episode; continuing download without rV index: %s", exc)
+                        spider.rv_sql = None
 
     @classmethod
     def _record_task_progress(cls, spider, task_obj):

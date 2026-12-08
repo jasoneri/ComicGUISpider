@@ -9,7 +9,7 @@
         <translation> &gt;&gt;&gt; Ⅰ. Green filled = Complete Ⅱ. When some pages missing. Use Copy Unfinished and Clip-function to fill gaps</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="68"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="69"/>
         <source> ←_← 点击【开始爬取！】</source>
         <translation> ←_← Click【Start Crawling!】</translation>
     </message>
@@ -76,9 +76,9 @@ Click Rescan at top-right if changed externally</translation>
     <message>
         <location filename="../../GUI/manager/tour.py" line="975"/>
         <source>+ 「选站显隐」可隐藏不常用的站；「CGS Server」一键切到后台托盘模式
-+ 改完所有设置后，记得点右下角蓝色保存图标落盘生效</source>
++ 所有配置项修改后自动保存生效，无需手动点击保存</source>
         <translation>+ Site Visibility trims the site dropdown; CGS Server enters tray mode
-+ Click the blue Save icon at bottom-right to persist your changes</translation>
++ All changes save and take effect automatically — no Save button needed</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/tour.py" line="962"/>
@@ -340,7 +340,7 @@ Click Rescan at top-right if changed externally</translation>
 4) effect by ascii2d as shown</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="625"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="665"/>
         <source>1、打开下方的日志文件，查阅看有没开发者定义了的错误提示，或者是重试能解决的网络问题如 ReadTimeout</source>
         <translation>1. Check log file for developer-defined errors or retryable network issues</translation>
     </message>
@@ -355,12 +355,12 @@ Click Rescan at top-right if changed externally</translation>
         <translation>2. If encountering issues, check the &lt;a href='https://cgs.101114105.xyz/en/faq/'&gt;📖FAQ/Extra Notes&lt;/a&gt; document before seeking help.</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="626"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="666"/>
         <source>2、第1步非网络问题的话，重启(retry)程序 &gt; 更改配置 &gt; 日志等级设为`DEBUG` &gt; 重复引发出错的步骤</source>
         <translation>2. For non-network issues: Restart &gt; Adjust config &gt; Set log level to DEBUG &gt; Reproduce error</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="627"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="667"/>
         <source>3、第2步得出的日志同一种错误一直重复的话，请到群反映或提issue</source>
         <translation>3. If same error persists, submit issue</translation>
     </message>
@@ -376,7 +376,7 @@ Click Rescan at top-right if changed externally</translation>
         <translation>&lt;a href="%s"&gt;Release page&lt;/a&gt; inaccessible&lt;br&gt;Refer to &lt;a href="https://cgs.101114105.xyz/en/faq/extra"&gt;📒Extra Notes&lt;/a&gt; for [%s] resolution</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1188"/>
+        <location filename="../../GUI/gui.py" line="1271"/>
         <source>&lt;font color="black"&gt; 或者 &lt;/font&gt;&lt;a href="%s" &gt;&lt;b style="font-size:20px;"&gt;浏览器查看结果&lt;/b&gt;&lt;/a&gt;</source>
         <translation>&lt;font color="black"&gt; or &lt;/font&gt;&lt;a href="%s" &gt;&lt;b style="font-size:20px;"&gt;View in Browser&lt;/b&gt;&lt;/a&gt;</translation>
     </message>
@@ -401,7 +401,7 @@ Click Rescan at top-right if changed externally</translation>
         <translation>DoH config saved</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="536"/>
+        <location filename="../../GUI/gui.py" line="572"/>
         <source>Māngabz 使用源为iphone网页版，逆天章节只有数字，例如第一卷和第一话都是1，需要根据相邻章节自己鉴别</source>
         <translation>Māngabz uses iPhone web version. Note: Volumes/chapters both use numeric labels (e.g. Vol.1 and Ch.1 both labeled '1') - identify via adjacent chapters.</translation>
     </message>
@@ -438,9 +438,10 @@ Click Rescan at top-right if changed externally</translation>
         <translation>[date:added] equals index when no tags, equals default order when tags</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/pipelines.py" line="270"/>
-        <location filename="../../ComicSpider/pipelines.py" line="273"/>
-        <location filename="../../GUI/gui.py" line="496"/>
+        <location filename="../../ComicSpider/pipelines.py" line="271"/>
+        <location filename="../../ComicSpider/pipelines.py" line="274"/>
+        <location filename="../../GUI/gui.py" line="532"/>
+        <location filename="../../GUI/gui.py" line="1156"/>
         <location filename="../../GUI/manager/ags.py" line="48"/>
         <location filename="../../GUI/manager/preview/local_state.py" line="172"/>
         <source>_本子</source>
@@ -488,7 +489,7 @@ Including fields:
         <translation>The default profile cannot be deleted</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="539"/>
+        <location filename="../../GUI/gui.py" line="575"/>
         <source>dm5 热门版权漫画几率不提供阅读</source>
         <translation>dm5 popular comics are likely not available for reading</translation>
     </message>
@@ -499,12 +500,12 @@ Including fields:
         <translation>EH pagination is special - page jump feature currently disabled</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="528"/>
+        <location filename="../../GUI/gui.py" line="564"/>
         <source>exhentai使用指引（里站，非表站）&lt;br&gt;1. 确保你有一个能访问`exhentai.org`的账号&lt;br&gt; - 配置需设置`cookies-eh`的值，值生成参考配置详情里该字段说明。&lt;br&gt;2. (国内)确保你有一个可以使用的代理（不支持无代理直连）&lt;br&gt; - 可使用全局代理，或者配置代理</source>
         <translation>exhentai (EH) Usage Guide:&lt;br&gt;1. Ensure account with `exhentai.org` access&lt;br&gt; - Configure `eh-cookies` per setup instructions&lt;br&gt;2. (CN Users) Ensure working proxy (no direct access)&lt;br&gt; - Use global proxy or configure proxy before launch&lt;br&gt;⚠️ API test uses 3s timeout to prevent UI freeze - check `GUI.log` for debug info if errors persist</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="538"/>
+        <location filename="../../GUI/gui.py" line="574"/>
         <source>h-comic 为前端渲染站，建议优先使用简短关键词（如作品名核心词）进行搜索；搜索结果为空时可换同义词重试</source>
         <translation>h-comic is a frontend-rendered site. Prefer short keywords (core title words). If search returns empty, retry with synonyms.</translation>
     </message>
@@ -524,7 +525,7 @@ Including fields:
         <translation>hitomiTool · Hidden Sort &amp; Global Rank</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="303"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="317"/>
         <source>pypi源</source>
         <translation>Pypi</translation>
     </message>
@@ -534,6 +535,11 @@ Including fields:
         <location filename="../../GUI/tools/addons/interface.py" line="245"/>
         <source>rV 下载</source>
         <translation>rV Download</translation>
+    </message>
+    <message>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="378"/>
+        <source>rV 索引库写入异常（%s），已自动降级跳过索引，本次漫画下载不受影响</source>
+        <translation>rV index database write failed (%s); degraded and skipped indexing — comic download continues normally</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/tour.py" line="2276"/>
@@ -546,27 +552,27 @@ Including fields:
         <translation>recordTool · Filter &amp; Search Menu</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="520"/>
+        <location filename="../../GUI/gui.py" line="556"/>
         <source>wancg 国内源偶尔会很慢抽风，报错的优先排查日志 &lt;br&gt;网络问题重启重试几次后还是一直出现同一种错误的话 加群反映/提issue&lt;br&gt;蓝色的`域名管理`按钮可换域名</source>
         <translation>wnacg CN source may be slow/unstable. Common network errors [Errno 11001 10054 10060]/`ReadTimeout`:&lt;br&gt;Restart usually resolves. If persistent after multiple attempts, contact group/submit issue.</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="614"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="654"/>
         <source>~~~…(￣┰￣*)………后台异常退出，最后捕捉的异常信息为&lt;br&gt;%s</source>
         <translation>~~~…(￣┰￣*)………Backend exited with error:&lt;br&gt;%s</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="630"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="670"/>
         <source>~~~…(￣┰￣*)………后台挂了，排错操作指引如下</source>
         <translation>~~~…(￣┰￣*)………Backend process crashed - troubleshooting:</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="619"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="659"/>
         <source>~~~…(￣┰￣*)………后台正常退出没有产生图片任务，请自行检查输入</source>
         <translation>~~~…(￣┰￣*)………Backend exited normally without image tasks - check inputs</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="605"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="645"/>
         <source>~~~后台已下载[%s]张图片 ヾ(￣▽￣ )~~</source>
         <translation>~~~Backend downloaded [%s] images ヾ(￣▽￣ )~~</translation>
     </message>
@@ -588,14 +594,14 @@ Including fields:
         <translation>★ Follow</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1007"/>
+        <location filename="../../GUI/gui.py" line="1043"/>
         <source>♻️ 正在重置当前搜索上下文...</source>
         <translation>♻️ resetting current search context...</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="336"/>
-        <source>⚠️ui语言设置需保存配置并关闭程序后重启才生效</source>
-        <translation>⚠️ui-language settings will take effect when save config and reboot</translation>
+        <location filename="../../GUI/conf_dialog.py" line="432"/>
+        <source>⚠️ui语言设置已自动保存，重启程序后生效</source>
+        <translation>⚠️UI language auto-saved; restart the app to take effect</translation>
     </message>
     <message>
         <location filename="../../GUI/tools/webdav/entries.py" line="43"/>
@@ -633,20 +639,20 @@ Including fields:
         <translation>[batch.%s] %s · Pushed %s · Skipped %s · Failed %s · %s</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="372"/>
-        <source>「去重模式」需保存并重置搜索后生效</source>
-        <translation>Dedup mode, take effect after save and reboot</translation>
+        <location filename="../../GUI/conf_dialog.py" line="460"/>
+        <source>「去重模式」已自动保存，重置搜索后生效</source>
+        <translation>Dedup mode auto-saved, takes effect after resetting search</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="373"/>
-        <source>「增加标识」需保存并重置搜索后生效</source>
-        <translation>AddUuid, take effect after save and reboot</translation>
+        <location filename="../../GUI/conf_dialog.py" line="461"/>
+        <source>「增加标识」已自动保存，重置搜索后生效</source>
+        <translation>AddUuid auto-saved, takes effect after resetting search</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="374"/>
-        <source>「展示拷贝单行本」需保存并重置搜索后生效
+        <location filename="../../GUI/conf_dialog.py" line="462"/>
+        <source>「展示拷贝单行本」已自动保存，重置搜索后生效
 注意章节选择时的序号变化</source>
-        <translation>Show tankobon, take effect after save and reboot</translation>
+        <translation>Show tankobon auto-saved, takes effect after resetting search</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/tour.py" line="434"/>
@@ -847,11 +853,6 @@ Including fields:
         <translation>Failed to read library index — check logs</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="372"/>
-        <source>交互偏好</source>
-        <translation>Interactive</translation>
-    </message>
-    <message>
         <location filename="../../GUI/manager/preview/__init__.py" line="434"/>
         <source>什么意思？唔……就是你搜的在放✈(飞机)&lt;br&gt;翻页的话就是这页之后没列表了，非翻页的话看看浏览器链接是否也没 / 重开换种姿势再搜</source>
         <translation>No results found. Possible causes:&lt;br&gt;1. Server blocking 2. End of results 3. Verify URL in browser</translation>
@@ -863,7 +864,7 @@ Including fields:
         <translation>Uploaded Books Only</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="143"/>
+        <location filename="../../GUI/conf_dialog.py" line="238"/>
         <source>代理</source>
         <translation>Proxy</translation>
     </message>
@@ -893,7 +894,7 @@ Including fields:
         <translation>Task Board &amp; Card Actions</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="286"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="363"/>
         <source>任务面板按站点分组</source>
         <translation>Group task panel by site</translation>
     </message>
@@ -912,7 +913,7 @@ Including fields:
         <translation>Artist: Demo Artist</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="223"/>
+        <location filename="../../GUI/conf_dialog.py" line="318"/>
         <source>使用手册</source>
         <translation>Doc</translation>
     </message>
@@ -960,7 +961,7 @@ Including fields:
         <translation>Save Settings</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="339"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="325"/>
         <source>保持原图</source>
         <translation>Keep Original</translation>
     </message>
@@ -975,7 +976,7 @@ Including fields:
         <translation>Click the left button to select a text file first</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1072"/>
+        <location filename="../../GUI/gui.py" line="1108"/>
         <source>先输入搜索词吧</source>
         <translation>Please enter a search keyword first</translation>
     </message>
@@ -1073,7 +1074,7 @@ Including fields:
     </message>
     <message>
         <location filename="../../CGS.py" line="236"/>
-        <location filename="../../GUI/gui.py" line="1308"/>
+        <location filename="../../GUI/gui.py" line="1391"/>
         <source>刚才操作导致 GUI 发生异常, 详细查阅 GUI 日志</source>
         <translation>Last operation caused GUI exception - check GUI logs for details</translation>
     </message>
@@ -1108,7 +1109,7 @@ Including fields:
         <translation>Refresh</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="549"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="568"/>
         <source>前往 discord 向 bot 获取..</source>
         <translation>Get from Discord bot...</translation>
     </message>
@@ -1128,7 +1129,7 @@ Including fields:
         <translation>Clipboard db not found - check related guides</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="207"/>
+        <location filename="../../GUI/conf_dialog.py" line="302"/>
         <source>剪贴板db</source>
         <translation>ClipDB</translation>
     </message>
@@ -1174,7 +1175,7 @@ Including fields:
         <translation>Select books or episodes to upload</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="155"/>
+        <location filename="../../GUI/conf_dialog.py" line="250"/>
         <source>华为源</source>
         <translation>Huawei Mirror</translation>
     </message>
@@ -1286,7 +1287,7 @@ Including fields:
         <translation>Background will copy [%s] items to clipboard</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="146"/>
+        <location filename="../../GUI/conf_dialog.py" line="241"/>
         <source>后处理</source>
         <translation>Post-processing</translation>
     </message>
@@ -1333,25 +1334,25 @@ Including fields:
         <translation>Home</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="229"/>
+        <location filename="../../GUI/conf_dialog.py" line="324"/>
         <location filename="../../GUI/manager/tour.py" line="872"/>
         <source>回放指引 · 主界面</source>
         <translation>Replay Guide · Main</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="244"/>
+        <location filename="../../GUI/conf_dialog.py" line="339"/>
         <location filename="../../GUI/manager/tour.py" line="875"/>
         <source>回放指引 · 工具箱</source>
         <translation>Replay Guide · Toolbox</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="234"/>
+        <location filename="../../GUI/conf_dialog.py" line="329"/>
         <location filename="../../GUI/manager/tour.py" line="873"/>
         <source>回放指引 · 配置窗</source>
         <translation>Replay Guide · Settings</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="239"/>
+        <location filename="../../GUI/conf_dialog.py" line="334"/>
         <location filename="../../GUI/manager/tour.py" line="874"/>
         <source>回放指引 · 预览窗</source>
         <translation>Replay Guide · Preview</translation>
@@ -1367,7 +1368,7 @@ Including fields:
         <translation>Icon</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="333"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="318"/>
         <source>图片压缩转换</source>
         <translation>Image Convert</translation>
     </message>
@@ -1392,6 +1393,11 @@ Including fields:
         <location filename="../../GUI/tools/webdav/settings.py" line="124"/>
         <source>地址不能包含凭据、查询参数或片段，请使用账号字段</source>
         <translation>URL must not contain credentials, query params, or fragments — use Username/Password fields</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="356"/>
+        <source>坏图跳过并生成缺页清单</source>
+        <translation>Skip corrupt images &amp; log missing</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/publish.py" line="161"/>
@@ -1468,7 +1474,7 @@ Including fields:
         <translation>Subdirectory</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="45"/>
+        <location filename="../../GUI/conf_dialog.py" line="124"/>
         <source>存储路径</source>
         <translation>Save path</translation>
     </message>
@@ -1516,8 +1522,7 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Show presets</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="403"/>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="404"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="354"/>
         <source>展示拷贝单行本</source>
         <translation>Show tankobon</translation>
     </message>
@@ -1562,12 +1567,12 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Switched to preview — select books and click "Add to Subscribe"</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1168"/>
+        <location filename="../../GUI/gui.py" line="1251"/>
         <source>已切换直连，后续请求生效</source>
         <translation>Switched to direct connection for subsequent requests</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1153"/>
+        <location filename="../../GUI/gui.py" line="1236"/>
         <source>已切换直连，正在重新检测站点…</source>
         <translation>Switched to direct connection; re-probing site...</translation>
     </message>
@@ -1644,22 +1649,22 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Added %s "%s" to search presets</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1168"/>
+        <location filename="../../GUI/gui.py" line="1251"/>
         <source>已开启代理，后续请求生效</source>
         <translation>Proxy enabled for subsequent requests</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1153"/>
+        <location filename="../../GUI/gui.py" line="1236"/>
         <source>已开启代理，正在重新检测站点…</source>
         <translation>Proxy enabled; re-probing site...</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="394"/>
+        <location filename="../../GUI/conf_dialog.py" line="486"/>
         <source>已开启任务面板按站点分组</source>
         <translation>Grouped task panel by site</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="382"/>
+        <location filename="../../GUI/conf_dialog.py" line="472"/>
         <source>已开启紧凑悬浮舱模式</source>
         <translation>Compact Mini Deck enabled</translation>
     </message>
@@ -1684,7 +1689,7 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Cleared custom publish URL; reverted to built-in default</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="415"/>
+        <location filename="../../GUI/conf_dialog.py" line="529"/>
         <source>已清除站点预处理状态，下次选择站点将重新检测</source>
         <translation>Site preprocess state cleared. Next site selection will re-run detection</translation>
     </message>
@@ -1692,6 +1697,19 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <location filename="../../GUI/tools/webdav/selection.py" line="137"/>
         <source>已移除 %s 项失效选择</source>
         <translation>Removed %s invalid selections</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/conf_dialog.py" line="178"/>
+        <location filename="../../GUI/conf_dialog.py" line="397"/>
+        <location filename="../../GUI/conf_dialog.py" line="415"/>
+        <location filename="../../GUI/conf_dialog.py" line="474"/>
+        <location filename="../../GUI/conf_dialog.py" line="491"/>
+        <location filename="../../GUI/conf_dialog.py" line="498"/>
+        <location filename="../../GUI/conf_dialog.py" line="509"/>
+        <location filename="../../GUI/conf_dialog.py" line="813"/>
+        <location filename="../../GUI/conf_dialog.py" line="1001"/>
+        <source>已自动保存</source>
+        <translation>Saved</translation>
     </message>
     <message>
         <location filename="../../GUI/tools/ags.py" line="214"/>
@@ -1719,12 +1737,12 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Quick Toggles &amp; Site Cache</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="147"/>
+        <location filename="../../GUI/conf_dialog.py" line="242"/>
         <source>并发数</source>
         <translation>ConcurrNum</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="184"/>
+        <location filename="../../GUI/conf_dialog.py" line="279"/>
         <source>序号对应：%s</source>
         <translation>Site index mapping: %s</translation>
     </message>
@@ -1739,7 +1757,7 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Apply Blocked (-tag)</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/site_latency.py" line="206"/>
+        <location filename="../../GUI/uic/qfluent/components/site_latency.py" line="207"/>
         <source>开启代理</source>
         <translation>Enable Proxy</translation>
     </message>
@@ -1766,7 +1784,12 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Current proxy configuration/global proxy environment cannot access&lt;br&gt;Please verify site accessibility (direct CN access unsupported)</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="747"/>
+        <location filename="../../GUI/gui.py" line="255"/>
+        <source>当前存储路径不可写（%s），下载将无法保存，请在配置中重新选择目录</source>
+        <translation>Current save path is not writable (%s). Downloads cannot be saved — choose another directory in Settings</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/gui.py" line="783"/>
         <source>当前站点不支持拉取线上收藏</source>
         <translation>This site does not support fetching online favorites</translation>
     </message>
@@ -1806,6 +1829,11 @@ Switch site or choose "All"</translation>
         <location filename="../../GUI/tools/subscribe/side_panel.py" line="200"/>
         <source>恢复默认周期</source>
         <translation>Reset to Default</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/conf_dialog.py" line="665"/>
+        <source>所选存储路径不可写（%s），已保留原路径</source>
+        <translation>Selected save path is not writable (%s); kept previous path</translation>
     </message>
     <message>
         <location filename="../../GUI/uic/qfluent/components/shortcut_cheatsheet.py" line="97"/>
@@ -1891,17 +1919,17 @@ Switch site or choose "All"</translation>
         <translation>Batch Edit (%s books)</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="720"/>
+        <location filename="../../GUI/gui.py" line="756"/>
         <source>拉取线上收藏</source>
         <translation>Fetch Online Favorites</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="515"/>
+        <location filename="../../GUI/gui.py" line="551"/>
         <source>拷贝已解锁章节，例如福利连&lt;br&gt;可用 recordTool 的 `显示记录` 进行快速操作</source>
         <translation>Copy unlocked chapters (e.g. Frieren)&lt;br&gt;Use recordTool's `Records` view for quick actions</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="513"/>
+        <location filename="../../GUI/gui.py" line="549"/>
         <source>拷贝漫画的翻页数使用的offset/序号，一页30条，想翻到第3页就填60(输出60-89)，类推</source>
         <translation>Page offset: Each page contains 30 items. For page 3, enter 60 (outputs 60-89), etc.</translation>
     </message>
@@ -1999,7 +2027,7 @@ Switch site or choose "All"</translation>
         <translation>Supports k=v; / JSON / Netscape</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="535"/>
+        <location filename="../../GUI/gui.py" line="571"/>
         <source>支持多车号输入，例如`123456，654321，114514`（逗号分隔）&lt;br&gt;支持章节下载，点击下方区域卡片即可&lt;br&gt;设置cookies能解锁游客隐藏，解决无效车号等，但CGS暂不会自动更新cookie，按需时粘贴curl用</source>
         <translation>Supports multiple book IDs (decimal numbers), e.g. `123456,654321,114514` (comma-separated)&lt;br&gt;[Clipboard function: Avoid copying `18comic.vip` domain due to 5-second shield - direct ID input recommended]</translation>
     </message>
@@ -2054,7 +2082,7 @@ Switch site or choose "All"</translation>
         <translation>Log Folder &amp; DoH</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="142"/>
+        <location filename="../../GUI/conf_dialog.py" line="237"/>
         <source>日志等级</source>
         <translation>LogLevel</translation>
     </message>
@@ -2148,7 +2176,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Hitomi database not found (%s)</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="787"/>
+        <location filename="../../GUI/gui.py" line="823"/>
         <source>未拉取到线上收藏（登录态失效 / CF 拦截 / 收藏为空）</source>
         <translation>No online favorites fetched (session expired, Cloudflare blocked, or empty)</translation>
     </message>
@@ -2293,7 +2321,9 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Format needs fix</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="651"/>
+        <location filename="../../GUI/conf_dialog.py" line="109"/>
+        <location filename="../../GUI/conf_dialog.py" line="793"/>
+        <location filename="../../GUI/conf_dialog.py" line="1010"/>
         <source>格式错误，请看清楚最新gif的操作重新复制</source>
         <translation>Format error - review latest GIF instructions and retry</translation>
     </message>
@@ -2303,7 +2333,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Profile name</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="248"/>
+        <location filename="../../GUI/conf_dialog.py" line="343"/>
         <source>检查更新</source>
         <translation>Update</translation>
     </message>
@@ -2325,6 +2355,11 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <location filename="../../GUI/uic/qfluent/components/updater.py" line="48"/>
         <source>检测为git环境，需自行git pull并自行更新依赖</source>
         <translation>Git environment detected, please git pull manually and update dependencies yourself</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/gui.py" line="245"/>
+        <source>检测到当前进程处于 Windows 低完整性（沙箱）权限，配置文件和下载目录可能无法写入，请以正常权限重新启动</source>
+        <translation>Process is running at Windows Low Integrity (sandboxed); config and save folders may be unwritable — relaunch at normal privilege</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/__init__.py" line="295"/>
@@ -2367,7 +2402,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Scanning download records...</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="757"/>
+        <location filename="../../GUI/gui.py" line="793"/>
         <source>正在拉取 %s 线上收藏…</source>
         <translation>Fetching %s online favorites...</translation>
     </message>
@@ -2416,7 +2451,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Add custom cell</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="153"/>
+        <location filename="../../GUI/conf_dialog.py" line="248"/>
         <source>清华源</source>
         <translation>Tsinghua Mirror</translation>
     </message>
@@ -2487,7 +2522,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Comic / Episode</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="252"/>
+        <location filename="../../GUI/conf_dialog.py" line="347"/>
         <source>潘多拉之盒</source>
         <translation>Pandora box</translation>
     </message>
@@ -2507,7 +2542,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Click any example to fill the search box</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="545"/>
+        <location filename="../../GUI/gui.py" line="581"/>
         <source>点击卡片右上角 ★ 加进本地收藏</source>
         <translation>Click right-top corner ★ of card, add to local favorites</translation>
     </message>
@@ -2522,8 +2557,8 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Click a field to copy raw value</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="290"/>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="449"/>
+        <location filename="../../GUI/conf_dialog.py" line="376"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="454"/>
         <source>点击展开其他设置</source>
         <translation>click show other settings</translation>
     </message>
@@ -2534,7 +2569,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/tour.py" line="276"/>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="448"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="453"/>
         <source>点击隐藏其他设置</source>
         <translation>click hide other settings</translation>
     </message>
@@ -2549,7 +2584,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>popular</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="251"/>
+        <location filename="../../GUI/conf_dialog.py" line="346"/>
         <location filename="../../GUI/tools/webdav/selection.py" line="55"/>
         <location filename="../../GUI/tools/webdav/selection.py" line="94"/>
         <source>状态</source>
@@ -2675,8 +2710,8 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Site Proxy</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="777"/>
-        <location filename="../../GUI/gui.py" line="781"/>
+        <location filename="../../GUI/gui.py" line="813"/>
+        <location filename="../../GUI/gui.py" line="817"/>
         <source>站点已切换，已丢弃线上收藏结果</source>
         <translation>Site changed; discarded online favorites result</translation>
     </message>
@@ -2720,7 +2755,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Series</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="282"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="360"/>
         <source>紧凑悬浮舱</source>
         <translation>Compact Mini Deck</translation>
     </message>
@@ -2744,12 +2779,12 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Online Favorites</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="820"/>
+        <location filename="../../GUI/gui.py" line="856"/>
         <source>线上收藏已打开预览（%s 本，封面 %s）</source>
         <translation>Online favorites preview opened (%s books, %s covers)</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="809"/>
+        <location filename="../../GUI/gui.py" line="845"/>
         <source>线上收藏已解析但预览窗口未打开，请看日志</source>
         <translation>Online favorites parsed, but preview window failed to open — check logs</translation>
     </message>
@@ -2794,7 +2829,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Edit Tag · %s</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="43"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="44"/>
         <source>网站选择框右侧为`翻页按钮组`，分别是 上一页/下一页/输入页数跳转</source>
         <translation>Use pagination buttons (prev/next/jump) on right of site chooseBox</translation>
     </message>
@@ -2830,6 +2865,11 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <location filename="../../GUI/mainwindow.py" line="167"/>
         <source>聚合搜索</source>
         <translation>Aggregate search</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="358"/>
+        <source>自动生成 ComicInfo.xml</source>
+        <translation>Generate ComicInfo.xml</translation>
     </message>
     <message>
         <location filename="../../GUI/tools/addons/dialog.py" line="73"/>
@@ -2911,7 +2951,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Subscription select mode</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="71"/>
+        <location filename="../../GUI/conf_dialog.py" line="150"/>
         <source>设置存储路径失败，点击右侧查阅规则</source>
         <translation>set Save Path failed, read rule by right-button</translation>
     </message>
@@ -2936,22 +2976,22 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>This site does not support subscriptions</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="305"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="316"/>
         <source>语言</source>
         <translation>Language</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="45"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="46"/>
         <source>请于【</source>
         <translation>Enter Selected in </translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="41"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="42"/>
         <source>请于【 预览窗口 】直接点选下载</source>
         <translation>Enter Selected in `Preview Win`</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="684"/>
+        <location filename="../../GUI/gui.py" line="720"/>
         <source>请先停止或完成当前任务：%s</source>
         <translation>Please stop or finish active tasks first: %s</translation>
     </message>
@@ -2966,7 +3006,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Configure Search.RvWebUrl (rv web base URL) in qc.json first</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="750"/>
+        <location filename="../../GUI/gui.py" line="786"/>
         <source>请先点击登录按钮保存该站点 cookies</source>
         <translation>Please log in first to save cookies for this site</translation>
     </message>
@@ -2982,7 +3022,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Select a comic site first</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="740"/>
+        <location filename="../../GUI/gui.py" line="776"/>
         <source>请先选择站点并等待预处理完成</source>
         <translation>Select a site and wait for preprocessing first</translation>
     </message>
@@ -3063,7 +3103,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Read clipboard</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="145"/>
+        <location filename="../../GUI/conf_dialog.py" line="240"/>
         <source>读取条数</source>
         <translation>ClipEntries</translation>
     </message>
@@ -3095,18 +3135,17 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Skip</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1380"/>
+        <location filename="../../GUI/gui.py" line="1463"/>
         <source>跳过 %s 个下载中</source>
         <translation>Skipped %s running</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="1382"/>
+        <location filename="../../GUI/gui.py" line="1465"/>
         <source>跳过 %s 个已下载</source>
         <translation>Skipped %s downloaded</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="399"/>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="400"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="353"/>
         <source>跳过开发版</source>
         <translation>Skip dev releases</translation>
     </message>
@@ -3129,6 +3168,13 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <location filename="../../GUI/tools/rv/recordTool.py" line="367"/>
         <source>输入历史</source>
         <translation>Search History</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/conf_dialog.py" line="917"/>
+        <location filename="../../GUI/conf_dialog.py" line="926"/>
+        <location filename="../../GUI/conf_dialog.py" line="935"/>
+        <source>输入格式错误，请鼠标移到输入框查看规则提示</source>
+        <translation>Input format error - hover over field for rules</translation>
     </message>
     <message>
         <location filename="../../GUI/browser_window.py" line="355"/>
@@ -3198,11 +3244,11 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Exit subscription select</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="354"/>
+        <location filename="../../GUI/conf_dialog.py" line="450"/>
         <source>适配平台例如：ComicRack, Komga, kavita
-保存并重置搜索后生效</source>
+已自动保存，重置搜索后生效</source>
         <translation>match: ComicRack, Komga, kavita
-active after reboot</translation>
+auto-saved, active after resetting search</translation>
     </message>
     <message>
         <location filename="../../GUI/tools/ags.py" line="62"/>
@@ -3231,7 +3277,7 @@ active after reboot</translation>
         <translation>Check status bar for input hints after selecting a website</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="60"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="61"/>
         <source>选择{1}步骤时错误的输入：{0}&lt;br&gt; {2}</source>
         <translation>Selection error at {1} step: {0}&lt;br&gt; {2}</translation>
     </message>
@@ -3261,8 +3307,8 @@ active after reboot</translation>
         <translation>Pick a Comic Site &amp; Latency Pill</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="45"/>
-        <location filename="../../GUI/conf_dialog.py" line="63"/>
+        <location filename="../../GUI/conf_dialog.py" line="124"/>
+        <location filename="../../GUI/conf_dialog.py" line="142"/>
         <location filename="../../GUI/tools/addons/dialog.py" line="133"/>
         <location filename="../../GUI/tools/addons/interface.py" line="254"/>
         <location filename="../../GUI/tools/addons/interface.py" line="599"/>
@@ -3280,14 +3326,14 @@ active after reboot</translation>
         <translation>Select Aggregated Search Task File</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="253"/>
+        <location filename="../../GUI/conf_dialog.py" line="348"/>
         <source>选站显隐</source>
         <translation>Site Visibility</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/tour.py" line="974"/>
-        <source>选站显隐、服务模式与保存</source>
-        <translation>Site Visibility, Server &amp; Save</translation>
+        <source>选站显隐、服务模式与自动保存</source>
+        <translation>Site Visibility, Server &amp; Auto-Save</translation>
     </message>
     <message>
         <location filename="../../GUI/uic/qfluent/components/search_suggest.py" line="281"/>
@@ -3295,7 +3341,7 @@ active after reboot</translation>
         <translation>General Syntax</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="566"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="592"/>
         <source>通过 AI 服务商返利链接助力开发</source>
         <translation>Support development via AI vendor affiliate links</translation>
     </message>
@@ -3306,7 +3352,7 @@ active after reboot</translation>
         <translation>Partial failure (remaining tasks in the Tasks-Dialog can still be processed)</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="141"/>
+        <location filename="../../GUI/conf_dialog.py" line="236"/>
         <location filename="../../GUI/mainwindow.py" line="170"/>
         <location filename="../../GUI/mainwindow.py" line="171"/>
         <source>配置</source>
@@ -3347,7 +3393,7 @@ active after reboot</translation>
         <translation>Reset Filters</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="154"/>
+        <location filename="../../GUI/conf_dialog.py" line="249"/>
         <source>阿里源</source>
         <translation>Aliyun Mirror</translation>
     </message>
@@ -3357,7 +3403,7 @@ active after reboot</translation>
         <translation>Rate limited</translation>
     </message>
     <message>
-        <location filename="../../GUI/gui.py" line="537"/>
+        <location filename="../../GUI/gui.py" line="573"/>
         <source>除预设外，输入请使用 hitomi-tools ，&lt;a href='https://img-cgs.101114105.xyz/file/1764957586207_hitomi-tools-usage.gif'&gt;📹参考用法&lt;/a&gt;&lt;br&gt;1.不建议使用搜索，你的关键字极大可能无效 &lt;br&gt;2.hitomi无法使用映射&lt;br&gt;【国内Tip】不用代理也能跑哦(￣﹃￣)震惊吧，不过预览时访问链接涉及官网域名的就不行了</source>
         <translation>Except presets, use `hitomi-tools` for input&lt;a href='https://img-cgs.101114105.xyz/file/1764957586207_hitomi-tools-usage.gif'&gt;📹References&lt;/a&gt;&lt;br&gt;1. Avoid using search-keyword 2. Hitomi does not support mappings</translation>
     </message>
@@ -3372,7 +3418,7 @@ active after reboot</translation>
         <translation>Valid scan snapshot required</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="95"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="97"/>
         <source>需要自定义搜索网址</source>
         <translation>Custom search URL required</translation>
     </message>
@@ -3414,12 +3460,12 @@ active after reboot</translation>
         <translation>Marquee-select books or eps</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="44"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="45"/>
         <source>预览页面能直接点击封面进行多选，预览页面右上确认选择</source>
         <translation>Multi-select via cover clicks in preview-window.</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="144"/>
+        <location filename="../../GUI/conf_dialog.py" line="239"/>
         <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="324"/>
         <source>预设</source>
         <translation>Preset</translation>
@@ -3441,12 +3487,12 @@ active after reboot</translation>
         <translation>index</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="339"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="325"/>
         <source>高压缩 AVIF</source>
         <translation>High-compression AVIF</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="339"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="325"/>
         <source>高压缩 WebP</source>
         <translation>High-compression WebP</translation>
     </message>
@@ -3461,12 +3507,12 @@ active after reboot</translation>
         <translation>Default Schedule</translation>
     </message>
     <message>
-        <location filename="../../GUI/uic/qfluent/components/cust.py" line="569"/>
+        <location filename="../../GUI/uic/qfluent/components/cust.py" line="595"/>
         <source>🍼 投喂页</source>
         <translation>🍼 Feed Page</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="547"/>
+        <location filename="../../GUI/conf_dialog.py" line="841"/>
         <source>📋 导入</source>
         <translation>📋 Import</translation>
     </message>
@@ -3481,12 +3527,12 @@ active after reboot</translation>
         <translation>🚧 Close main process for update, restart then look at version to determine whether update is success or not</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="545"/>
+        <location filename="../../GUI/conf_dialog.py" line="839"/>
         <source>🟡 缺字段</source>
         <translation>🟡 Missing</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="543"/>
+        <location filename="../../GUI/conf_dialog.py" line="837"/>
         <source>🟢 已就绪</source>
         <translation>🟢 Ready</translation>
     </message>

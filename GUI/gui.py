@@ -1,4 +1,5 @@
 import os
+import pathlib
 import sys
 import time
 import random
@@ -133,7 +134,10 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         return super().setMaximumSize(*args)
 
     def setupUi(self, MainWindow):
-        conf.sv_path.mkdir(parents=True, exist_ok=True)
+        try:
+            conf.sv_path.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self.log.warning(f"failed creating sv_path {conf.sv_path}: {exc}")
         # 单主窗同壳早显：先激活主题与记忆几何，挂原生 CustomSplashScreen 直接在最终位置上屏首绘；
         # 再在遮罩背后装配整棵 Ui_MainWindow、扫描壁纸目录、加载翻译与样式，全程单窗口零跳变。
         theme_mgr._ensure_bootstrapped()
@@ -220,10 +224,41 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         delay_ms = int((0 if past >= self.splashWait else self.splashWait - past) * 1000)
         safe_single_shot(delay_ms, self.splashScreen.finish)
         safe_single_shot(delay_ms + 260, self._maybe_auto_start_tour)
+        safe_single_shot(delay_ms + 380, self._run_env_preflight)
         if os.environ.get("CGS_STARTUP_PROBE") != "1":
             # 错峰到 4.5s，避开启动前 4 秒的 import / RV 扫库窗口；
             # 只排队一次后台页缓存顺序预读，不导入 QtWebEngine、不阻塞主线程。
             safe_single_shot(4500, self.schedule_webengine_pread)
+
+    def _run_env_preflight(self):
+        from utils import conf_dir
+        from utils.env_probe import collect_env_fingerprint
+
+        report = collect_env_fingerprint(conf_dir, conf.sv_path)
+        self.log.info(report.fingerprint)
+        if getattr(self, "_closing", False) or os.environ.get("CGS_STARTUP_PROBE") == "1" or not self.isVisible():
+            return report
+        if report.low_integrity:
+            notify.show(
+                "warning",
+                title="",
+                content=t("检测到当前进程处于 Windows 低完整性（沙箱）权限，配置文件和下载目录可能无法写入，请以正常权限重新启动"),
+                parent=self.infobar_surface(),
+                position=InfoBarPosition.TOP,
+                duration=8000,
+                category="env_preflight",
+            )
+        elif not report.sv_probe.writable:
+            notify.show(
+                "warning",
+                title="",
+                content=t("当前存储路径不可写（%s），下载将无法保存，请在配置中重新选择目录", report.sv_probe.error or report.sv_probe.reason),
+                parent=self.infobar_surface(),
+                position=InfoBarPosition.TOP,
+                duration=8000,
+                category="env_preflight",
+            )
+        return report
 
     def _start_import_warmup(self):
         """Background-import what startup deferred (providers + scrapy stack)."""
@@ -289,9 +324,10 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         if self.conf_dia is None:
             from GUI.conf_dialog import ConfDialog
             self.conf_dia = ConfDialog(self)
+            self._last_synced_proxies = list(conf.proxies or [])
             if not self._conf_accept_bound:
-                self.conf_dia.acceptBtn.clicked.connect(self.set_completer)
-                self.conf_dia.acceptBtn.clicked.connect(self._on_conf_saved_sync)
+                self.conf_dia.confSaved.connect(self.set_completer)
+                self.conf_dia.confSaved.connect(self._on_conf_saved_sync)
                 self._conf_accept_bound = True
             update_notifier = getattr(self, "update_notifier", None)
             if update_notifier is not None:
@@ -845,7 +881,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.rvBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow().present_workspace())
         self.aggrBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow(initial_tab="asInterface").show_page("asInterface"))
         self.htBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow(initial_tab="htInterface").show_page("htInterface"))
-        self.openPBtn.clicked.connect(lambda: curr_os.open_folder(self.sv_path))
+        self.openPBtn.clicked.connect(self._open_save_folder)
         self.shareBtn.clicked.connect(self.shares.upload)
         self.shares.changed.connect(self._sync_share_btn_visible)
         self._sync_share_btn_visible()
@@ -1110,12 +1146,58 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.log.debug(f'book_num remain: {self.sel_mgr.book_num}')
         self.log.info("===--→ crawl finish\n")
 
+    def _open_save_folder(self):
+        target = pathlib.Path(self.sv_path)
+        target.mkdir(parents=True, exist_ok=True)
+        curr_os.open_folder(target)
+
     def _on_conf_saved_sync(self):
+        base_sv = pathlib.Path(conf.sv_path)
+        self.sv_path = base_sv.joinpath(t("_本子")) if getattr(self, "web_is_r18", False) else base_sv
         browser = self.BrowserWindow
         if browser is not None:
             browser.dedup_status.sync()
             if getattr(self, "preview_mgr", None) is not None:
                 self.preview_mgr.apply_dedup_state(bool(conf.isDeduplicate))
+        cur_proxies = list(conf.proxies or [])
+        prev_proxies = getattr(self, "_last_synced_proxies", None)
+        if prev_proxies is None:
+            self._last_synced_proxies = cur_proxies
+        elif cur_proxies != prev_proxies:
+            self._last_synced_proxies = cur_proxies
+            self._sync_proxy_runtime_from_conf(cur_proxies)
+
+    def _sync_proxy_runtime_from_conf(self, proxies: list[str]):
+        from urllib.parse import urlparse
+        from GUI.browser_window import BrowserWindow as BrowserWindowCls
+
+        if proxies:
+            first = str(proxies[0]).strip()
+            host_port = first
+            if "://" in first:
+                parsed = urlparse(first)
+                host_port = f"{parsed.hostname}:{parsed.port}" if parsed.hostname and parsed.port else ""
+            if host_port and ":" in host_port:
+                BrowserWindowCls.set_proxies(host_port)
+        else:
+            BrowserWindowCls.clear_proxies()
+        idx = self.chooseBox.currentIndex()
+        browser = self.BrowserWindow
+        if idx in SPIDERS:
+            self.gui_site_runtime = self._create_gui_site_runtime(idx)
+            capsule = getattr(self, "siteLatencyCapsule", None)
+            if capsule is not None:
+                capsule._gui_site_runtime = self.gui_site_runtime
+                if capsule._site_index > 0:
+                    capsule.retest()
+            if idx in (Spider.JM, Spider.WNACG) and hasattr(self, "domainBtn"):
+                self.domainBtn.setVisible(not bool(proxies))
+            if getattr(self, "preview_mgr", None) is not None:
+                self.preview_mgr.gui_site_runtime = self.gui_site_runtime
+                if self.preview_mgr.worker is not None:
+                    self.preview_mgr.create_worker(self.gui_site_runtime)
+        if browser is not None:
+            browser.apply_standard_environment()
 
     def _on_capsule_proxy_mode_changed(self, enabled: bool):
         from GUI.browser_window import BrowserWindow as BrowserWindowCls
@@ -1125,6 +1207,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         if surface is not self.showArea:
             notify.close_all(self.showArea)
         proxies = list(conf.proxies or [])
+        self._last_synced_proxies = proxies
         if enabled and proxies:
             BrowserWindowCls.set_proxies(str(proxies[0]).strip())
         else:

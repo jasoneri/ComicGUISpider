@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import os
 import pathlib
+import sqlite3
 import typing
 import zipfile
 from abc import abstractmethod
@@ -82,6 +83,7 @@ class BaseComicSpider(scrapy.Spider):
     spider_site_runtime = None
     record_sql: SqlRecorder = None
     rv_sql: SqlrV = None
+    _rv_sql_degraded_notified: bool = False
     ua = {}
     total = 0
     tasks = {}
@@ -355,6 +357,26 @@ class BaseComicSpider(scrapy.Spider):
                 f"duplicate task reached spider runtime: {taskid} / {task_info.display_title}"
             )
 
+    def _degrade_rv_sql(self, exc: Exception, stage: str) -> None:
+        rv_sql = getattr(self, "rv_sql", None)
+        if rv_sql is not None:
+            try:
+                rv_sql.close()
+            except (sqlite3.Error, OSError) as close_exc:
+                if getattr(self, "logger", None):
+                    self.logger.warning("rV.db close failed during degrade (%s): %s", stage, close_exc)
+        self.rv_sql = None
+        job_ctx = getattr(self, "job_context", None)
+        if job_ctx is not None:
+            job_ctx.rv_sql = None
+        if getattr(self, "logger", None):
+            self.logger.warning("rV.db degraded at %s; continuing download without rV index: %s", stage, exc)
+        if not getattr(self, "_rv_sql_degraded_notified", False):
+            self._rv_sql_degraded_notified = True
+            say = getattr(self, "say", None)
+            if callable(say):
+                say(font_color(t("rV 索引库写入异常（%s），已自动降级跳过索引，本次漫画下载不受影响", exc), cls='theme-tip', size=3))
+
     def set_task(self, task_info: typing.Union[BookInfo, Episode]):
         book = task_info.from_book if isinstance(task_info, Episode) else task_info
         if book.preview_url and not book.preview_url.startswith("http"):
@@ -392,7 +414,11 @@ class BaseComicSpider(scrapy.Spider):
             expected_counts[tasks_obj.taskid] = int(tasks_obj.tasks_count or 0)
         tasks_obj.meta_info = self.mr.toMetaInfo(task_info)
 
-        self.rv_sql.write_meta(**book.to_sql())
+        if self.rv_sql is not None:
+            try:
+                self.rv_sql.write_meta(**book.to_sql())
+            except (sqlite3.Error, OSError) as exc:
+                self._degrade_rv_sql(exc, "write_meta")
 
     @classmethod
     def _count_cbz_images(cls, cbz_path: pathlib.Path) -> int:
@@ -460,8 +486,13 @@ class BaseComicSpider(scrapy.Spider):
         spider.emit(ProcessStateEvent(job_id=job_id, process='spider_init'))
         spider.say = SayToGui(spider, state=spider.text_browser_state, event_q=runtime_thread.event_q, job_id=job_id)
 
+        spider._rv_sql_degraded_notified = False
         spider.record_sql = SqlRecorder()
-        spider.rv_sql = SqlrV(1 if spider.name in spider.settings.get('SPECIAL') else 0).connect()
+        spider.rv_sql = None
+        try:
+            spider.rv_sql = SqlrV(1 if spider.name in spider.settings.get('SPECIAL') else 0).connect()
+        except (sqlite3.Error, OSError) as exc:
+            spider._degrade_rv_sql(exc, "init")
         try:
             spider.provider_descriptor = resolve_provider_descriptor_by_spider(spider.name)
             spider.spider_site_runtime = create_spider_site_runtime(spider.name, conf_state=conf)
@@ -475,7 +506,12 @@ class BaseComicSpider(scrapy.Spider):
                 spider.tasks = spider.job_context.tasks
                 spider.tasks_path = spider.job_context.tasks_path
         except BaseException:
-            spider.rv_sql.close()
+            if spider.rv_sql is not None:
+                try:
+                    spider.rv_sql.close()
+                except (sqlite3.Error, OSError) as close_exc:
+                    if getattr(spider, "logger", None):
+                        spider.logger.warning("rV.db close failed during from_crawler rollback: %s", close_exc)
             raise
 
         return spider
@@ -573,8 +609,12 @@ class BaseComicSpider(scrapy.Spider):
         sleep(0.3)
         if self.record_sql:
             self.record_sql.close()
-        if self.rv_sql:
-            self.rv_sql.close()
+        if self.rv_sql is not None:
+            try:
+                self.rv_sql.close()
+            except (sqlite3.Error, OSError) as close_exc:
+                if getattr(self, "logger", None):
+                    self.logger.warning("rV.db close failed during spider close: %s", close_exc)
         if reason == "ConnectionResetError":
             return
         elif reason == "finished":

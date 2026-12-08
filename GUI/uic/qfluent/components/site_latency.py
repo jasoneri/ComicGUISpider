@@ -185,7 +185,8 @@ class SiteLatencyCapsule(ToolButton):
             proxies_edit = conf_dia.proxiesEdit
             if proxies_edit is not None and (not isinstance(proxies_edit, QObject) or isValid(proxies_edit)):
                 text = conf_dia.transfer_to_gui(conf.proxies or "")
-                proxies_edit.setText(text)
+                with QSignalBlocker(proxies_edit):
+                    proxies_edit.setText(text)
         self.proxyModeChanged.emit(enabled)
         if callable(self._on_proxy_changed):
             self._on_proxy_changed(enabled)
