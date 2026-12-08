@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,7 +12,9 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from server.account import check_account, checkin_account, fetch_account_favorites
 from server.errors import ServerRuntimeError
+from server.redaction import redact_sensitive_payload, redact_sensitive_text
 from server.runtime import runtime
 from server.subscription import (
     add_book,
@@ -63,6 +66,14 @@ class SubmitBooksRequest(BaseModel):
 
 class RepairMissingPagesRequest(BaseModel):
     job_id: str | None = None
+
+
+class AccountProviderRequest(BaseModel):
+    provider: str = Field(min_length=1)
+
+
+class AccountCheckRequest(AccountProviderRequest):
+    username: str = ""
 
 
 class CgsConfigRequest(BaseModel):
@@ -323,10 +334,14 @@ def create_app(surfaces: Iterable[ServerSurface] = (), *, auth_token: str | None
             raise HTTPException(_error_status(exc.code), exc.to_dict()) from exc
 
     @app.post("/repair-missing-pages")
-    async def repair_missing_pages(req: RepairMissingPagesRequest, authorization: str | None = Header(default=None)):
+    async def repair_missing_pages(
+        req: RepairMissingPagesRequest | None = None,
+        authorization: str | None = Header(default=None),
+    ):
         require_auth(authorization)
+        job_id = req.job_id if req is not None else None
         try:
-            return runtime.repair_missing_pages(req.job_id)
+            return await asyncio.to_thread(runtime.repair_missing_pages, job_id)
         except ServerRuntimeError as exc:
             raise HTTPException(_error_status(exc.code), exc.to_dict()) from exc
 
@@ -343,7 +358,32 @@ def create_app(surfaces: Iterable[ServerSurface] = (), *, auth_token: str | None
     @app.get("/diagnostics")
     async def diagnostics(authorization: str | None = Header(default=None)):
         require_auth(authorization)
-        return runtime.diagnostics()
+        payload = await asyncio.to_thread(runtime.diagnostics)
+        return redact_sensitive_payload(payload)
+
+    @app.post("/account/check")
+    async def account_check(req: AccountCheckRequest, authorization: str | None = Header(default=None)):
+        require_auth(authorization)
+        try:
+            return await check_account(req.provider, username=req.username)
+        except ServerRuntimeError as exc:
+            raise HTTPException(_error_status(exc.code), exc.to_dict()) from exc
+
+    @app.post("/account/checkin")
+    async def account_checkin(req: AccountProviderRequest, authorization: str | None = Header(default=None)):
+        require_auth(authorization)
+        try:
+            return await checkin_account(req.provider)
+        except ServerRuntimeError as exc:
+            raise HTTPException(_error_status(exc.code), exc.to_dict()) from exc
+
+    @app.post("/account/favorites")
+    async def account_favorites(req: AccountProviderRequest, authorization: str | None = Header(default=None)):
+        require_auth(authorization)
+        try:
+            return await fetch_account_favorites(req.provider)
+        except ServerRuntimeError as exc:
+            raise HTTPException(_error_status(exc.code), exc.to_dict()) from exc
 
     @app.post("/work/reset")
     async def reset_work_state(authorization: str | None = Header(default=None)):
@@ -394,6 +434,7 @@ def _error_status(code: str) -> int:
         "chapters_not_supported",
         "episodes_not_loaded",
         "invalid_payload",
+        "invalid_provider",
         "no_repair_records",
         "no_missing_pages",
     }:
@@ -402,7 +443,15 @@ def _error_status(code: str) -> int:
         return 409
     if normalized == "queue_full":
         return 429
-    if normalized in {"search_failed", "episodes_fetch_failed", "pages_fetch_failed", "download_submit_failed"}:
+    if normalized in {
+        "search_failed",
+        "episodes_fetch_failed",
+        "pages_fetch_failed",
+        "download_submit_failed",
+        "account_check_failed",
+        "account_checkin_failed",
+        "account_favorites_failed",
+    }:
         return 502
     return 400
 
@@ -429,28 +478,28 @@ def _record_request_diagnostic(request: Request, started: float, status_code: in
     }
     if error is not None:
         entry["error_type"] = type(error).__name__
-        entry["message"] = str(error)
+        entry["message"] = redact_sensitive_text(str(error))
     runtime.record_request_diagnostic(entry)
 
 
 def _record_http_exception(request: Request, exc: HTTPException) -> None:
     code = None
-    message = str(exc.detail)
+    message = redact_sensitive_text(str(exc.detail))
     if isinstance(exc.detail, dict):
         code = exc.detail.get("code")
-        message = str(exc.detail.get("message") or exc.detail)
+        message = redact_sensitive_text(str(exc.detail.get("message") or exc.detail))
     summary = f"HTTP {exc.status_code} {request.method.upper()} {request.url.path}"
     if code:
         summary = f"{summary} {code}"
     runtime.record_server_error(
-        summary, message,
+        redact_sensitive_text(summary), message,
         source="http", code=code, method=request.method.upper(), path=request.url.path, status_code=exc.status_code, exc=exc,
     )
 
 
 def _record_unhandled_exception(request: Request, exc: Exception) -> None:
     runtime.record_server_error(
-        f"Unhandled HTTP exception {request.method.upper()} {request.url.path}", str(exc),
+        f"Unhandled HTTP exception {request.method.upper()} {request.url.path}", redact_sensitive_text(str(exc)),
         source="http", method=request.method.upper(), path=request.url.path, status_code=500, exc=exc,
     )
 

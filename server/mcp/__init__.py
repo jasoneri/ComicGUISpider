@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
-import re
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Literal, Mapping, Protocol
@@ -14,7 +14,9 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 from starlette.applications import Starlette
 
+from server.account import check_account, checkin_account, fetch_account_favorites
 from server.mcp.call_log import McpCallLog
+from server.redaction import is_sensitive_key, redact_sensitive_payload, redact_sensitive_text
 from server.subscription import (
     add_book,
     add_follow,
@@ -36,10 +38,7 @@ _ARG_SUMMARY_VALUE_LIMIT = 96
 _ARG_SUMMARY_LIST_LIMIT = 5
 _RESPONSE_SUMMARY_KEY_LIMIT = 12
 _RESPONSE_SUMMARY_VALUE_LIMIT = 512
-_SENSITIVE_KEY_PARTS = ("token", "authorization", "password", "secret")
-_BEARER_RE = re.compile(r"(?i)\bbearer\s+[^,\s\"'}]+")
-_TOKEN_ASSIGNMENT_RE = re.compile(r"(?i)\btoken\b\s*[:=]\s*[^,\s\"'}]+")
-_TOKEN_WORD_RE = re.compile(r"(?i)token")
+_SENSITIVE_KEY_PARTS = ("token", "authorization", "password", "secret", "cookie", "cookies")
 
 
 class EpisodeSelectParam(BaseModel):
@@ -73,6 +72,11 @@ class CgsMcpBackend(Protocol):
     ) -> JSONDict: ...
     async def status(self) -> JSONDict: ...
     async def events(self) -> JSONDict: ...
+    async def repair_missing_pages(self, job_id: str | None = None) -> JSONDict: ...
+    async def diagnostics(self) -> JSONDict: ...
+    async def account_check(self, provider: str, username: str = "") -> JSONDict: ...
+    async def account_checkin(self, provider: str) -> JSONDict: ...
+    async def account_favorites(self, provider: str) -> JSONDict: ...
     async def reset_work_state(self) -> JSONDict: ...
     async def subscription_config(self, customname: str = "default") -> JSONDict: ...
     async def update_subscription_config(self, config: Mapping[str, Any]) -> JSONDict: ...
@@ -151,6 +155,22 @@ class HttpCgsMcpBackend:
     async def events(self) -> JSONDict:
         return await self._request("GET", "/events")
 
+    async def repair_missing_pages(self, job_id: str | None = None) -> JSONDict:
+        payload: JSONDict = {} if job_id is None else {"job_id": job_id}
+        return await self._request("POST", "/repair-missing-pages", json=payload)
+
+    async def diagnostics(self) -> JSONDict:
+        return await self._request("GET", "/diagnostics")
+
+    async def account_check(self, provider: str, username: str = "") -> JSONDict:
+        return await self._request("POST", "/account/check", json={"provider": provider, "username": username})
+
+    async def account_checkin(self, provider: str) -> JSONDict:
+        return await self._request("POST", "/account/checkin", json={"provider": provider})
+
+    async def account_favorites(self, provider: str) -> JSONDict:
+        return await self._request("POST", "/account/favorites", json={"provider": provider})
+
     async def reset_work_state(self) -> JSONDict:
         return await self._request("POST", "/work/reset")
 
@@ -216,9 +236,9 @@ class HttpCgsMcpBackend:
             async with httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout, transport=self.transport) as client:
                 response = await client.request(method, path, headers=self.headers, **kwargs)
         except httpx.TimeoutException as exc:
-            raise CgsMcpBackendError("server_timeout", f"CGS Server timed out at {self.base_url}") from exc
+            raise CgsMcpBackendError("server_timeout", redact_sensitive_text(f"CGS Server timed out at {self.base_url}")) from exc
         except httpx.HTTPError as exc:
-            raise CgsMcpBackendError("server_unavailable", f"CGS Server unavailable at {self.base_url}: {exc}") from exc
+            raise CgsMcpBackendError("server_unavailable", redact_sensitive_text(f"CGS Server unavailable at {self.base_url}: {exc}")) from exc
         return self._decode_response(response)
 
     def _decode_response(self, response: httpx.Response) -> JSONDict:
@@ -241,11 +261,14 @@ class HttpCgsMcpBackend:
         if isinstance(detail, dict):
             return CgsMcpBackendError(
                 str(detail.get("code") or f"http_{response.status_code}"),
-                str(detail.get("message") or response.reason_phrase),
+                redact_sensitive_text(str(detail.get("message") or response.reason_phrase)),
             )
         if isinstance(payload, dict) and "code" in payload:
-            return CgsMcpBackendError(str(payload.get("code")), str(payload.get("message") or response.reason_phrase))
-        body = response.text.strip() or response.reason_phrase
+            return CgsMcpBackendError(
+                str(payload.get("code")),
+                redact_sensitive_text(str(payload.get("message") or response.reason_phrase)),
+            )
+        body = redact_sensitive_text(response.text.strip() or response.reason_phrase)
         return CgsMcpBackendError(f"http_{response.status_code}", body)
 
     def _model_payload(self, value: BaseModel | Mapping[str, Any]) -> JSONDict:
@@ -290,6 +313,22 @@ class RuntimeCgsMcpBackend:
 
     async def events(self) -> JSONDict:
         return self.owner.events()
+
+    async def repair_missing_pages(self, job_id: str | None = None) -> JSONDict:
+        return await asyncio.to_thread(self.owner.repair_missing_pages, job_id)
+
+    async def diagnostics(self) -> JSONDict:
+        payload = await asyncio.to_thread(self.owner.diagnostics)
+        return redact_sensitive_payload(payload, sensitive_key_parts=_SENSITIVE_KEY_PARTS)
+
+    async def account_check(self, provider: str, username: str = "") -> JSONDict:
+        return await check_account(provider, username=username)
+
+    async def account_checkin(self, provider: str) -> JSONDict:
+        return await checkin_account(provider)
+
+    async def account_favorites(self, provider: str) -> JSONDict:
+        return await fetch_account_favorites(provider)
 
     async def reset_work_state(self) -> JSONDict:
         return self.owner.reset_work_state(origin="mcp")
@@ -422,6 +461,51 @@ class CgsMcpSurface:
             """Return recent CGS Server events and logs for the active or last job."""
             return await self._call(
                 backend.events, tool_name="cgs_get_events", args_summary=self._args_summary(),
+            )
+
+        @server.tool(name="cgs_repair_missing_pages", title="Repair missing pages")
+        async def cgs_repair_missing_pages(job_id: str | None = None) -> JSONDict:
+            """Scan downloaded output for missing pages and resubmit repair items for the specified or current job."""
+            return await self._call(
+                lambda: backend.repair_missing_pages(job_id),
+                tool_name="cgs_repair_missing_pages",
+                args_summary=self._args_summary(job_id=job_id),
+            )
+
+        @server.tool(name="cgs_get_diagnostics", title="Get CGS Server diagnostics")
+        async def cgs_get_diagnostics() -> JSONDict:
+            """Return strictly redacted CGS Server diagnostics including status, request traces, and server errors."""
+            return await self._call(
+                backend.diagnostics,
+                tool_name="cgs_get_diagnostics",
+                args_summary=self._args_summary(),
+            )
+
+        @server.tool(name="cgs_account_check", title="Check CGS site account login")
+        async def cgs_account_check(provider: str, username: str = "") -> JSONDict:
+            """Check saved account login validity for a CGS site provider without exposing cookies or secrets."""
+            return await self._call(
+                lambda: backend.account_check(provider, username),
+                tool_name="cgs_account_check",
+                args_summary=self._args_summary(provider=provider, username=username),
+            )
+
+        @server.tool(name="cgs_account_checkin", title="Run CGS site daily check-in")
+        async def cgs_account_checkin(provider: str) -> JSONDict:
+            """Run daily account check-in for a supported CGS site provider using saved login state."""
+            return await self._call(
+                lambda: backend.account_checkin(provider),
+                tool_name="cgs_account_checkin",
+                args_summary=self._args_summary(provider=provider),
+            )
+
+        @server.tool(name="cgs_account_favorites", title="Fetch CGS site account favorites")
+        async def cgs_account_favorites(provider: str) -> JSONDict:
+            """Fetch online account favorites for a supported CGS site provider as BookInfo DTO items."""
+            return await self._call(
+                lambda: backend.account_favorites(provider),
+                tool_name="cgs_account_favorites",
+                args_summary=self._args_summary(provider=provider),
             )
 
         @server.tool(name="cgs_reset_work_state", title="Reset CGS work state")
@@ -581,7 +665,7 @@ class CgsMcpSurface:
         try:
             result = await operation()
         except CgsMcpBackendError as exc:
-            tool_message = exc.to_tool_message()
+            tool_message = self._redact_text(exc.to_tool_message())
             self._record_call(tool_name, args_summary, exc.code, started, tool_message, None)
             self._record_error(tool_name, exc.code, tool_message, exc)
             raise ToolError(tool_message) from exc
@@ -589,16 +673,19 @@ class CgsMcpSurface:
             code = getattr(exc, "code", None)
             message = getattr(exc, "message", None)
             if code and message:
-                tool_message = CgsMcpBackendError(str(code), str(message)).to_tool_message()
+                tool_message = self._redact_text(CgsMcpBackendError(str(code), str(message)).to_tool_message())
                 self._record_call(tool_name, args_summary, str(code), started, tool_message, None)
                 self._record_error(tool_name, str(code), tool_message, exc)
                 raise ToolError(tool_message) from exc
-            tool_message = f"{type(exc).__name__}: {exc}"
+            tool_message = self._redact_text(f"{type(exc).__name__}: {exc}")
             self._record_call(tool_name, args_summary, None, started, tool_message, None)
             self._record_error(tool_name, None, tool_message, exc)
             raise
-        self._record_call(tool_name, args_summary, self._result_code(result), started, None, self._response_summary(result))
-        return result
+        redacted_result = redact_sensitive_payload(result, sensitive_key_parts=_SENSITIVE_KEY_PARTS)
+        self._record_call(
+            tool_name, args_summary, self._result_code(redacted_result), started, None, self._response_summary(redacted_result)
+        )
+        return redacted_result
 
     def _record_call(
             self,
@@ -637,10 +724,10 @@ class CgsMcpSurface:
         }
         if len(payload) > _RESPONSE_SUMMARY_KEY_LIMIT:
             compact["keys"].append("...")
-        for key in ("code", "status", "available", "session_id", "page", "submitted", "reset"):
+        for key in ("code", "status", "available", "session_id", "page", "submitted", "reset", "provider", "ok", "already", "count"):
             if key in payload:
                 compact[key] = self._sanitize_value(key, payload[key])
-        for key in ("books", "events", "sites", "book_keys", "episodes", "episode_selections"):
+        for key in ("books", "events", "sites", "book_keys", "episodes", "episode_selections", "repairs", "requests", "server_errors"):
             value = payload.get(key)
             if isinstance(value, list | tuple):
                 compact[f"{key}_count"] = len(value)
@@ -652,11 +739,19 @@ class CgsMcpSurface:
         return None if code is None else str(code)
 
     def _sanitize_mapping(self, values: Mapping[str, Any]) -> JSONDict:
+        lowered_map = {str(k).lower(): k for k in values.keys()}
+        is_named_sensitive_header = (
+            "name" in lowered_map
+            and "value" in lowered_map
+            and self._is_sensitive_key(str(values.get(lowered_map["name"]) or ""))
+        )
         summary: JSONDict = {}
         for key, value in values.items():
             key_text = str(key)
             if self._is_sensitive_key(key_text):
-                summary["secret"] = "<redacted>"
+                summary[key_text] = "<redacted>"
+            elif is_named_sensitive_header and key_text.lower() == "value":
+                summary[key_text] = "<redacted>"
             else:
                 summary[self._redact_text(key_text)] = self._sanitize_value(key_text, value)
         return summary
@@ -675,13 +770,10 @@ class CgsMcpSurface:
         return f"{text[:_ARG_SUMMARY_VALUE_LIMIT]}..." if len(text) > _ARG_SUMMARY_VALUE_LIMIT else text
 
     def _is_sensitive_key(self, key: str) -> bool:
-        return any(part in key.lower() for part in _SENSITIVE_KEY_PARTS)
+        return is_sensitive_key(key, sensitive_key_parts=_SENSITIVE_KEY_PARTS)
 
     def _redact_text(self, text: str) -> str:
-        if _TOKEN_WORD_RE.search(text) or self._is_sensitive_key(text):
-            return "<redacted>"
-        text = _BEARER_RE.sub("Bearer <redacted>", text)
-        return _TOKEN_ASSIGNMENT_RE.sub("secret=<redacted>", text)
+        return redact_sensitive_text(text)
 
 
 def create_cgs_mcp_server(
