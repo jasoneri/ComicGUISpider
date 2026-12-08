@@ -418,6 +418,9 @@ class RvInterface(QWidget):
         self.table_fv = None
         self._table_source = None
         if old is not None:
+            self.table_host.layout().removeWidget(old)
+            old.hide()
+            old.setParent(None)
             old.deleteLater()
 
     def _rebuild_table(self, index):
@@ -425,7 +428,10 @@ class RvInterface(QWidget):
             return
         self._table_source = index
         old = self.table_fv
+        if old is not None:
+            self.table_host.layout().removeWidget(old)
+            old.hide()
+            old.setParent(None)
+            old.deleteLater()
         self.table_fv = RvShowMaxTable(index, self)
         self.table_host.layout().addWidget(self.table_fv, 1, Qt.Alignment())
-        if old is not None:
-            old.deleteLater()

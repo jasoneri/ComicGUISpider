@@ -76,6 +76,8 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self._closing = False
         self._shortcut_cheatsheet = None
         self.timeline_tip_mgr = None
+        self._tour_overlay = None
+        self._tour_browser_window = None
         self._pending_rv_sauce_visible = False  # CGS006: 工作区窗建窗时应用（addonsInterface.sauceCell）
         self._pending_tool_pages: set[str] = set()
         self._conf_accept_bound = False
@@ -178,6 +180,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         past = time.time() - self.st
         delay_ms = int((0 if past >= self.splashWait else self.splashWait - past) * 1000)
         safe_single_shot(delay_ms, self.splashScreen.finish)
+        safe_single_shot(delay_ms + 260, self._maybe_auto_start_tour)
         if os.environ.get("CGS_STARTUP_PROBE") != "1":
             # 错峰到 4.5s，避开启动前 4 秒的 import / RV 扫库窗口；
             # 只排队一次后台页缓存顺序预读，不导入 QtWebEngine、不阻塞主线程。
@@ -1025,7 +1028,84 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
     def processbar_load(self, i):
         self.progressBar.setValue(i)
 
+    def _ensure_tour_overlay(self):
+        if self._tour_overlay is None:
+            from GUI.uic.qfluent.components.tour import CoachmarkTourOverlay
+            self._tour_overlay = CoachmarkTourOverlay(self)
+        return self._tour_overlay
+
+    def start_tour(self, *, replay: bool = False) -> bool:
+        from GUI.manager.tour import (
+            build_main_tour_steps,
+            mark_main_tour_seen,
+            should_auto_start_main_tour,
+        )
+        if not replay and not should_auto_start_main_tour():
+            return False
+        overlay = self._ensure_tour_overlay()
+        return overlay.start(
+            build_main_tour_steps(self),
+            on_complete=lambda _reason: mark_main_tour_seen(),
+        )
+
+    def _maybe_auto_start_tour(self):
+        if self._closing or not self.isVisible():
+            return
+        self.start_tour(replay=False)
+
+    def replay_browser_tour(self) -> bool:
+        """Replay the BrowserWindow tour on an open preview window or an ephemeral mock window."""
+        from shiboken6 import isValid
+
+        existing = getattr(self, "BrowserWindow", None)
+        if existing is not None and isValid(existing) and existing.isVisible():
+            existing.raise_()
+            existing.activateWindow()
+            return existing.start_tour(replay=True)
+
+        demo = getattr(self, "_tour_browser_window", None)
+        if demo is not None and isValid(demo):
+            demo.close()
+        self._tour_browser_window = None
+
+        from GUI.browser_window import BrowserWindow as BrowserWindowCls
+        demo = BrowserWindowCls(self, skip_env_mode=True, persistent_profile=False)
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            w = min(1080, max(1040, avail.width() - 40))
+            h = min(700, max(560, avail.height() - 60))
+            demo.resize(w, h)
+        else:
+            demo.resize(1080, 700)
+        self._tour_browser_window = demo
+        demo.show()
+        demo.raise_()
+        demo.activateWindow()
+
+        def _close_demo(_reason: str) -> None:
+            if isValid(demo):
+                demo.close()
+
+        return demo.start_tour(replay=True, on_finished=_close_demo)
+
+    def replay_tool_tour(self) -> bool:
+        """Open or raise ToolWorkspaceWindow and replay its 13-step guided tour."""
+        window = self.ensure_toolWorkspaceWindow()
+        window.show()
+        window.raise_()
+        window.activateWindow()
+        return window.start_tour(replay=True)
+
     def closeEvent(self, event):
+        from shiboken6 import isValid
+
+        if self._tour_overlay is not None and self._tour_overlay.is_running:
+            self._tour_overlay.dismiss()
+        demo_browser = getattr(self, "_tour_browser_window", None)
+        if demo_browser is not None and isValid(demo_browser):
+            demo_browser.close()
+        self._tour_browser_window = None
         tool_workspace_window = getattr(self, "toolWorkspaceWindow", None)
         if tool_workspace_window is not None and not tool_workspace_window.close():
             event.ignore()

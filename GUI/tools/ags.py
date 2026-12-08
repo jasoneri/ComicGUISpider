@@ -335,12 +335,12 @@ class AggrSearchView(QWidget):
         self.inputBtnLayout.addWidget(self.methodSplitBtn)
         
         extendLayout = QHBoxLayout()
-        agsDocBtn = PrimaryToolButton(FIF.QUESTION)
-        agsDocBtn.clicked.connect(lambda: self.gui.open_url_by_browser(f'{CGS_DOC}/feat/ags'))
-        extendBtn = PushButton(FIF.ADD, ags_res.extend_btn, self)
-        extendBtn.setDisabled(1)
-        extendLayout.addWidget(agsDocBtn)
-        extendLayout.addWidget(extendBtn)
+        self.agsDocBtn = PrimaryToolButton(FIF.QUESTION)
+        self.agsDocBtn.clicked.connect(lambda: self.gui.open_url_by_browser(f'{CGS_DOC}/feat/ags'))
+        self.extendBtn = PushButton(FIF.ADD, ags_res.extend_btn, self)
+        self.extendBtn.setDisabled(1)
+        extendLayout.addWidget(self.agsDocBtn)
+        extendLayout.addWidget(self.extendBtn)
         
         self.inputBtnLayout.addLayout(extendLayout)
         self.inputBtnLayout.addStretch()

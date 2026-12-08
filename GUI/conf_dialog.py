@@ -12,9 +12,10 @@ from PySide6.QtWidgets import QSizePolicy, QFileDialog, QCompleter
 from PySide6.QtCore import Qt, QRect, QStringListModel
 from qframelesswindow import FramelessDialog
 from qfluentwidgets import (
-    FluentIcon as FIF, PushButton, PrimaryPushButton, TransparentPushButton, TransparentToolButton,
-    PushSettingCard, InfoBarPosition, TransparentToggleToolButton, InfoBar, ComboBox,
-    ToolButton, TeachingTipTailPosition, PrimaryToolButton
+    Action, FluentIcon as FIF, PushButton, PrimaryPushButton, PrimarySplitPushButton,
+    TransparentPushButton, TransparentToolButton, PushSettingCard, InfoBarPosition,
+    TransparentToggleToolButton, InfoBar, ComboBox, ToolButton, TeachingTipTailPosition,
+    PrimaryToolButton, RoundMenu,
 )
 import uncurl
 
@@ -26,6 +27,7 @@ from GUI.thread import ProjUpdateThread
 from GUI.uic.conf_dia import Ui_Dialog as Ui_ConfDialog
 from GUI.manager import Updater
 from GUI.core.anim import PopupAnimator
+from GUI.core.timer import safe_single_shot
 from GUI.uic.qfluent.components import DoHButtonController
 from GUI.uic.qfluent.components.icons import CgsIcon
 from GUI.core.theme import theme_mgr
@@ -83,6 +85,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         super(ConfDialog, self).__init__(parent)
         self._init_flag = True
         self._site_choice_tip = None
+        self._tour_overlay = None
         self.gui = parent
         self.setupUi(self)
 
@@ -169,9 +172,29 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.clipDbBtn = PrimaryPushButton(FIF.FOLDER_ADD, res.GUI.Uic.confDia_labelClipDb)
         self.clipLayout.insertWidget(0, self.clipDbBtn)
         
-        self.descBtn = PrimaryPushButton(FIF.LIBRARY, res.GUI.Uic.confDia_descBtn)
-        self.descBtn.setSizePolicy(QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding))
-        self.descBtn.setMaximumSize(QtCore.QSize(110, 16777215))
+        self.descBtn = PrimarySplitPushButton(FIF.LIBRARY, res.GUI.Uic.confDia_descBtn, self)
+        self.desc_menu = RoundMenu(parent=self)
+        self.desc_menu.addAction(Action(
+            FIF.HOME,
+            res.GUI.Uic.confDia_guideMain,
+            triggered=self._replay_main_tour,
+        ))
+        self.desc_menu.addAction(Action(
+            FIF.SETTING,
+            res.GUI.Uic.confDia_guideConf,
+            triggered=lambda: self.start_tour(replay=True),
+        ))
+        self.desc_menu.addAction(Action(
+            FIF.GLOBE,
+            res.GUI.Uic.confDia_guideBrowser,
+            triggered=self._replay_browser_tour,
+        ))
+        self.desc_menu.addAction(Action(
+            FIF.APPLICATION,
+            res.GUI.Uic.confDia_guideTool,
+            triggered=self._replay_tool_tour,
+        ))
+        self.descBtn.setFlyout(self.desc_menu)
         self.updateBtn = PushButton(FIF.UPDATE, res.GUI.Uic.confDia_updateBtn)
         self.updateBtn.setSizePolicy(QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding))
         self.updateBtn.setMaximumSize(QtCore.QSize(110, 16777215))
@@ -352,6 +375,58 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         if self._init_flag:
             self.bind_logic()
             self._init_flag = False
+        safe_single_shot(560, self._maybe_auto_start_tour)
+
+    def _replay_main_tour(self):
+        if self._tour_overlay is not None:
+            self._tour_overlay.dismiss()
+        self.reject()
+        if self.gui is not None and hasattr(self.gui, "start_tour"):
+            safe_single_shot(80, lambda: self.gui.start_tour(replay=True))
+
+    def _replay_browser_tour(self):
+        if self._tour_overlay is not None:
+            self._tour_overlay.dismiss()
+        self.reject()
+        if self.gui is not None and hasattr(self.gui, "replay_browser_tour"):
+            safe_single_shot(80, self.gui.replay_browser_tour)
+
+    def _replay_tool_tour(self):
+        if self._tour_overlay is not None:
+            self._tour_overlay.dismiss()
+        self.reject()
+        if self.gui is not None and hasattr(self.gui, "replay_tool_tour"):
+            safe_single_shot(80, self.gui.replay_tool_tour)
+
+    def _ensure_tour_overlay(self):
+        if self._tour_overlay is None:
+            from GUI.uic.qfluent.components.tour import CoachmarkTourOverlay
+            self._tour_overlay = CoachmarkTourOverlay(self)
+        return self._tour_overlay
+
+    def start_tour(self, *, replay: bool = False) -> bool:
+        from GUI.manager.tour import (
+            build_conf_tour_steps,
+            mark_conf_tour_seen,
+            should_auto_start_conf_tour,
+        )
+        if not replay and not should_auto_start_conf_tour():
+            return False
+        overlay = self._ensure_tour_overlay()
+        return overlay.start(
+            build_conf_tour_steps(self),
+            on_complete=lambda _reason: mark_conf_tour_seen(),
+        )
+
+    def _maybe_auto_start_tour(self):
+        if not self.isVisible():
+            return
+        self.start_tour(replay=False)
+
+    def hideEvent(self, event):
+        if self._tour_overlay is not None and self._tour_overlay.is_running:
+            self._tour_overlay.dismiss()
+        super().hideEvent(event)
 
     def _on_cookie_type_changed(self, cookie_type):
         conf.cookies.switch(cookie_type)

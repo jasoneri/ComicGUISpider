@@ -26,6 +26,7 @@ from GUI.core.browser.profile import create_browser_window_profile
 from GUI.core.browser.subscription import PreviewSubscriptionController
 from GUI.core.browser.types import BrowserChallengeSpec, BrowserEnvironmentConfig
 from GUI.core.browser.window_mode import BrowserDoHProxyRuntime, BrowserWindowModeController
+from GUI.core.timer import safe_single_shot
 from GUI.uic.browser import Ui_browser
 from GUI.uic.qfluent import CustomInfoBar, MonkeyPatch as FluentMonkeyPatch
 from GUI.tools import CopyUnfinished
@@ -133,6 +134,8 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self.gui = gui
         self.dev_tools = None
         self._dev_tools_holder = [None]
+        self._tour_overlay = None
+        self._tour_session = None
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.interceptor = BrowserRequestInterceptor(self)
         self.interceptor.configure_monitor_vote_header(
@@ -228,6 +231,8 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
             local_preview = self.home_url.toLocalFile() if self.home_url.isLocalFile() else ""
             if local_preview and os.path.exists(local_preview):
                 self.load_home()
+                if self.window_mode.uses_page_scan:
+                    safe_single_shot(260, self._maybe_auto_start_tour)
 
     def setupUi(self, _window):
         super(BrowserWindow, self).setupUi(_window)
@@ -502,7 +507,60 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
     def _on_app_about_to_quit(self):
         _teardown_window_webengine(self._web_page, self._dev_tools_holder, delete_page=True)
 
+    def _ensure_tour_overlay(self):
+        if self._tour_overlay is None:
+            from GUI.uic.qfluent.components.tour import CoachmarkTourOverlay
+            self._tour_overlay = CoachmarkTourOverlay(self)
+        return self._tour_overlay
+
+    def _cleanup_tour_session(self, *, restore_view: bool = True):
+        session = self._tour_session
+        self._tour_session = None
+        if session is not None:
+            session.cleanup(restore_view=restore_view)
+
+    def start_tour(self, *, replay: bool = False, on_finished=None) -> bool:
+        from GUI.manager.tour import (
+            _BrowserTourMockSession,
+            build_browser_tour_steps,
+            mark_browser_tour_seen,
+            should_auto_start_browser_tour,
+        )
+        if not replay and not should_auto_start_browser_tour():
+            return False
+        self._cleanup_tour_session(restore_view=False)
+        session = _BrowserTourMockSession(self)
+        self._tour_session = session
+        overlay = self._ensure_tour_overlay()
+
+        def _done(reason: str) -> None:
+            self._cleanup_tour_session(restore_view=True)
+            mark_browser_tour_seen()
+            if callable(on_finished):
+                on_finished(reason)
+
+        started = overlay.start(
+            build_browser_tour_steps(self, session=session),
+            on_complete=_done,
+        )
+        if not started:
+            self._cleanup_tour_session(restore_view=False)
+        return started
+
+    def dismiss_tour(self, *, restore_view: bool = True) -> None:
+        if self._tour_overlay is not None and self._tour_overlay.is_running:
+            self._tour_overlay.dismiss()
+        self._cleanup_tour_session(restore_view=restore_view)
+
+    def _maybe_auto_start_tour(self):
+        if not shiboken6.isValid(self) or not self.isVisible():
+            return
+        if not self.window_mode.uses_page_scan:
+            return
+        self.start_tour(replay=False)
+
     def closeEvent(self, event):
+        self.dismiss_tour(restore_view=False)
         self.page_runtime.shutdown()
         self.window_mode.shutdown()
         self.download_controller.shutdown()
@@ -516,4 +574,6 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self._close_dev_tools()
         if getattr(self.gui, "BrowserWindow", None) is self:
             self.gui.BrowserWindow = None
+        if getattr(self.gui, "_tour_browser_window", None) is self:
+            self.gui._tour_browser_window = None
         super().closeEvent(event)

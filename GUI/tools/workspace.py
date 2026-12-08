@@ -16,6 +16,7 @@ from qframelesswindow.utils import startSystemMove
 from GUI.core.anim import PopupAnimator
 from GUI.core.theme import CustTheme, theme_mgr
 from GUI.core.theme.qss_template import render_templated_qss_section
+from GUI.core.timer import safe_single_shot
 from utils import ori_path
 from utils.config.qc import cgs_cfg
 from utils.subscription import SubscriptionStore
@@ -57,6 +58,8 @@ class ToolWorkspaceWindow(FramelessWindow):
         super().__init__()
         self.gui = parent
         self._closing = False
+        self._tour_overlay = None
+        self._tour_session = None
         self._theme_callback = self._apply_subscribe_qss
         self.setObjectName("ToolWorkspaceWindow")
         self.setWindowTitle("订阅管理")
@@ -297,8 +300,61 @@ class ToolWorkspaceWindow(FramelessWindow):
             self._first_show = False
             # 工作区窗贴 SpiderGUI 右侧落位，故自右滑入。
             PopupAnimator.show(self, self.geometry(), duration_ms=220, direction="left")
+            safe_single_shot(280, self._maybe_auto_start_tour)
+
+    def _ensure_tour_overlay(self):
+        if self._tour_overlay is None:
+            from GUI.uic.qfluent.components.tour import CoachmarkTourOverlay
+            self._tour_overlay = CoachmarkTourOverlay(self)
+        return self._tour_overlay
+
+    def _cleanup_tour_session(self, *, restore_page: bool = True) -> None:
+        session = self._tour_session
+        self._tour_session = None
+        if session is not None:
+            session.cleanup(restore_page=restore_page)
+
+    def start_tour(self, *, replay: bool = False, on_finished=None) -> bool:
+        from GUI.manager.tour import (
+            _ToolWorkspaceTourMockSession,
+            build_tool_tour_steps,
+            mark_tool_tour_seen,
+            should_auto_start_tool_tour,
+        )
+        if not replay and not should_auto_start_tool_tour():
+            return False
+        self._cleanup_tour_session(restore_page=False)
+        session = _ToolWorkspaceTourMockSession(self)
+        self._tour_session = session
+        overlay = self._ensure_tour_overlay()
+
+        def _done(reason: str) -> None:
+            self._cleanup_tour_session(restore_page=True)
+            mark_tool_tour_seen()
+            if callable(on_finished):
+                on_finished(reason)
+
+        started = overlay.start(
+            build_tool_tour_steps(self, session=session),
+            on_complete=_done,
+        )
+        if not started:
+            self._cleanup_tour_session(restore_page=False)
+        return started
+
+    def dismiss_tour(self, *, restore_page: bool = True) -> None:
+        if self._tour_overlay is not None and self._tour_overlay.is_running:
+            self._tour_overlay.dismiss()
+        self._cleanup_tour_session(restore_page=restore_page)
+
+    def _maybe_auto_start_tour(self) -> None:
+        from shiboken6 import isValid
+        if self._closing or not isValid(self) or not self.isVisible():
+            return
+        self.start_tour(replay=False)
 
     def closeEvent(self, event) -> None:
+        self.dismiss_tour(restore_page=False)
         if self.has_active_work():
             InfoBar.warning(title="", content="请先等待当前任务完成", position=InfoBarPosition.TOP, duration=3000, parent=self)
             event.ignore()

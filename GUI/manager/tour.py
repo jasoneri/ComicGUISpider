@@ -1,0 +1,1843 @@
+# -*- coding: utf-8 -*-
+"""Main window (8-step), ConfDialog (6-step), BrowserWindow (5-step), and ToolWorkspaceWindow (14-step) guided tour definitions."""
+from __future__ import annotations
+
+import pathlib
+import sqlite3
+import tempfile
+import typing as t
+
+from PySide6.QtCore import QPoint, QRect, QSize, QUrl, Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
+from qfluentwidgets import (
+    BodyLabel,
+    FluentIcon as FIF,
+    IconWidget,
+    ImageLabel,
+    ProgressBar,
+    TransparentToggleToolButton,
+    TransparentToolButton,
+    VBoxLayout,
+    isDarkTheme,
+)
+from shiboken6 import isValid
+
+from assets import res
+from GUI.uic.qfluent.components.icons import CgsIcon
+from GUI.uic.qfluent.components.tour import TourStep, is_auto_tour_suppressed
+from utils import bs_theme, ori_path, temp_p
+from utils.config.qc import cgs_cfg
+from utils.preview import PreviewByFixHtml, TmpFormatHtml
+from utils.preview.el import El
+
+if t.TYPE_CHECKING:
+    from GUI.browser_window import BrowserWindow
+    from GUI.conf_dialog import ConfDialog
+    from GUI.gui import SpiderGUI
+    from GUI.tools.workspace import ToolWorkspaceWindow
+
+MAIN_TOUR_VERSION = 1
+CONF_TOUR_VERSION = 1
+BROWSER_TOUR_VERSION = 1
+TOOL_TOUR_VERSION = 1
+
+
+def _tour_text(key: str) -> str:
+    return str(getattr(res.GUI.Tour, key))
+
+
+def _activate_widget_layouts(*widgets) -> None:
+    for widget in widgets:
+        if widget is None:
+            continue
+        lay = widget.layout()
+        if lay is not None:
+            lay.invalidate()
+            lay.activate()
+
+
+def should_auto_start_main_tour(*, allow_offscreen: bool = False) -> bool:
+    """True when the current main-window tour version has not been completed or skipped."""
+    if not allow_offscreen and is_auto_tour_suppressed():
+        return False
+    try:
+        completed = int(cgs_cfg.mainTourCompletedVersion.value or 0)
+    except (TypeError, ValueError):
+        completed = 0
+    return completed < MAIN_TOUR_VERSION
+
+
+def mark_main_tour_seen() -> None:
+    """Persist main-window tour version so first-run auto-tour stays quiet."""
+    cgs_cfg.mainTourCompletedVersion.value = MAIN_TOUR_VERSION
+    cgs_cfg.save()
+
+
+def should_auto_start_conf_tour(*, allow_offscreen: bool = False) -> bool:
+    """True when the current ConfDialog tour version has not been completed or skipped."""
+    if not allow_offscreen and is_auto_tour_suppressed():
+        return False
+    try:
+        completed = int(cgs_cfg.confTourCompletedVersion.value or 0)
+    except (TypeError, ValueError):
+        completed = 0
+    return completed < CONF_TOUR_VERSION
+
+
+def mark_conf_tour_seen() -> None:
+    """Persist ConfDialog tour version so first-open auto-tour stays quiet."""
+    cgs_cfg.confTourCompletedVersion.value = CONF_TOUR_VERSION
+    cgs_cfg.save()
+
+
+def should_auto_start_browser_tour(*, allow_offscreen: bool = False) -> bool:
+    """True when the current BrowserWindow tour version has not been completed or skipped."""
+    if not allow_offscreen and is_auto_tour_suppressed():
+        return False
+    try:
+        completed = int(cgs_cfg.browserTourCompletedVersion.value or 0)
+    except (TypeError, ValueError):
+        completed = 0
+    return completed < BROWSER_TOUR_VERSION
+
+
+def mark_browser_tour_seen() -> None:
+    """Persist BrowserWindow tour version so first-open auto-tour stays quiet."""
+    cgs_cfg.browserTourCompletedVersion.value = BROWSER_TOUR_VERSION
+    cgs_cfg.save()
+
+
+def should_auto_start_tool_tour(*, allow_offscreen: bool = False) -> bool:
+    """True when the current ToolWorkspaceWindow tour version has not been completed or skipped."""
+    if not allow_offscreen and is_auto_tour_suppressed():
+        return False
+    try:
+        completed = int(cgs_cfg.toolTourCompletedVersion.value or 0)
+    except (TypeError, ValueError):
+        completed = 0
+    return completed < TOOL_TOUR_VERSION
+
+
+def mark_tool_tour_seen() -> None:
+    """Persist ToolWorkspaceWindow tour version so first-open auto-tour stays quiet."""
+    cgs_cfg.toolTourCompletedVersion.value = TOOL_TOUR_VERSION
+    cgs_cfg.save()
+
+
+class _SiteToolsMock:
+    """Temporarily reveal conditional site tool buttons during tour preview."""
+
+    ATTRS = ("loginBtn", "domainBtn", "aggrBtn", "clipBtn", "htBtn")
+
+    def __init__(self, gui: "SpiderGUI"):
+        self._gui = gui
+        self._saved: list[tuple[t.Any, bool, bool]] | None = None
+
+    def enter(self) -> None:
+        if self._saved is not None:
+            return
+        saved = []
+        for attr in self.ATTRS:
+            widget = getattr(self._gui, attr, None)
+            if widget is None:
+                continue
+            saved.append((widget, not widget.isHidden(), widget.isEnabled()))
+            widget.setVisible(True)
+            widget.setEnabled(True)
+        self._saved = saved
+        _activate_widget_layouts(
+            getattr(self._gui, "frame", None),
+            getattr(self._gui, "funcGroupBox", None),
+            getattr(self._gui, "centralwidget", None),
+        )
+
+    def leave(self) -> None:
+        if self._saved is None:
+            return
+        for widget, was_visible, was_enabled in self._saved:
+            widget.setVisible(was_visible)
+            widget.setEnabled(was_enabled)
+        self._saved = None
+        _activate_widget_layouts(
+            getattr(self._gui, "frame", None),
+            getattr(self._gui, "funcGroupBox", None),
+            getattr(self._gui, "centralwidget", None),
+        )
+
+
+class _ProgressBarMock:
+    """Temporarily populate progress bar and show post-download action icons."""
+
+    ATTRS = ("expandBtn", "shareBtn", "repairBtn", "clearBtn")
+
+    def __init__(self, gui: "SpiderGUI"):
+        self._gui = gui
+        self._saved_value: int | None = None
+        self._saved_val: float | None = None
+        self._saved_btns: list[tuple[t.Any, bool]] | None = None
+
+    def enter(self) -> None:
+        if self._saved_btns is not None:
+            return
+        bar = self._gui.progressBar
+        self._saved_value = int(bar.value())
+        self._saved_val = float(getattr(bar, "val", self._saved_value))
+        if self._saved_value <= 0:
+            bar.setValue(65)
+            if hasattr(bar, "setVal"):
+                bar.setVal(65)
+        saved = []
+        for attr in self.ATTRS:
+            widget = getattr(self._gui, attr, None)
+            if widget is None:
+                continue
+            saved.append((widget, not widget.isHidden()))
+            widget.setVisible(True)
+        self._saved_btns = saved
+        _activate_widget_layouts(getattr(self._gui, "centralwidget", None))
+
+    def leave(self) -> None:
+        if self._saved_btns is None:
+            return
+        bar = self._gui.progressBar
+        if self._saved_value is not None:
+            bar.setValue(self._saved_value)
+            if hasattr(bar, "setVal") and self._saved_val is not None:
+                bar.setVal(self._saved_val)
+        for widget, was_visible in self._saved_btns:
+            widget.setVisible(was_visible)
+        self._saved_value = None
+        self._saved_val = None
+        self._saved_btns = None
+        _activate_widget_layouts(getattr(self._gui, "centralwidget", None))
+
+
+class _SiteStatusCacheMock:
+    """Temporarily reveal the conditional site-cache clear button during ConfDialog tour."""
+
+    def __init__(self, conf_dia: "ConfDialog"):
+        self._conf_dia = conf_dia
+        self._saved: tuple[bool, bool, bool] | None = None
+
+    def enter(self) -> None:
+        if self._saved is not None:
+            return
+        self._saved = (
+            self._conf_dia.siteStatusHbox.isEnabled(),
+            not self._conf_dia.siteStatusLine.isHidden(),
+            not self._conf_dia.clearSiteStatusBtn.isHidden(),
+        )
+        self._conf_dia.siteStatusHbox.setEnabled(True)
+        self._conf_dia.siteStatusLine.setVisible(True)
+        self._conf_dia.clearSiteStatusBtn.setVisible(True)
+        _activate_widget_layouts(self._conf_dia)
+
+    def leave(self) -> None:
+        if self._saved is None:
+            return
+        hbox_enabled, line_vis, btn_vis = self._saved
+        self._conf_dia.siteStatusLine.setVisible(line_vis)
+        self._conf_dia.clearSiteStatusBtn.setVisible(btn_vis)
+        self._conf_dia.siteStatusHbox.setEnabled(hbox_enabled)
+        self._saved = None
+        _activate_widget_layouts(self._conf_dia)
+
+
+class _AdvExpandMock:
+    """Synchronously expand ConfDialog's advanced settings drawer for the tour step, then restore."""
+
+    def __init__(self, conf_dia: "ConfDialog"):
+        self._conf_dia = conf_dia
+        self._saved: dict[str, t.Any] | None = None
+
+    def enter(self) -> None:
+        if self._saved is not None:
+            return
+        adv = getattr(self._conf_dia, "_adv_content", None)
+        if adv is None or not adv.isHidden():
+            return
+        sections = list(getattr(adv, "_section_widgets", ()))
+        self._saved = {
+            "height": self._conf_dia.height(),
+            "completer_max": self._conf_dia.completerEdit.maximumHeight(),
+            "btn_text": self._conf_dia.advBtn.text(),
+            "btn_checked": self._conf_dia.advBtn.isChecked(),
+            "sections": [(w, not w.isHidden(), w.maximumHeight()) for w in sections],
+        }
+        self._conf_dia.completerEdit.setMaximumHeight(100)
+        for w in sections:
+            w.setMaximumHeight(16777215)
+            w.setVisible(True)
+        adv.setVisible(True)
+        self._conf_dia.advBtn.setChecked(True)
+        self._conf_dia.advBtn.setText(res.GUI.Uic.confDia_hide_adv_settings)
+        self._conf_dia.resize(self._conf_dia.width(), self._conf_dia.maximumHeight())
+        _activate_widget_layouts(adv, self._conf_dia)
+
+    def leave(self) -> None:
+        if self._saved is None:
+            return
+        adv = getattr(self._conf_dia, "_adv_content", None)
+        saved = self._saved
+        self._saved = None
+        if adv is not None:
+            for w, was_visible, old_max in saved["sections"]:
+                w.setMaximumHeight(old_max)
+                w.setVisible(was_visible)
+            adv.setVisible(False)
+        self._conf_dia.completerEdit.setMaximumHeight(saved["completer_max"])
+        self._conf_dia.advBtn.setChecked(saved["btn_checked"])
+        self._conf_dia.advBtn.setText(saved["btn_text"])
+        self._conf_dia.resize(self._conf_dia.width(), saved["height"])
+        _activate_widget_layouts(adv, self._conf_dia)
+
+
+def _main_search_target(gui: "SpiderGUI"):
+    targets = [gui.searchinput]
+    for attr in ("previewBtn", "mpreviewBtn"):
+        widget = getattr(gui, attr, None)
+        if widget is not None and widget.isVisible():
+            targets.append(widget)
+    return tuple(targets)
+
+
+def _main_site_tools_target(gui: "SpiderGUI"):
+    return tuple(
+        widget
+        for attr in _SiteToolsMock.ATTRS
+        if (widget := getattr(gui, attr, None)) is not None and widget.isVisible()
+    )
+
+
+def _main_progress_target(gui: "SpiderGUI"):
+    targets = [gui.progressBar]
+    for attr in _ProgressBarMock.ATTRS:
+        widget = getattr(gui, attr, None)
+        if widget is not None and widget.isVisible():
+            targets.append(widget)
+    return tuple(targets)
+
+
+class _MockTaskCard(QFrame):
+    """Lightweight preview card mirroring ``ProgressClass`` buttons and progress overlay."""
+
+    COVER_HEIGHT = 110
+    COVER_WIDTH = 130
+    ACTION_SIZE = 18
+    BADGE_MARGIN = 4
+    BADGE_SPACING = 3
+    PAGE_BADGE_STYLE = (
+        "background: rgba(0, 0, 0, 0.6);"
+        "color: white;"
+        "font-size: 9pt;"
+        "padding: 1px 4px;"
+        "border-radius: 3px;"
+    )
+
+    def __init__(self, parent, *, title: str, pages: int, percent: int, cover_res: str, show_share: bool):
+        super().__init__(parent)
+        self.setObjectName("CgsTourMockTaskCard")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        layout = VBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(6)
+
+        self.cover_label = ImageLabel(self)
+        self.cover_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cover_label.setStyleSheet("background: rgba(0, 0, 0, 0.08); border-radius: 4px;")
+        pm = QPixmap(cover_res)
+        if not pm.isNull():
+            self.cover_label.setImage(pm)
+        self.cover_label.setFixedSize(self.COVER_WIDTH, self.COVER_HEIGHT)
+
+        self.folder_btn = TransparentToolButton(FIF.FOLDER, self.cover_label)
+        self.link_btn = TransparentToolButton(FIF.LINK, self.cover_label)
+        self.share_btn = TransparentToggleToolButton(CgsIcon.MAIN_ADD, self)
+        for btn in (self.folder_btn, self.link_btn, self.share_btn):
+            btn.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            btn.setFixedSize(self.ACTION_SIZE, self.ACTION_SIZE)
+            btn.setIconSize(QSize(12, 12))
+        for btn in (self.folder_btn, self.link_btn):
+            btn.setStyleSheet("background: rgba(20, 20, 20, 0.55); border-radius: 3px;")
+        self.share_btn.setVisible(show_share)
+        if show_share:
+            self.share_btn.setChecked(True)
+
+        self.page_badge = QLabel(f"{pages}P", self.cover_label)
+        self.page_badge.setStyleSheet(self.PAGE_BADGE_STYLE)
+        self.page_badge.adjustSize()
+
+        self.progress_bar = ProgressBar(self.cover_label)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(4)
+        self.progress_bar.setValue(percent)
+        if hasattr(self.progress_bar, "setVal"):
+            self.progress_bar.setVal(percent)
+        if percent >= 100:
+            self.progress_bar.setCustomBarColor(light="#00ff00", dark="#00cc00")
+
+        self.title_label = QLabel(title, self)
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.title_label.setWordWrap(False)
+
+        layout.addWidget(self.cover_label)
+        layout.addWidget(self.title_label)
+        self.setFixedWidth(self.COVER_WIDTH + 8)
+
+        bar_y = self.COVER_HEIGHT - 4
+        self.progress_bar.setGeometry(0, bar_y, self.COVER_WIDTH, 4)
+        badge_y = max(self.BADGE_MARGIN, bar_y - self.page_badge.height() - self.BADGE_SPACING)
+        curr_x = self.BADGE_MARGIN
+        for w in (self.folder_btn, self.link_btn, self.page_badge):
+            w.move(curr_x, badge_y)
+            curr_x += w.width() + self.BADGE_SPACING
+        self.share_btn.move(self.BADGE_MARGIN + 4, self.BADGE_MARGIN + 4)
+        self.progress_bar.raise_()
+        if show_share:
+            self.share_btn.raise_()
+
+
+class _TaskPanelMock:
+    """Temporarily expand the task board with 3 sample cards during the final main-window step."""
+
+    PANEL_HEIGHT = 154
+
+    def __init__(self, gui: "SpiderGUI"):
+        self._gui = gui
+        self._saved: dict[str, t.Any] | None = None
+        self._mock_cards: list[_MockTaskCard] = []
+
+    def enter(self) -> None:
+        if self._saved is not None:
+            return
+        scroll_area = getattr(self._gui, "scroll_area", None)
+        flow_layout = getattr(self._gui, "flow_layout", None)
+        scroll_content = getattr(self._gui, "scroll_content", None)
+        if scroll_area is None or flow_layout is None or scroll_content is None:
+            return
+
+        bar = self._gui.progressBar
+        expand_btn = getattr(self._gui, "expandBtn", None)
+        self._saved = {
+            "win_height": self._gui.height(),
+            "persist_ready": getattr(self._gui, "_persist_ready", False),
+            "scroll_visible": not scroll_area.isHidden(),
+            "scroll_min_h": scroll_area.minimumHeight(),
+            "scroll_max_h": scroll_area.maximumHeight(),
+            "bar_value": int(bar.value()),
+            "bar_val": float(getattr(bar, "val", bar.value())),
+            "expand_visible": None if expand_btn is None else (not expand_btn.isHidden()),
+        }
+        # Suppress mainWindowRect persistence during temporary tour expansion
+        if hasattr(self._gui, "_persist_ready"):
+            self._gui._persist_ready = False
+
+        if self._saved["bar_value"] <= 0:
+            bar.setValue(65)
+            if hasattr(bar, "setVal"):
+                bar.setVal(65)
+        if expand_btn is not None:
+            expand_btn.setVisible(True)
+
+        if flow_layout.count() == 0:
+            samples = (
+                ("示例本子 · 已完成", 24, 100, ":/teach.png", True),
+                ("示例连载 · 第 12 话", 36, 68, ":/ags/guide.png", False),
+                ("示例画集 · 精选", 18, 30, ":/CGS-logo.png", False),
+            )
+            for title, pages, pct, cover_res, show_share in samples:
+                card = _MockTaskCard(
+                    scroll_content,
+                    title=title,
+                    pages=pages,
+                    percent=pct,
+                    cover_res=cover_res,
+                    show_share=show_share,
+                )
+                flow_layout.addWidget(card)
+                card.show()
+                self._mock_cards.append(card)
+
+        scroll_area.setMinimumHeight(self.PANEL_HEIGHT)
+        scroll_area.setMaximumHeight(self.PANEL_HEIGHT + 12)
+        scroll_area.setVisible(True)
+        if not self._saved["scroll_visible"]:
+            target_h = min(self._saved["win_height"] + self.PANEL_HEIGHT + 10, self._gui.maximumHeight())
+            self._gui.resize(self._gui.width(), target_h)
+        _activate_widget_layouts(scroll_content, scroll_area, getattr(self._gui, "centralwidget", None))
+
+    def leave(self) -> None:
+        if self._saved is None:
+            return
+        saved = self._saved
+        self._saved = None
+        scroll_area = getattr(self._gui, "scroll_area", None)
+        flow_layout = getattr(self._gui, "flow_layout", None)
+        scroll_content = getattr(self._gui, "scroll_content", None)
+
+        for card in self._mock_cards:
+            if flow_layout is not None:
+                flow_layout.removeWidget(card)
+            if isValid(card):
+                card.hide()
+                card.deleteLater()
+        self._mock_cards.clear()
+
+        if scroll_area is not None:
+            scroll_area.setMinimumHeight(saved["scroll_min_h"])
+            scroll_area.setMaximumHeight(saved["scroll_max_h"])
+            scroll_area.setVisible(saved["scroll_visible"])
+
+        bar = self._gui.progressBar
+        bar.setValue(saved["bar_value"])
+        if hasattr(bar, "setVal"):
+            bar.setVal(saved["bar_val"])
+        expand_btn = getattr(self._gui, "expandBtn", None)
+        if expand_btn is not None and saved["expand_visible"] is not None:
+            expand_btn.setVisible(saved["expand_visible"])
+
+        if not saved["scroll_visible"]:
+            self._gui.resize(self._gui.width(), saved["win_height"])
+        _activate_widget_layouts(scroll_content, scroll_area, getattr(self._gui, "centralwidget", None))
+
+        timer = getattr(self._gui, "_geometry_persist_timer", None)
+        if timer is not None and timer.isActive():
+            timer.stop()
+        if hasattr(self._gui, "_persist_ready"):
+            self._gui._persist_ready = saved["persist_ready"]
+
+
+def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
+    """Build the 8-step SpiderGUI main-window tour with live mock previews for conditional chrome."""
+    site_tools_mock = _SiteToolsMock(gui)
+    progress_mock = _ProgressBarMock(gui)
+    task_panel_mock = _TaskPanelMock(gui)
+    return [
+        TourStep(
+            step_id="main_site",
+            icon=FIF.GLOBE,
+            title=_tour_text("main_site_title"),
+            body=_tour_text("main_site_body"),
+            preferred_placement="top",
+            target_resolver=lambda: gui.chooseBox,
+        ),
+        TourStep(
+            step_id="main_search",
+            icon=FIF.SEARCH,
+            title=_tour_text("main_search_title"),
+            body=_tour_text("main_search_body"),
+            preferred_placement="top",
+            target_resolver=lambda: _main_search_target(gui),
+        ),
+        TourStep(
+            step_id="main_site_tools",
+            icon=FIF.DEVELOPER_TOOLS,
+            title=_tour_text("main_site_tools_title"),
+            body=_tour_text("main_site_tools_body"),
+            preferred_placement="top",
+            on_enter=site_tools_mock.enter,
+            on_leave=site_tools_mock.leave,
+            target_resolver=lambda: _main_site_tools_target(gui),
+        ),
+        TourStep(
+            step_id="main_page",
+            icon=FIF.PAGE_RIGHT,
+            title=_tour_text("main_page_title"),
+            body=_tour_text("main_page_body"),
+            preferred_placement="top",
+            target_resolver=lambda: gui.pageFrame,
+        ),
+        TourStep(
+            step_id="main_workspace",
+            icon=FIF.APPLICATION,
+            title=_tour_text("main_workspace_title"),
+            body=_tour_text("main_workspace_body"),
+            preferred_placement="top",
+            target_resolver=lambda: gui.rvBtn,
+        ),
+        TourStep(
+            step_id="main_toolbar",
+            icon=FIF.SETTING,
+            title=_tour_text("main_toolbar_title"),
+            body=_tour_text("main_toolbar_body"),
+            preferred_placement="left",
+            target_resolver=lambda: gui.toolWidget,
+        ),
+        TourStep(
+            step_id="main_progress",
+            icon=FIF.DOWNLOAD,
+            title=_tour_text("main_progress_title"),
+            body=_tour_text("main_progress_body"),
+            preferred_placement="top",
+            on_enter=progress_mock.enter,
+            on_leave=progress_mock.leave,
+            target_resolver=lambda: _main_progress_target(gui),
+        ),
+        TourStep(
+            step_id="main_task_panel",
+            icon=FIF.TILES,
+            title=_tour_text("main_task_panel_title"),
+            body=_tour_text("main_task_panel_body"),
+            preferred_placement="top",
+            on_enter=task_panel_mock.enter,
+            on_leave=task_panel_mock.leave,
+            target_resolver=lambda: gui.scroll_area,
+        ),
+    ]
+
+
+class _DescFlyoutPreviewMock:
+    """Render an in-window preview of descBtn's expanded replay menu during the final tour step."""
+
+    def __init__(self, conf_dia: "ConfDialog"):
+        self._conf_dia = conf_dia
+        self._preview: QFrame | None = None
+
+    @property
+    def widget(self) -> QFrame | None:
+        if self._preview is not None and isValid(self._preview):
+            return self._preview
+        return None
+
+    def enter(self) -> None:
+        if self._preview is not None and isValid(self._preview):
+            return
+        dark = isDarkTheme()
+        card = QFrame(self._conf_dia)
+        card.setObjectName("CgsTourDescFlyoutPreview")
+        card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        bg = "#2c2c30" if dark else "#fcfcfd"
+        border = "rgba(255, 255, 255, 0.14)" if dark else "rgba(15, 23, 42, 0.14)"
+        text_color = "#f3f4f6" if dark else "#111827"
+        hover_bg = "rgba(255, 255, 255, 0.08)" if dark else "rgba(15, 23, 42, 0.05)"
+        card.setStyleSheet(
+            f"QFrame#CgsTourDescFlyoutPreview {{"
+            f"  background: {bg}; border: 1px solid {border}; border-radius: 8px;"
+            f"}}"
+            f"QFrame#CgsTourDescFlyoutRow {{"
+            f"  background: {hover_bg}; border-radius: 5px;"
+            f"}}"
+            f"QLabel#CgsTourDescFlyoutLabel {{ color: {text_color}; font-size: 12px; }}"
+        )
+        vbox = QVBoxLayout(card)
+        vbox.setContentsMargins(4, 5, 4, 5)
+        vbox.setSpacing(3)
+        for idx, (ico, text) in enumerate((
+            (FIF.HOME, str(res.GUI.Uic.confDia_guideMain)),
+            (FIF.SETTING, str(res.GUI.Uic.confDia_guideConf)),
+            (FIF.GLOBE, str(res.GUI.Uic.confDia_guideBrowser)),
+            (FIF.APPLICATION, str(res.GUI.Uic.confDia_guideTool)),
+        )):
+            row = QFrame(card)
+            if idx == 0:
+                row.setObjectName("CgsTourDescFlyoutRow")
+            hbox = QHBoxLayout(row)
+            hbox.setContentsMargins(6, 4, 6, 4)
+            hbox.setSpacing(6)
+            ic = IconWidget(ico, row)
+            ic.setFixedSize(13, 13)
+            lbl = BodyLabel(text, row)
+            lbl.setObjectName("CgsTourDescFlyoutLabel")
+            hbox.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
+            hbox.addWidget(lbl, 1, Qt.AlignmentFlag.AlignVCenter)
+            vbox.addWidget(row)
+        card.adjustSize()
+        anchor = self._conf_dia.descBtn.mapTo(self._conf_dia, QPoint(0, 0))
+        w = max(card.sizeHint().width(), self._conf_dia.descBtn.width())
+        h = card.sizeHint().height()
+        x = max(8, anchor.x())
+        y = max(8, anchor.y() - h - 4)
+        card.setGeometry(x, y, w, h)
+        card.show()
+        self._preview = card
+
+    def leave(self) -> None:
+        if self._preview is None:
+            return
+        card = self._preview
+        self._preview = None
+        if isValid(card):
+            card.hide()
+            card.deleteLater()
+
+
+def build_conf_tour_steps(conf_dia: "ConfDialog") -> list[TourStep]:
+    """Build the 6-step ConfDialog tour ending on descBtn's expanded replay-guide menu."""
+    cache_mock = _SiteStatusCacheMock(conf_dia)
+    adv_mock = _AdvExpandMock(conf_dia)
+    flyout_mock = _DescFlyoutPreviewMock(conf_dia)
+    return [
+        TourStep(
+            step_id="conf_log_doh",
+            icon=FIF.DOCUMENT,
+            title=_tour_text("conf_log_doh_title"),
+            body=_tour_text("conf_log_doh_body"),
+            preferred_placement="left",
+            target_resolver=lambda: (conf_dia.logPathBtn, conf_dia.dohBtn),
+        ),
+        TourStep(
+            step_id="conf_quick_toggles",
+            icon=FIF.FILTER,
+            title=_tour_text("conf_quick_toggles_title"),
+            body=_tour_text("conf_quick_toggles_body"),
+            preferred_placement="left",
+            on_enter=cache_mock.enter,
+            on_leave=cache_mock.leave,
+            target_resolver=lambda: (
+                conf_dia.isDeduplicate,
+                conf_dia.addUuid,
+                conf_dia.darkTheme,
+                conf_dia.clearSiteStatusBtn,
+            ),
+        ),
+        TourStep(
+            step_id="conf_post_clip",
+            icon=FIF.FOLDER_ADD,
+            title=_tour_text("conf_post_clip_title"),
+            body=_tour_text("conf_post_clip_body"),
+            preferred_placement="bottom",
+            target_resolver=lambda: (conf_dia.dledHandleBox, conf_dia.clipDbBtn),
+        ),
+        TourStep(
+            step_id="conf_adv",
+            icon=FIF.MORE,
+            title=_tour_text("conf_adv_title"),
+            body=_tour_text("conf_adv_body"),
+            preferred_placement="top",
+            on_enter=adv_mock.enter,
+            on_leave=adv_mock.leave,
+            target_resolver=lambda: conf_dia._adv_content,
+        ),
+        TourStep(
+            step_id="conf_bottom",
+            icon=FIF.SAVE,
+            title=_tour_text("conf_bottom_title"),
+            body=_tour_text("conf_bottom_body"),
+            preferred_placement="top",
+            target_resolver=lambda: (conf_dia.siteChoiceBtn, conf_dia.serverModeBtn, conf_dia.acceptBtn),
+        ),
+        TourStep(
+            step_id="conf_guide_replay",
+            icon=FIF.HELP,
+            title=_tour_text("conf_guide_replay_title"),
+            body=_tour_text("conf_guide_replay_body"),
+            preferred_placement="right",
+            on_enter=flyout_mock.enter,
+            on_leave=flyout_mock.leave,
+            target_resolver=lambda: (
+                (conf_dia.descBtn, flyout_mock.widget)
+                if flyout_mock.widget is not None
+                else conf_dia.descBtn
+            ),
+        ),
+    ]
+
+
+def _local_asset_url(rel_path: str) -> str:
+    return QUrl.fromLocalFile(str(ori_path.joinpath(rel_path))).toString()
+
+
+def _build_domain_rclick_demo_html(dark: bool) -> str:
+    if dark:
+        bg = "linear-gradient(135deg, #0b1120 0%, #111827 65%, #1e1b4b 100%)"
+        card_bg = "rgba(15, 23, 42, 0.92)"
+        card_border = "rgba(148, 163, 184, 0.22)"
+        title_fg = "#f8fafc"
+        sub_fg = "#94a3b8"
+        row_bg = "rgba(30, 41, 59, 0.72)"
+        row_fg = "#e2e8f0"
+        sel_bg = "#2563eb"
+        sel_fg = "#ffffff"
+        badge_bg = "rgba(99, 102, 241, 0.22)"
+        badge_fg = "#c7d2fe"
+        hint_fg = "#94a3b8"
+    else:
+        bg = "linear-gradient(135deg, #f8fafc 0%, #eef2ff 65%, #fff7ed 100%)"
+        card_bg = "rgba(255, 255, 255, 0.95)"
+        card_border = "rgba(15, 23, 42, 0.12)"
+        title_fg = "#0f172a"
+        sub_fg = "#475569"
+        row_bg = "#f1f5f9"
+        row_fg = "#1e293b"
+        sel_bg = "#2563eb"
+        sel_fg = "#ffffff"
+        badge_bg = "rgba(79, 70, 229, 0.10)"
+        badge_fg = "#4338ca"
+        hint_fg = "#64748b"
+
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>发布页域名演示</title>
+<style>
+*{{margin:0;padding:0;box-sizing:border-box}}
+body{{
+  min-height:100vh;background:{bg};
+  font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;
+  padding:46px 0 0 38px;color:{title_fg};
+}}
+.pub-card{{
+  width:416px;padding:20px 22px;border-radius:16px;
+  background:{card_bg};border:1px solid {card_border};
+  box-shadow:0 18px 40px rgba(15,23,42,0.16);
+}}
+.pub-badge{{
+  display:inline-block;padding:3px 10px;border-radius:999px;
+  background:{badge_bg};color:{badge_fg};
+  font-size:12px;font-weight:700;margin-bottom:10px;
+}}
+.pub-title{{font-size:18px;font-weight:700;margin-bottom:6px;}}
+.pub-sub{{font-size:12.5px;color:{sub_fg};margin-bottom:14px;line-height:1.5;}}
+.domain-list{{display:flex;flex-direction:column;gap:8px;}}
+.domain-row{{
+  padding:8px 12px;border-radius:8px;background:{row_bg};color:{row_fg};
+  font-family:Consolas,"Cascadia Code",monospace;font-size:13.5px;
+  display:flex;align-items:center;justify-content:space-between;
+}}
+.domain-row .selected-text{{
+  background:{sel_bg};color:{sel_fg};padding:2px 6px;border-radius:4px;
+  font-weight:600;letter-spacing:0.2px;
+}}
+.domain-tag{{font-size:11px;color:{sub_fg};font-family:"Microsoft YaHei UI",sans-serif;}}
+.pub-hint{{margin-top:14px;font-size:12px;color:{hint_fg};line-height:1.45;}}
+</style>
+</head>
+<body>
+  <section class="pub-card">
+    <span class="pub-badge">发布页演示 · 内地域名列表</span>
+    <h2 class="pub-title">最新可用内地域名</h2>
+    <p class="pub-sub">以下为演示用的发布页内容，实际请按当前站点的发布页为准：</p>
+    <div class="domain-list">
+      <div class="domain-row"><span class="selected-text">jm-cn1.example.com</span><span class="domain-tag">线路 1</span></div>
+      <div class="domain-row"><span class="selected-text">jm-cn2.example.com</span><span class="domain-tag">线路 2</span></div>
+      <div class="domain-row"><span>jm-cn3.example.com</span><span class="domain-tag">备用线路</span></div>
+    </div>
+    <p class="pub-hint">鼠标拖选蓝色区域中的 1 个或多个域名，再点鼠标右键触发批量测速。</p>
+  </section>
+</body>
+</html>"""
+
+
+class _BrowserTourMockSession:
+    """Manage mock preview/publish HTMLs and right-click preview card during BrowserWindow tour."""
+
+    _REMOTE_PUBLISH_GIF = "https://img.comicguispider.nyc.mn/file/1765221404809_publisher.gif"
+
+    def __init__(self, browser: "BrowserWindow"):
+        self._browser = browser
+        self._saved_url: QUrl | None = None
+        self._saved_address: str | None = None
+        self._saved_size: QSize | None = None
+        self._temp_files: list[pathlib.Path] = []
+        self._fix_path: pathlib.Path | None = None
+        self._publish_path: pathlib.Path | None = None
+        self._rclick_path: pathlib.Path | None = None
+        self._current_mode: str | None = None
+        self._rclick_preview: QFrame | None = None
+        self._cleaned = False
+
+    @property
+    def temp_files(self) -> tuple[pathlib.Path, ...]:
+        return tuple(self._temp_files)
+
+    @property
+    def rclick_preview(self) -> QFrame | None:
+        if self._rclick_preview is not None and isValid(self._rclick_preview):
+            return self._rclick_preview
+        return None
+
+    def _capture_baseline(self) -> None:
+        if self._saved_url is not None or not isValid(self._browser):
+            return
+        self._saved_url = QUrl(self._browser.view.url())
+        self._saved_address = self._browser.addressEdit.text()
+        self._saved_size = QSize(self._browser.size())
+
+    def _register_temp_file(self, path: pathlib.Path) -> pathlib.Path:
+        self._temp_files.append(path)
+        return path
+
+    def _load_local_html(self, path: pathlib.Path, mode: str) -> None:
+        if not isValid(self._browser):
+            return
+        if self._current_mode == mode and self._browser.view.url().toLocalFile() == str(path):
+            return
+        self._current_mode = mode
+        self._browser.view.load(QUrl.fromLocalFile(str(path)))
+
+    def show_fix_cards(self) -> None:
+        self._capture_baseline()
+        self.hide_rclick_preview()
+        if self._fix_path is None or not self._fix_path.exists():
+            card1 = El(None).create(
+                "tour_u1",
+                _local_asset_url("GUI/src/teach.png"),
+                "示例单本 · 勾选直下",
+                "#tour-u1",
+                pages="28P",
+                lang="中文",
+            ).replace(
+                '<input class="preview-checkbox-input" type="checkbox"',
+                '<input class="preview-checkbox-input" type="checkbox" checked',
+                1,
+            )
+            card2 = El(None).create(
+                "tour_u2",
+                _local_asset_url("GUI/src/ags/guide.png"),
+                "示例同人 · 精选画集",
+                "#tour-u2",
+                pages="42P",
+                lang="中文",
+            )
+            manga1 = El("manga").create(
+                "tour_l1",
+                _local_asset_url("docs/public/CGS-girl.png"),
+                "示例连载 · 异世界",
+                "#tour-l1",
+                meta=["最新: 第 12 话"],
+                meta_badges=["作者: 示例作者"],
+            )
+            manga2 = El("manga").create(
+                "tour_l2",
+                _local_asset_url("docs/public/cgs_sleep.png"),
+                "示例长篇 · 选话版",
+                "#tour-l2",
+                meta=["最新: 第 24 话"],
+                meta_badges=["作者: 示例作者"],
+            )
+            tf = PreviewByFixHtml.created_temp_html(
+                upper_html=f"{card1}\n{card2}",
+                lower_html=f"{manga1}\n{manga2}",
+            )
+            fix_path = pathlib.Path(str(tf))
+            fix_html = fix_path.read_text(encoding="utf-8").replace(
+                "</head>",
+                "<style>"
+                ".fix-preview-shell,.fix-preview-fragments{gap:0.65rem!important}"
+                ".fix-preview-fragment{gap:0.55rem!important;padding:0.75rem 0.9rem!important}"
+                ".book-card-cover{aspect-ratio:4/4.3!important}"
+                ".book-card-body{padding:0.6rem 0.75rem 0.55rem!important;gap:0.2rem!important}"
+                "</style></head>",
+                1,
+            )
+            fix_path.write_text(fix_html, encoding="utf-8")
+            self._fix_path = self._register_temp_file(fix_path)
+        self._load_local_html(self._fix_path, "fix")
+
+    def show_publish_page(self) -> None:
+        self._capture_baseline()
+        self.hide_rclick_preview()
+        if self._publish_path is None or not self._publish_path.exists():
+            tf = TmpFormatHtml.created_temp_html(
+                "publish",
+                bs_theme=bs_theme(),
+                __cached_domain__="jm-fast.example.com",
+                __user_publish_addr__="https://publish.example.com",
+                publish_candidates=[
+                    "https://publish.example.com",
+                    "https://publish-alt.example.com",
+                ],
+            )
+            pub_path = pathlib.Path(str(tf))
+            html_text = pub_path.read_text(encoding="utf-8").replace(
+                self._REMOTE_PUBLISH_GIF,
+                _local_asset_url("GUI/src/ags/guide.png"),
+            ).replace(
+                "</head>",
+                "<style>"
+                "body{align-items:flex-end!important;padding-bottom:26px!important}"
+                ".content-wrapper{padding:10px 20px!important}"
+                ".content-wrapper > * + *{margin-top:12px!important}"
+                ".image-container{max-height:215px!important;padding:8px!important}"
+                ".image-container img{max-height:198px!important}"
+                "</style></head>",
+                1,
+            )
+            pub_path.write_text(html_text, encoding="utf-8")
+            self._publish_path = self._register_temp_file(pub_path)
+        self._load_local_html(self._publish_path, "publish")
+
+    def show_domain_rclick(self) -> None:
+        self._capture_baseline()
+        if self._rclick_path is None or not self._rclick_path.exists():
+            temp_p.mkdir(exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                prefix="tourRclick", suffix=".html", delete=False, dir=temp_p
+            ) as fp:
+                fp.write(_build_domain_rclick_demo_html(isDarkTheme()).encode("utf-8"))
+                self._rclick_path = self._register_temp_file(pathlib.Path(fp.name))
+        self._load_local_html(self._rclick_path, "rclick")
+        self._show_rclick_preview()
+
+    def _show_rclick_preview(self) -> None:
+        if not isValid(self._browser):
+            return
+        if self._rclick_preview is not None and isValid(self._rclick_preview):
+            self._position_rclick_preview(self._rclick_preview)
+            self._rclick_preview.show()
+            return
+        dark = isDarkTheme()
+        card = QFrame(self._browser)
+        card.setObjectName("CgsTourPublishRClickPreview")
+        card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        bg = "#2c2c30" if dark else "#fcfcfd"
+        border = "rgba(255, 255, 255, 0.16)" if dark else "rgba(15, 23, 42, 0.16)"
+        text_color = "#f3f4f6" if dark else "#111827"
+        hover_bg = "rgba(59, 130, 246, 0.24)" if dark else "rgba(37, 99, 235, 0.11)"
+        hint_color = "#9ca3af" if dark else "#64748b"
+        card.setStyleSheet(
+            f"QFrame#CgsTourPublishRClickPreview {{"
+            f"  background: {bg}; border: 1px solid {border}; border-radius: 9px;"
+            f"}}"
+            f"QFrame#CgsTourPublishRClickRow {{"
+            f"  background: {hover_bg}; border-radius: 6px;"
+            f"}}"
+            f"QLabel#CgsTourPublishRClickLabel {{ color: {text_color}; font-size: 12.5px; font-weight: 600; }}"
+            f"QLabel#CgsTourPublishRClickHint {{ color: {hint_color}; font-size: 11px; }}"
+        )
+        vbox = QVBoxLayout(card)
+        vbox.setContentsMargins(6, 6, 6, 6)
+        vbox.setSpacing(4)
+
+        hint = QLabel("右键菜单", card)
+        hint.setObjectName("CgsTourPublishRClickHint")
+        hint.setContentsMargins(6, 0, 6, 0)
+        vbox.addWidget(hint)
+
+        row = QFrame(card)
+        row.setObjectName("CgsTourPublishRClickRow")
+        hbox = QHBoxLayout(row)
+        hbox.setContentsMargins(9, 6, 11, 6)
+        hbox.setSpacing(7)
+        ic = IconWidget(FIF.COMMAND_PROMPT, row)
+        ic.setFixedSize(14, 14)
+        lbl = BodyLabel("选中内地域名进行检测", row)
+        lbl.setObjectName("CgsTourPublishRClickLabel")
+        hbox.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
+        hbox.addWidget(lbl, 1, Qt.AlignmentFlag.AlignVCenter)
+        vbox.addWidget(row)
+
+        card.adjustSize()
+        self._position_rclick_preview(card)
+        card.show()
+        self._rclick_preview = card
+
+    def _position_rclick_preview(self, card: QFrame) -> None:
+        view_origin = self._browser.view.mapTo(self._browser, QPoint(0, 0))
+        w = card.sizeHint().width()
+        h = card.sizeHint().height()
+        x = view_origin.x() + 245
+        y = view_origin.y() + 225
+        card.setGeometry(x, y, w, h)
+
+    def hide_rclick_preview(self) -> None:
+        if self._rclick_preview is None:
+            return
+        card = self._rclick_preview
+        self._rclick_preview = None
+        if isValid(card):
+            card.hide()
+            card.deleteLater()
+
+    def cleanup(self, *, restore_view: bool = True) -> None:
+        self.hide_rclick_preview()
+        for fp in self._temp_files:
+            try:
+                if fp.exists():
+                    fp.unlink()
+            except OSError:
+                pass
+        self._temp_files.clear()
+        self._fix_path = None
+        self._publish_path = None
+        self._rclick_path = None
+        self._current_mode = None
+        if self._cleaned:
+            return
+        self._cleaned = True
+        if restore_view and isValid(self._browser) and self._saved_url is not None:
+            target_url = self._saved_url if (self._saved_url.isValid() and not self._saved_url.isEmpty()) else QUrl("about:blank")
+            self._browser.view.load(target_url)
+            if self._saved_address is not None:
+                self._browser.addressEdit.setText(self._saved_address)
+            if self._saved_size is not None and self._saved_size.isValid():
+                self._browser.resize(self._saved_size)
+
+
+def _browser_view_rect(browser: "BrowserWindow") -> QRect:
+    origin = browser.view.mapTo(browser, QPoint(0, 0))
+    return QRect(origin, browser.view.size())
+
+
+def _browser_fix_cards_rect(browser: "BrowserWindow") -> QRect:
+    vr = _browser_view_rect(browser)
+    left = vr.left() + max(24, int(vr.width() * 0.045))
+    width = min(440, max(320, int(vr.width() * 0.42)))
+    top = vr.top() + 8
+    height = max(240, vr.height() - 16)
+    return QRect(left, top, width, height)
+
+
+def _browser_domain_bars_rect(browser: "BrowserWindow") -> QRect:
+    vr = _browser_view_rect(browser)
+    pad_x = max(28, int(vr.width() * 0.04))
+    left = vr.left() + pad_x
+    width = max(480, vr.width() - 2 * pad_x)
+    top = vr.top() + int(vr.height() * 0.48)
+    height = max(220, vr.bottom() - top - 16)
+    return QRect(left, top, width, height)
+
+
+def _browser_domain_rclick_rect(browser: "BrowserWindow", session: _BrowserTourMockSession) -> QRect:
+    vr = _browser_view_rect(browser)
+    base = QRect(vr.left() + 30, vr.top() + 38, 434, 305)
+    preview = session.rclick_preview
+    if preview is not None and preview.isVisible():
+        return base.united(preview.geometry())
+    return base
+
+
+def build_browser_tour_steps(
+    browser: "BrowserWindow",
+    *,
+    session: _BrowserTourMockSession | None = None,
+) -> list[TourStep]:
+    """Build the 5-step BrowserWindow tour with live fixHtml + 2-step domain manager previews."""
+    sess = session or _BrowserTourMockSession(browser)
+    return [
+        TourStep(
+            step_id="browser_toolbar",
+            icon=FIF.GLOBE,
+            title=_tour_text("browser_toolbar_title"),
+            body=_tour_text("browser_toolbar_body"),
+            preferred_placement="bottom",
+            on_enter=sess.show_fix_cards,
+            target_resolver=lambda: (
+                browser.topHintBox,
+                browser.homeBtn,
+                browser.backBtn,
+                browser.forwardBtn,
+                browser.refreshBtn,
+                browser.addressEdit,
+                browser.zoomInBtn,
+                browser.zoomOutBtn,
+            ),
+        ),
+        TourStep(
+            step_id="browser_fix_cards",
+            icon=FIF.TILES,
+            title=_tour_text("browser_fix_cards_title"),
+            body=_tour_text("browser_fix_cards_body"),
+            preferred_placement="right",
+            on_enter=sess.show_fix_cards,
+            target_resolver=lambda: _browser_fix_cards_rect(browser),
+        ),
+        TourStep(
+            step_id="browser_actions",
+            icon=FIF.DOWNLOAD,
+            title=_tour_text("browser_actions_title"),
+            body=_tour_text("browser_actions_body"),
+            preferred_placement="bottom",
+            on_enter=sess.show_fix_cards,
+            target_resolver=lambda: (
+                browser.copyBtn,
+                browser.ensureBtn,
+                browser.closeBtn,
+            ),
+        ),
+        TourStep(
+            step_id="browser_domain_page",
+            icon=FIF.LINK,
+            title=_tour_text("browser_domain_page_title"),
+            body=_tour_text("browser_domain_page_body"),
+            preferred_placement="top",
+            on_enter=sess.show_publish_page,
+            target_resolver=lambda: _browser_domain_bars_rect(browser),
+        ),
+        TourStep(
+            step_id="browser_domain_rclick",
+            icon=FIF.COMMAND_PROMPT,
+            title=_tour_text("browser_domain_rclick_title"),
+            body=_tour_text("browser_domain_rclick_body"),
+            preferred_placement="right",
+            on_enter=sess.show_domain_rclick,
+            on_leave=sess.hide_rclick_preview,
+            target_resolver=lambda: _browser_domain_rclick_rect(browser, sess),
+        ),
+    ]
+
+
+def _create_mock_hitomi_db() -> pathlib.Path:
+    """Create a disposable sqlite DB with realistic tag rows for hitomiTool tour preview."""
+    temp_p.mkdir(exist_ok=True)
+    with tempfile.NamedTemporaryFile(prefix="tourHitomi", suffix=".db", delete=False, dir=temp_p) as fp:
+        db_path = pathlib.Path(fp.name)
+    sample_tables = {
+        "alltags-123": (
+            ("female:schoolgirl uniform", "female:schoolgirl_uniform", 48210),
+            ("translated", "translated", 125430),
+            ("full color", "full_color", 61320),
+            ("anthology", "anthology", 19450),
+            ("story arc", "story_arc", 32780),
+        ),
+        "allartists-123": (
+            ("demo artist", "demo_artist", 128),
+            ("sample circle", "sample_circle", 86),
+        ),
+        "allseries-123": (
+            ("original", "original", 98420),
+            ("demo series", "demo_series", 3420),
+        ),
+        "allcharacters-123": (
+            ("demo heroine", "demo_heroine", 1640),
+        ),
+    }
+    conn = sqlite3.connect(db_path)
+    try:
+        cur = conn.cursor()
+        for table, rows in sample_tables.items():
+            cur.execute(f"CREATE TABLE `{table}` (content TEXT, url_key TEXT, num INTEGER)")
+            cur.executemany(f"INSERT INTO `{table}` VALUES (?, ?, ?)", rows)
+        conn.commit()
+    finally:
+        conn.close()
+    return db_path
+
+
+class _ToolWorkspaceTourMockSession:
+    """Manage reversible mock states across ToolWorkspaceWindow's 6 active interfaces."""
+
+    def __init__(self, workspace: "ToolWorkspaceWindow"):
+        self._win = workspace
+        self._saved_route_key: str | None = None
+        self._rv_mocked = False
+        self._rv_prev_source: t.Any = None
+        self._rv_flyout: QFrame | None = None
+        self._added_as = False
+        self._ags_mocked_rows = False
+        self._added_hitomi = False
+        self._hitomi_db_path: pathlib.Path | None = None
+        self._saved_hitomi_order: dict[str, t.Any] | None = None
+        self._saved_sub_side: bool | None = None
+        self._saved_sauce_visible: bool | None = None
+        self._cleaned = False
+
+    @property
+    def rv_flyout(self) -> QFrame | None:
+        if self._rv_flyout is not None and isValid(self._rv_flyout):
+            return self._rv_flyout
+        return None
+
+    @property
+    def hitomi_db_path(self) -> pathlib.Path | None:
+        return self._hitomi_db_path
+
+    def _capture_initial_route(self) -> None:
+        if self._saved_route_key is not None or not isValid(self._win):
+            return
+        curr = self._win.stackedWidget.currentWidget()
+        self._saved_route_key = curr.objectName() if curr is not None else "rvInterface"
+
+    def _switch_to(self, widget) -> None:
+        if widget is None or not isValid(self._win) or not isValid(widget):
+            return
+        _activate_widget_layouts(self._win.pivot, self._win.header_shell)
+        self._win.stackedWidget.setCurrentWidget(widget)
+        route = widget.objectName()
+        if route in self._win.pivot.items:
+            self._win.pivot.setCurrentItem(route)
+            if hasattr(self._win.pivot, "_adjustIndicatorPos"):
+                self._win.pivot._adjustIndicatorPos()
+            self._win.pivot.update()
+        _activate_widget_layouts(widget, self._win.stackedWidget, self._win)
+
+    def ensure_all_mock_tabs(self) -> None:
+        """Mount conditional aggrSearch & hitomiTool tabs up front so pivot overview shows all 6."""
+        self._capture_initial_route()
+        if self._win.as_interface is None:
+            self._win.ensure_ags_page()
+            self._added_as = True
+        if self._win.hitomi_interface is None:
+            db_path = _create_mock_hitomi_db()
+            self._hitomi_db_path = db_path
+            from GUI.tools.hitomi.interface import HitomiInterface
+            ht = HitomiInterface(
+                self._win.gui,
+                self._win.stackedWidget,
+                host_window=self._win,
+                db_path=db_path,
+                load_saved_state=False,
+            )
+            self._win.hitomi_interface = ht
+            self._win._add_pivot_page(ht, "hitomiTool")
+            self._added_hitomi = True
+        _activate_widget_layouts(self._win.header_shell, self._win)
+
+    def prepare_pivot(self) -> None:
+        self.ensure_all_mock_tabs()
+        self.hide_rv_search_flyout()
+        self.prepare_rv()
+
+    def prepare_rv(self) -> None:
+        self._capture_initial_route()
+        self.hide_rv_search_flyout()
+        rv = self._win.rv_interface
+        self._switch_to(rv)
+        need_mock = (
+            rv.table_fv is None
+            or rv.table_fv.tableView.model() is None
+            or rv.table_fv.tableView.model().rowCount() == 0
+        )
+        if need_mock and not self._rv_mocked:
+            from utils.redViewer_tools import BookShow, ShowIndex
+            self._rv_prev_source = rv._table_source
+            demo_books = {
+                "[示例作者] 异世界漫游录": BookShow("[示例作者] 异世界漫游录", show_max="第 10 话", dl_max="第 12 话"),
+                "[示例社团] 星辰旅记": BookShow("[示例社团] 星辰旅记", show_max="第 5 话", dl_max="第 8 话"),
+                "精选短篇集 · 典藏版": BookShow("精选短篇集 · 典藏版", show_max="完结", dl_max="完结"),
+            }
+            mock_index = ShowIndex(
+                context=None,
+                books=demo_books,
+                artist_map={},
+                series_map={},
+                meta_map={},
+            )
+            rv._rebuild_table(mock_index)
+            self._rv_mocked = True
+        if rv.table_fv is not None and rv.table_fv.tableView.model().rowCount() > 0:
+            rv.table_fv.tableView.selectRow(0)
+            rv.table_fv._apply_column_widths()
+        _activate_widget_layouts(rv.table_fv, rv.table_host, rv, self._win)
+
+    def show_rv_search_flyout(self) -> None:
+        self.prepare_rv()
+        rv = self._win.rv_interface
+        if rv.table_fv is None or not isValid(rv.table_fv):
+            return
+        if self._rv_flyout is not None and isValid(self._rv_flyout):
+            self._position_rv_flyout(self._rv_flyout, rv.table_fv.searchBtn)
+            self._rv_flyout.show()
+            return
+        dark = isDarkTheme()
+        card = QFrame(self._win)
+        card.setObjectName("CgsTourRvSearchFlyoutPreview")
+        card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        bg = "#2c2c30" if dark else "#fcfcfd"
+        border = "rgba(255, 255, 255, 0.16)" if dark else "rgba(15, 23, 42, 0.16)"
+        text_color = "#f3f4f6" if dark else "#111827"
+        hover_bg = "rgba(59, 130, 246, 0.24)" if dark else "rgba(37, 99, 235, 0.10)"
+        card.setStyleSheet(
+            f"QFrame#CgsTourRvSearchFlyoutPreview {{"
+            f"  background: {bg}; border: 1px solid {border}; border-radius: 8px;"
+            f"}}"
+            f"QFrame#CgsTourRvSearchFlyoutRow {{"
+            f"  background: {hover_bg}; border-radius: 5px;"
+            f"}}"
+            f"QLabel#CgsTourRvSearchFlyoutLabel {{ color: {text_color}; font-size: 12px; }}"
+        )
+        vbox = QVBoxLayout(card)
+        vbox.setContentsMargins(5, 5, 5, 5)
+        vbox.setSpacing(2)
+        for idx, (ico, label) in enumerate((
+            (FIF.PEOPLE, "作者"),
+            (FIF.TAG, "汉化组"),
+            (FIF.BOOK_SHELF, "系列名"),
+            (FIF.GLOBE, "在 rv 中打开"),
+        )):
+            row = QFrame(card)
+            if idx == 0:
+                row.setObjectName("CgsTourRvSearchFlyoutRow")
+            hbox = QHBoxLayout(row)
+            hbox.setContentsMargins(8, 4, 10, 4)
+            hbox.setSpacing(6)
+            ic = IconWidget(ico, row)
+            ic.setFixedSize(13, 13)
+            lbl = BodyLabel(label, row)
+            lbl.setObjectName("CgsTourRvSearchFlyoutLabel")
+            hbox.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
+            hbox.addWidget(lbl, 1, Qt.AlignmentFlag.AlignVCenter)
+            vbox.addWidget(row)
+        card.adjustSize()
+        self._position_rv_flyout(card, rv.table_fv.searchBtn)
+        card.show()
+        self._rv_flyout = card
+
+    def _position_rv_flyout(self, card: QFrame, search_btn) -> None:
+        anchor = search_btn.mapTo(self._win, QPoint(0, 0))
+        w = max(card.sizeHint().width(), 126)
+        h = card.sizeHint().height()
+        right_edge = anchor.x() + search_btn.width()
+        x = max(12, min(right_edge - w, self._win.width() - w - 12))
+        y = max(12, anchor.y() - h - 4)
+        card.setGeometry(x, y, w, h)
+
+    def hide_rv_search_flyout(self) -> None:
+        if self._rv_flyout is None:
+            return
+        card = self._rv_flyout
+        self._rv_flyout = None
+        if isValid(card):
+            card.hide()
+            card.deleteLater()
+
+    def prepare_ags(self, *, with_mock_rows: bool = False) -> None:
+        self.ensure_all_mock_tabs()
+        self.hide_rv_search_flyout()
+        ags = self._win.as_interface
+        self._switch_to(ags)
+        if with_mock_rows and not ags.selection_widgets:
+            ags.set_select(lambda _text: [
+                "[示例作者] 精选短篇集",
+                "异世界漫游录",
+                "星辰旅记",
+            ])
+            self._ags_mocked_rows = True
+        _activate_widget_layouts(ags, self._win)
+
+    def prepare_hitomi(self) -> None:
+        self.ensure_all_mock_tabs()
+        self.hide_rv_search_flyout()
+        self.hide_hitomi_orderby()
+        ht = self._win.hitomi_interface
+        self._switch_to(ht)
+        if ht is not None and ht.entry_table.model() is not None and ht.entry_table.model().rowCount() > 0:
+            if not ht.entry_table.selectionModel().hasSelection():
+                first = ht.entry_table.model().index(0, 0)
+                ht.entry_table.setCurrentIndex(first)
+                ht._on_entry_clicked(first)
+        _activate_widget_layouts(ht, self._win)
+
+    def show_hitomi_orderby(self) -> None:
+        """Temporarily toggle Hitomi's hidden sort bar (date / popular) open for tour preview."""
+        self.prepare_hitomi()
+        ht = self._win.hitomi_interface
+        if ht is None or not isValid(ht):
+            return
+        if self._saved_hitomi_order is None:
+            self._saved_hitomi_order = {
+                "checked": ht.orderbyBtn.isChecked(),
+                "orderby": ht.orderby.current,
+                "popular_key": ht.orderbyKeyPopular.current,
+            }
+        if not ht.orderbyBtn.isChecked():
+            ht.orderbyBtn.setChecked(True)
+            ht.toggle_orderby()
+        ht.orderby.set_current("popular")
+        ht.orderbyKeyPopular.set_current("today")
+        _activate_widget_layouts(ht.orderby, ht.orderbyKeyPopular, ht.filter_card, ht, self._win)
+        for seg_group in (ht.orderby, ht.orderbyKeyPopular):
+            seg = getattr(seg_group, "seg", None)
+            if seg is not None and hasattr(seg, "_adjustIndicatorPos"):
+                seg._adjustIndicatorPos()
+                seg.update()
+
+    def hide_hitomi_orderby(self) -> None:
+        if self._saved_hitomi_order is None:
+            return
+        saved = self._saved_hitomi_order
+        self._saved_hitomi_order = None
+        ht = getattr(self._win, "hitomi_interface", None)
+        if ht is None or not isValid(ht):
+            return
+        ht.orderby.set_current(saved["orderby"])
+        ht.orderbyKeyPopular.set_current(saved["popular_key"])
+        if ht.orderbyBtn.isChecked() != saved["checked"]:
+            ht.orderbyBtn.setChecked(saved["checked"])
+            ht.toggle_orderby()
+        _activate_widget_layouts(ht.filter_card, ht, self._win)
+
+    def prepare_subscribe(self, *, ensure_side_panel: bool = False) -> None:
+        self._capture_initial_route()
+        self.hide_rv_search_flyout()
+        sub = self._win._ensure_lazy_page("subscribeInterface")
+        self._switch_to(sub)
+        if ensure_side_panel and not sub._side_panel_expanded:
+            if self._saved_sub_side is None:
+                self._saved_sub_side = False
+            sub._side_panel_expanded = True
+            sub.side_panel.setVisible(True)
+        _activate_widget_layouts(sub, self._win)
+
+    def prepare_webdav(self) -> None:
+        self._capture_initial_route()
+        self.hide_rv_search_flyout()
+        wd = self._win._ensure_lazy_page("webdavInterface")
+        self._switch_to(wd)
+        _activate_widget_layouts(wd, self._win)
+
+    def prepare_addons(self, *, show_sauce: bool = False) -> None:
+        self._capture_initial_route()
+        self.hide_rv_search_flyout()
+        addons = self._win.addons_interface
+        self._switch_to(addons)
+        addons._ensure_cells()
+        if show_sauce and not addons._sauce_visible:
+            if self._saved_sauce_visible is None:
+                self._saved_sauce_visible = False
+            addons.set_sauce_visible(True)
+        # Newly constructed children of an already-visible grid_host stay hidden until shown;
+        # show them synchronously so FlowLayout places all cells before spotlight resolution.
+        for cell in (addons.rvCell, addons.acggrCell, addons.mgrCell, *addons.customCells):
+            if cell is not None and isValid(cell):
+                cell.show()
+        if addons.sauceCell is not None and isValid(addons.sauceCell):
+            addons.sauceCell.setVisible(addons._sauce_visible)
+        vp_w = addons.grid_scroll.viewport().width()
+        if vp_w <= 1:
+            vp_w = max(1, self._win.width() - 28)
+        target_h = max(addons.grid_scroll.viewport().height(), addons.grid_flow.heightForWidth(vp_w))
+        addons.grid_host.resize(vp_w, target_h)
+        addons._sync_grid_height()
+        addons.grid_flow.setGeometry(addons.grid_host.rect())
+        addons.grid_flow.activate()
+        _activate_widget_layouts(addons.grid_host, addons, self._win)
+
+    def cleanup(self, *, restore_page: bool = True) -> None:
+        self.hide_rv_search_flyout()
+        self.hide_hitomi_orderby()
+        if self._cleaned:
+            return
+        self._cleaned = True
+        win_valid = isValid(self._win)
+
+        if win_valid and self._saved_sauce_visible is not None:
+            addons = getattr(self._win, "addons_interface", None)
+            if addons is not None and isValid(addons):
+                addons.set_sauce_visible(self._saved_sauce_visible)
+            self._saved_sauce_visible = None
+
+        if win_valid and self._saved_sub_side is not None:
+            sub = getattr(self._win, "subscribe_interface", None)
+            if sub is not None and isValid(sub):
+                sub._side_panel_expanded = self._saved_sub_side
+                sub.side_panel.setVisible(self._saved_sub_side)
+            self._saved_sub_side = None
+
+        if win_valid and self._rv_mocked:
+            rv = getattr(self._win, "rv_interface", None)
+            if rv is not None and isValid(rv):
+                if self._rv_prev_source is not None:
+                    rv._rebuild_table(self._rv_prev_source)
+                else:
+                    rv._clear_table()
+            self._rv_mocked = False
+            self._rv_prev_source = None
+
+        if win_valid and self._ags_mocked_rows and not self._added_as:
+            ags = getattr(self._win, "as_interface", None)
+            if ags is not None and isValid(ags):
+                ags.selection_widgets = []
+                ags.runBtn.setDisabled(True)
+                ags.pic_mgr.set_guide()
+            self._ags_mocked_rows = False
+
+        # Switch away before removing temporary mock tabs/pages
+        if win_valid:
+            fallback = self._win.rv_interface
+            if restore_page and self._saved_route_key:
+                for i in range(self._win.stackedWidget.count()):
+                    w = self._win.stackedWidget.widget(i)
+                    if w is not None and w.objectName() == self._saved_route_key:
+                        if not (self._added_as and self._saved_route_key == "asInterface") and not (
+                            self._added_hitomi and self._saved_route_key == "htInterface"
+                        ):
+                            fallback = w
+                            break
+            if fallback is not None and isValid(fallback):
+                self._switch_to(fallback)
+
+        if win_valid and self._added_as:
+            ags = getattr(self._win, "as_interface", None)
+            self._win.as_interface = None
+            if ags is not None and isValid(ags):
+                self._win.stackedWidget.removeWidget(ags)
+                ags.hide()
+                ags.deleteLater()
+            if "asInterface" in self._win.pivot.items:
+                self._win.pivot.removeWidget("asInterface")
+            self._added_as = False
+            self._ags_mocked_rows = False
+
+        if win_valid and self._added_hitomi:
+            ht = getattr(self._win, "hitomi_interface", None)
+            self._win.hitomi_interface = None
+            if ht is not None and isValid(ht):
+                try:
+                    ht.dispose()
+                except Exception:
+                    pass
+                self._win.stackedWidget.removeWidget(ht)
+                ht.hide()
+                ht.deleteLater()
+            if "htInterface" in self._win.pivot.items:
+                self._win.pivot.removeWidget("htInterface")
+            self._added_hitomi = False
+
+        if self._hitomi_db_path is not None:
+            try:
+                if self._hitomi_db_path.exists():
+                    self._hitomi_db_path.unlink()
+            except OSError:
+                pass
+            self._hitomi_db_path = None
+
+
+def _widget_rect_in(host, widget) -> QRect | None:
+    if widget is None or not isValid(widget) or not widget.isVisible():
+        return None
+    size = widget.size()
+    if size.width() <= 0 or size.height() <= 0:
+        return None
+    return QRect(widget.mapTo(host, QPoint(0, 0)), size)
+
+
+def _tool_rv_table_target(win: "ToolWorkspaceWindow"):
+    rv = win.rv_interface
+    targets: list[t.Any] = [rv.scanBtn]
+    if rv.table_fv is not None and isValid(rv.table_fv):
+        tr = _widget_rect_in(win, rv.table_fv.tableView)
+        if tr is not None:
+            targets.append(QRect(tr.left(), tr.top(), tr.width(), min(195, tr.height())))
+    return tuple(targets)
+
+
+def _tool_rv_search_target(win: "ToolWorkspaceWindow", session: _ToolWorkspaceTourMockSession):
+    rv = win.rv_interface
+    if rv.table_fv is None or not isValid(rv.table_fv):
+        return rv
+    targets: list[t.Any] = [rv.table_fv.delBtn, rv.table_fv.filterEdit, rv.table_fv.searchBtn]
+    if session.rv_flyout is not None:
+        targets.append(session.rv_flyout)
+    return tuple(targets)
+
+
+def _tool_ags_sources_target(win: "ToolWorkspaceWindow"):
+    ags = win.as_interface
+    if ags is None or not isValid(ags):
+        return win.stackedWidget
+    targets: list[t.Any] = [ags.fileLayout.fileSet, ags.fileLayout.fromFileBtn, ags.methodSplitBtn]
+    clip_lay = getattr(ags, "clipLayout", None)
+    if clip_lay is not None:
+        targets.extend((clip_lay.clipNumSpinBox, clip_lay.fromClipBtn))
+    doc_btn = getattr(ags, "agsDocBtn", None)
+    if doc_btn is not None and doc_btn.isVisible():
+        targets.append(doc_btn)
+    ext_btn = getattr(ags, "extendBtn", None)
+    if ext_btn is not None and ext_btn.isVisible():
+        targets.append(ext_btn)
+    return tuple(targets)
+
+
+def _tool_ags_queue_target(win: "ToolWorkspaceWindow"):
+    ags = win.as_interface
+    if ags is None or not isValid(ags):
+        return win.stackedWidget
+    sr = _widget_rect_in(win, ags.selectScrollingRegion)
+    if sr is None:
+        return ags.runBtn
+    return QRect(sr.left(), sr.top(), sr.width(), min(200, sr.height()))
+
+
+def _tool_hitomi_filter_target(win: "ToolWorkspaceWindow"):
+    ht = win.hitomi_interface
+    if ht is None or not isValid(ht):
+        return win.stackedWidget
+    targets: list[t.Any] = [ht.filter_card]
+    tr = _widget_rect_in(win, ht.entry_table)
+    if tr is not None:
+        slice_h = min(230, max(150, int(win.height() * 0.30)))
+        targets.append(QRect(tr.left(), tr.top(), tr.width(), min(slice_h, tr.height())))
+    return tuple(targets)
+
+
+def _tool_hitomi_orderby_target(win: "ToolWorkspaceWindow"):
+    ht = win.hitomi_interface
+    if ht is None or not isValid(ht):
+        return win.stackedWidget
+    targets = [
+        w for w in (ht.removeBtn, ht.orderbyBtn, ht.orderby, ht.orderbyKeyDate, ht.orderbyKeyPopular)
+        if w is not None and isValid(w) and w.isVisible()
+    ]
+    return tuple(targets) if targets else ht.filter_card
+
+
+def _tool_sub_side_target(win: "ToolWorkspaceWindow"):
+    sub = win.subscribe_interface
+    if sub is None or not isValid(sub):
+        return win.stackedWidget
+    sr = _widget_rect_in(win, sub.side_panel)
+    if sr is None:
+        return sub.header_shell
+    slice_h = min(380, max(240, int(win.height() * 0.50)))
+    return QRect(sr.left(), sr.top(), sr.width(), min(slice_h, sr.height()))
+
+
+def _tool_addons_builtin_target(win: "ToolWorkspaceWindow"):
+    addons = win.addons_interface
+    targets = [
+        w for w in (addons.rvCell, addons.acggrCell, addons.sauceCell)
+        if w is not None and isValid(w) and w.isVisible()
+    ]
+    return tuple(targets) if targets else addons
+
+
+def build_tool_tour_steps(
+    workspace: "ToolWorkspaceWindow",
+    *,
+    session: _ToolWorkspaceTourMockSession | None = None,
+) -> list[TourStep]:
+    """Build the 14-step ToolWorkspaceWindow tour (1 pivot + 2~3 steps per active interface)."""
+    sess = session or _ToolWorkspaceTourMockSession(workspace)
+    return [
+        TourStep(
+            step_id="tool_pivot",
+            icon=FIF.APPLICATION,
+            title=_tour_text("tool_pivot_title"),
+            body=_tour_text("tool_pivot_body"),
+            preferred_placement="bottom",
+            on_enter=sess.prepare_pivot,
+            target_resolver=lambda: workspace.header_shell,
+        ),
+        TourStep(
+            step_id="tool_rv_table",
+            icon=FIF.BOOK_SHELF,
+            title=_tour_text("tool_rv_table_title"),
+            body=_tour_text("tool_rv_table_body"),
+            preferred_placement="bottom",
+            on_enter=sess.prepare_rv,
+            target_resolver=lambda: _tool_rv_table_target(workspace),
+        ),
+        TourStep(
+            step_id="tool_rv_search",
+            icon=FIF.SEARCH,
+            title=_tour_text("tool_rv_search_title"),
+            body=_tour_text("tool_rv_search_body"),
+            preferred_placement="top",
+            on_enter=sess.show_rv_search_flyout,
+            on_leave=sess.hide_rv_search_flyout,
+            target_resolver=lambda: _tool_rv_search_target(workspace, sess),
+        ),
+        TourStep(
+            step_id="tool_ags_sources",
+            icon=FIF.FOLDER,
+            title=_tour_text("tool_ags_sources_title"),
+            body=_tour_text("tool_ags_sources_body"),
+            preferred_placement="bottom",
+            on_enter=lambda: sess.prepare_ags(with_mock_rows=True),
+            target_resolver=lambda: _tool_ags_sources_target(workspace),
+        ),
+        TourStep(
+            step_id="tool_ags_queue",
+            icon=FIF.PLAY,
+            title=_tour_text("tool_ags_queue_title"),
+            body=_tour_text("tool_ags_queue_body"),
+            preferred_placement="bottom",
+            on_enter=lambda: sess.prepare_ags(with_mock_rows=True),
+            target_resolver=lambda: _tool_ags_queue_target(workspace),
+        ),
+        TourStep(
+            step_id="tool_hitomi_filter",
+            icon=FIF.TAG,
+            title=_tour_text("tool_hitomi_filter_title"),
+            body=_tour_text("tool_hitomi_filter_body"),
+            preferred_placement="bottom",
+            on_enter=sess.prepare_hitomi,
+            target_resolver=lambda: _tool_hitomi_filter_target(workspace),
+        ),
+        TourStep(
+            step_id="tool_hitomi_orderby",
+            icon=FIF.SCROLL,
+            title=_tour_text("tool_hitomi_orderby_title"),
+            body=_tour_text("tool_hitomi_orderby_body"),
+            preferred_placement="bottom",
+            on_enter=sess.show_hitomi_orderby,
+            on_leave=sess.hide_hitomi_orderby,
+            target_resolver=lambda: _tool_hitomi_orderby_target(workspace),
+        ),
+        TourStep(
+            step_id="tool_hitomi_action",
+            icon=FIF.SEND,
+            title=_tour_text("tool_hitomi_action_title"),
+            body=_tour_text("tool_hitomi_action_body"),
+            preferred_placement="top",
+            on_enter=sess.prepare_hitomi,
+            target_resolver=lambda: (
+                workspace.hitomi_interface.action_bar
+                if workspace.hitomi_interface is not None
+                else workspace.stackedWidget
+            ),
+        ),
+        TourStep(
+            step_id="tool_sub_header",
+            icon=FIF.HEART,
+            title=_tour_text("tool_sub_header_title"),
+            body=_tour_text("tool_sub_header_body"),
+            preferred_placement="bottom",
+            on_enter=lambda: sess.prepare_subscribe(ensure_side_panel=False),
+            target_resolver=lambda: (
+                workspace.subscribe_interface.header_shell
+                if workspace.subscribe_interface is not None
+                else workspace.stackedWidget
+            ),
+        ),
+        TourStep(
+            step_id="tool_sub_side",
+            icon=FIF.DATE_TIME,
+            title=_tour_text("tool_sub_side_title"),
+            body=_tour_text("tool_sub_side_body"),
+            preferred_placement="bottom",
+            on_enter=lambda: sess.prepare_subscribe(ensure_side_panel=True),
+            target_resolver=lambda: _tool_sub_side_target(workspace),
+        ),
+        TourStep(
+            step_id="tool_webdav_conn",
+            icon=FIF.CLOUD,
+            title=_tour_text("tool_webdav_conn_title"),
+            body=_tour_text("tool_webdav_conn_body"),
+            preferred_placement="bottom",
+            on_enter=sess.prepare_webdav,
+            target_resolver=lambda: (
+                workspace.webdav_interface.settings.parentWidget()
+                if workspace.webdav_interface is not None
+                else workspace.stackedWidget
+            ),
+        ),
+        TourStep(
+            step_id="tool_webdav_push",
+            icon=FIF.HISTORY,
+            title=_tour_text("tool_webdav_push_title"),
+            body=_tour_text("tool_webdav_push_body"),
+            preferred_placement="top",
+            on_enter=sess.prepare_webdav,
+            target_resolver=lambda: (
+                workspace.webdav_interface.action_bar
+                if workspace.webdav_interface is not None
+                else workspace.stackedWidget
+            ),
+        ),
+        TourStep(
+            step_id="tool_addons_builtin",
+            icon=FIF.TILES,
+            title=_tour_text("tool_addons_builtin_title"),
+            body=_tour_text("tool_addons_builtin_body"),
+            preferred_placement="bottom",
+            on_enter=lambda: sess.prepare_addons(show_sauce=True),
+            target_resolver=lambda: _tool_addons_builtin_target(workspace),
+        ),
+        TourStep(
+            step_id="tool_addons_mgr",
+            icon=FIF.ADD,
+            title=_tour_text("tool_addons_mgr_title"),
+            body=_tour_text("tool_addons_mgr_body"),
+            preferred_placement="bottom",
+            on_enter=lambda: sess.prepare_addons(show_sauce=True),
+            target_resolver=lambda: (
+                workspace.addons_interface.mgrCell
+                if workspace.addons_interface.mgrCell is not None
+                else workspace.addons_interface
+            ),
+        ),
+    ]

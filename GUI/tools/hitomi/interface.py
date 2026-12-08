@@ -167,7 +167,7 @@ class _ElidedLabel(SubtitleLabel):
 class HitomiInterface(QWidget):
     """hitomiTool pivot 页（objectName ``htInterface``）。"""
 
-    def __init__(self, gui, parent=None, *, host_window=None):
+    def __init__(self, gui, parent=None, *, host_window=None, db_path=None, load_saved_state: bool = True):
         super().__init__(parent)
         self.gui = gui
         # 必须先于 init_ui：init_ui → set_globe_menu / update_entries 链路在构造阶段就会读 _selected_tag。
@@ -177,14 +177,15 @@ class HitomiInterface(QWidget):
         self.order_flag = False
         self.tmp_map = {}
         self.output_mgr = self.OutputMgr(self)
-        self.conn = sqlite3.connect(HITOMI_DB_PATH)
+        self.conn = sqlite3.connect(db_path if db_path is not None else HITOMI_DB_PATH)
         self.setObjectName("htInterface")
         # 动作后关窗宿主：send 完关闭工作区壳。
         self.host_window = host_window or parent
         self.init_ui()
         self.set_dataset()
         self.update_entries()
-        self._apply_saved_state()
+        if load_saved_state:
+            self._apply_saved_state()
 
     # ------------------------------------------------------------------ ui
 

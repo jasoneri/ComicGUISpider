@@ -73,6 +73,10 @@ class CgsConfig(QConfig):
     hitomiUiState = ConfigItem("Hitomi", "UiState", {}, restart=False)
     # 站点预处理成功结论缓存（6 小时时隙）：{site_key: {"ok": bool, "slot": int, ...}}。
     preprocessVerdicts = ConfigItem("Preprocess", "Verdicts", {}, restart=False)
+    mainTourCompletedVersion = ConfigItem("Tour", "MainCompletedVersion", 0, restart=False)
+    confTourCompletedVersion = ConfigItem("Tour", "ConfCompletedVersion", 0, restart=False)
+    browserTourCompletedVersion = ConfigItem("Tour", "BrowserCompletedVersion", 0, restart=False)
+    toolTourCompletedVersion = ConfigItem("Tour", "ToolCompletedVersion", 0, restart=False)
     doh: "CgsConfig.DoH"
     search: "CgsConfig.Search"
     site_choices: "CgsConfig.SiteChoices"
