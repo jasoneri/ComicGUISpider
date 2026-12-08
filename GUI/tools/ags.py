@@ -11,7 +11,7 @@ from qfluentwidgets import (
     VBoxLayout, PrimaryPushButton, PushButton, PrimaryToolButton,
     SmoothScrollArea,TeachingTip,TeachingTipTailPosition,
     FluentIcon as FIF, InfoBarIcon, InfoBarPosition,
-    LineEdit, SearchLineEdit, TransparentToggleToolButton, TransparentToolButton, ImageLabel,
+    LineEdit, SearchLineEdit, HorizontalSeparator, TransparentToggleToolButton, TransparentToolButton, ImageLabel,
     ToolTipFilter, ToolTipPosition, BodyLabel, CompactSpinBox, SplitPushButton,
     RoundMenu, Action
 )
@@ -49,6 +49,7 @@ class PicMgr:
         self._clear_widgets()
 
     def set_empty(self):
+        self.view._set_filter_visible(False)
         cfg = DisplayConfig(
             image_path=":/ags/empty.png", is_centered=True, text=t("杂鱼~ 八嘎www 你真有看说明搞懂了吗~ (≧▽≦*)o☝")
         )
@@ -56,6 +57,7 @@ class PicMgr:
         self._show_display()
 
     def set_guide(self):
+        self.view._set_filter_visible(False)
         cfg = DisplayConfig(
             image_path=":/ags/guide.png", is_centered=False, text=t("选一种输入方式吧 ♬")
         )
@@ -288,14 +290,6 @@ class AggrSearchView(QWidget):
         self.set_inputBtn()
         
         selectLayout = QtWidgets.QVBoxLayout()
-        self.filterEdit = SearchLineEdit(self)
-        self.filterEdit.setObjectName("AgsLiveFilterEdit")
-        self.filterEdit.setPlaceholderText("筛选待搜关键词（支持简繁双向匹配）")
-        self.filterEdit.setClearButtonEnabled(True)
-        self.filterEdit.textChanged.connect(self.filter_selection_keywords)
-        self.filterEdit.searchSignal.connect(self.filter_selection_keywords)
-        self.filterEdit.clearSignal.connect(lambda: self.filter_selection_keywords(""))
-        selectLayout.addWidget(self.filterEdit)
         self.selectScrollingRegion = SmoothScrollArea()
         self.selectScrollingRegion.setWidgetResizable(True)
         # 竖窗：右列撑满高度（expanding + stretch 1），壁纸因此锚定区域左上。
@@ -303,7 +297,7 @@ class AggrSearchView(QWidget):
         selectLayout.addWidget(self.selectScrollingRegion, 1)
         
         first_row.addLayout(self.inputBtnLayout)
-        first_row.addLayout(selectLayout)
+        first_row.addLayout(selectLayout, 1)
 
         second_row = QHBoxLayout()
         self.runBtn = PrimaryPushButton(FIF.PLAY, t("运行"), self)
@@ -353,7 +347,29 @@ class AggrSearchView(QWidget):
         extendLayout.addWidget(self.extendBtn)
         
         self.inputBtnLayout.addLayout(extendLayout)
+
+        self.filterSeparator = HorizontalSeparator(self)
+        self.filterSeparator.setObjectName("AgsFilterSeparator")
+        self.filterEdit = SearchLineEdit(self)
+        self.filterEdit.setObjectName("AgsLiveFilterEdit")
+        self.filterEdit.setPlaceholderText(t("筛选待搜关键词"))
+        self.filterEdit.setClearButtonEnabled(True)
+        self.filterEdit.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.filterEdit.textChanged.connect(self.filter_selection_keywords)
+        self.filterEdit.searchSignal.connect(self.filter_selection_keywords)
+        self.filterEdit.clearSignal.connect(lambda: self.filter_selection_keywords(""))
+        self.inputBtnLayout.addWidget(self.filterSeparator)
+        self.inputBtnLayout.addWidget(self.filterEdit)
+        self._set_filter_visible(False)
+
         self.inputBtnLayout.addStretch()
+
+    def _set_filter_visible(self, visible: bool) -> None:
+        show = bool(visible)
+        self.filterSeparator.setVisible(show)
+        self.filterEdit.setVisible(show)
+        if not show and self.filterEdit.text():
+            self.filterEdit.clear()
 
     def _switch_method(self, method_name, func):
         self._current_method_func = func
@@ -394,13 +410,20 @@ class AggrSearchView(QWidget):
             add_select(_)
 
         self.selectScrollingRegion.setWidget(scroll_content_widget)
-        if self.filterEdit.text().strip():
-            self.filter_selection_keywords(self.filterEdit.text())
         if self.selection_widgets:
             self.pic_mgr.set_success()
             self.runBtn.setEnabled(1)
+            self._set_filter_visible(True)
+            if self.filterEdit.text().strip():
+                self.filter_selection_keywords(self.filterEdit.text())
         else:
+            self._set_filter_visible(False)
+            self.runBtn.setDisabled(1)
             self.pic_mgr.set_empty()
+
+    def clear_select(self) -> None:
+        """Clear selection rows back to empty state and hide the live filter."""
+        self.set_select(make_search_tasks_func=lambda _text: [])
 
     def get_select(self):
         selected_texts = []

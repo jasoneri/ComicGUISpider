@@ -970,7 +970,7 @@ Including fields:
         <translation>Save current settings first</translation>
     </message>
     <message>
-        <location filename="../../GUI/tools/ags.py" line="221"/>
+        <location filename="../../GUI/tools/ags.py" line="223"/>
         <source>先点击左侧按钮选择文本文件</source>
         <translation>Click the left button to select a text file first</translation>
     </message>
@@ -1118,7 +1118,7 @@ Including fields:
         <translation>Forward</translation>
     </message>
     <message>
-        <location filename="../../GUI/tools/ags.py" line="252"/>
+        <location filename="../../GUI/tools/ags.py" line="254"/>
         <source>剪贴板</source>
         <translation>Clipboard</translation>
     </message>
@@ -1159,7 +1159,7 @@ Including fields:
         <translation>Send selected to subscribe</translation>
     </message>
     <message>
-        <location filename="../../GUI/tools/ags.py" line="234"/>
+        <location filename="../../GUI/tools/ags.py" line="236"/>
         <source>加载失败</source>
         <translation>Load failed</translation>
     </message>
@@ -1694,7 +1694,7 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Removed %s invalid selections</translation>
     </message>
     <message>
-        <location filename="../../GUI/tools/ags.py" line="212"/>
+        <location filename="../../GUI/tools/ags.py" line="214"/>
         <source>已设置并记录进配置</source>
         <translation>Set and saved to config</translation>
     </message>
@@ -1793,7 +1793,7 @@ Switch site or choose "All"</translation>
         <translation>Current site preview type does not support online favorites grid</translation>
     </message>
     <message>
-        <location filename="../../GUI/tools/ags.py" line="350"/>
+        <location filename="../../GUI/tools/ags.py" line="344"/>
         <source>待扩展..</source>
         <translation>To be extended..</translation>
     </message>
@@ -2009,7 +2009,7 @@ Switch site or choose "All"</translation>
         <translation>Book selection includes chapters hidden by filter</translation>
     </message>
     <message>
-        <location filename="../../GUI/tools/ags.py" line="198"/>
+        <location filename="../../GUI/tools/ags.py" line="200"/>
         <source>文件</source>
         <translation>File</translation>
     </message>
@@ -2240,7 +2240,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>You are about to submit %s episodes. Continue?</translation>
     </message>
     <message>
-        <location filename="../../GUI/tools/ags.py" line="53"/>
+        <location filename="../../GUI/tools/ags.py" line="54"/>
         <source>杂鱼~ 八嘎www 你真有看说明搞懂了吗~ (≧▽≦*)o☝</source>
         <translation>Zako~ Did you really read the instructions carefully~ (≧▽≦*)o☝</translation>
     </message>
@@ -2684,6 +2684,11 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <location filename="../../GUI/mainwindow.py" line="134"/>
         <source>站点登录</source>
         <translation>Site login</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/tools/ags.py" line="355"/>
+        <source>筛选待搜关键词</source>
+        <translation>Filter queued keywords</translation>
     </message>
     <message>
         <location filename="../../GUI/tools/webdav/selection.py" line="45"/>
@@ -3137,7 +3142,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
     </message>
     <message>
         <location filename="../../GUI/tools/addons/interface.py" line="509"/>
-        <location filename="../../GUI/tools/ags.py" line="309"/>
+        <location filename="../../GUI/tools/ags.py" line="303"/>
         <source>运行</source>
         <translation>Run</translation>
     </message>
@@ -3153,7 +3158,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Run the rV script</translation>
     </message>
     <message>
-        <location filename="../../GUI/tools/ags.py" line="374"/>
+        <location filename="../../GUI/tools/ags.py" line="390"/>
         <source>还原文本</source>
         <translation>Reset text</translation>
     </message>
@@ -3200,7 +3205,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
 active after reboot</translation>
     </message>
     <message>
-        <location filename="../../GUI/tools/ags.py" line="60"/>
+        <location filename="../../GUI/tools/ags.py" line="62"/>
         <source>选一种输入方式吧 ♬</source>
         <translation>Choose an input method ♬</translation>
     </message>
@@ -3270,7 +3275,7 @@ active after reboot</translation>
         <translation>Select Website</translation>
     </message>
     <message>
-        <location filename="../../GUI/tools/ags.py" line="205"/>
+        <location filename="../../GUI/tools/ags.py" line="207"/>
         <source>选择聚合搜索任务文件</source>
         <translation>Select Aggregated Search Task File</translation>
     </message>
