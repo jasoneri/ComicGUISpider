@@ -495,7 +495,7 @@ Including fields:
     </message>
     <message>
         <location filename="../../ComicSpider/spiders/ehentai.py" line="77"/>
-        <location filename="../../utils/website/providers/ehentai.py" line="228"/>
+        <location filename="../../utils/website/providers/ehentai.py" line="348"/>
         <source>ehentai跳页情况特殊，没想好应用，暂时设限制取消`跳页`功能</source>
         <translation>EH pagination is special - page jump feature currently disabled</translation>
     </message>
@@ -2123,9 +2123,9 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <location filename="../../utils/website/dm5/__init__.py" line="43"/>
         <location filename="../../utils/website/nhentai/__init__.py" line="84"/>
         <location filename="../../utils/website/providers/comicabc.py" line="236"/>
-        <location filename="../../utils/website/providers/jcomic.py" line="38"/>
+        <location filename="../../utils/website/providers/jcomic.py" line="41"/>
         <location filename="../../utils/website/providers/jestful.py" line="46"/>
-        <location filename="../../utils/website/providers/mangadex.py" line="44"/>
+        <location filename="../../utils/website/providers/mangadex.py" line="45"/>
         <location filename="../../utils/website/providers/manhuagui.py" line="25"/>
         <location filename="../../utils/website/providers/mh1234.py" line="26"/>
         <location filename="../../utils/website/providers/rumanhua.py" line="134"/>
@@ -2579,7 +2579,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <location filename="../../ComicSpider/spiders/ehentai.py" line="42"/>
         <location filename="../../utils/website/providers/comicabc.py" line="235"/>
         <location filename="../../utils/website/providers/ehentai.py" line="32"/>
-        <location filename="../../utils/website/providers/jcomic.py" line="37"/>
+        <location filename="../../utils/website/providers/jcomic.py" line="40"/>
         <location filename="../../utils/website/providers/mh1234.py" line="25"/>
         <location filename="../../variables/__init__.py" line="112"/>
         <source>热门</source>
@@ -3477,9 +3477,9 @@ auto-saved, active after resetting search</translation>
         <location filename="../../utils/website/providers/_template.py" line="71"/>
         <location filename="../../utils/website/providers/comicabc.py" line="234"/>
         <location filename="../../utils/website/providers/ehentai.py" line="31"/>
-        <location filename="../../utils/website/providers/jcomic.py" line="36"/>
+        <location filename="../../utils/website/providers/jcomic.py" line="39"/>
         <location filename="../../utils/website/providers/jestful.py" line="46"/>
-        <location filename="../../utils/website/providers/mangadex.py" line="43"/>
+        <location filename="../../utils/website/providers/mangadex.py" line="44"/>
         <location filename="../../utils/website/providers/manhuagui.py" line="25"/>
         <location filename="../../utils/website/providers/mh1234.py" line="24"/>
         <location filename="../../utils/website/providers/rumanhua.py" line="133"/>

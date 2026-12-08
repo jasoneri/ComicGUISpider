@@ -9,6 +9,7 @@ import httpx
 from utils.i18n import get_language, t
 from utils.website.core import Previewer, Req, Utils
 from utils.website.info import Episode, MangadexBookInfo
+from variables import VER
 
 # MangaDex 是 React SPA + JSON API 站点：页面本身不含数据，全部走 api.mangadex.org。
 # 契约对照 https://api.mangadex.org/docs/ ，字段以 2026-09-17 实际响应为准。
@@ -43,17 +44,20 @@ class _MangadexContract:
         t("首页"): f"{api_base}/manga?limit={search_limit}&order[followedCount]=desc&includes[]=cover_art&includes[]=author",
         t("更新"): f"{api_base}/manga?limit={search_limit}&order[latestUploadedChapter]=desc&includes[]=cover_art&includes[]=author",
     }
+    # MangaDex edge (POWBlock) redirects requests carrying browser UAs (Mozilla/5.0 ...)
+    # to a bot challenge page ("if this isn't a browser, don't send a browser UA").
+    # Use an explicit non-browser client User-Agent for API and image requests.
+    client_ua = f"ComicGUISpider/{VER.lstrip('v')} (+https://github.com/jasoneri/ComicGUISpider)"
     ua = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:151.0) Gecko/20100101 Firefox/151.0",
+        "User-Agent": client_ua,
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "en-US,en;q=0.9",
-        "Origin": "https://mangadex.org",
         "Connection": "close",
     }
     headers = ua
     book_hea = ua
     image_ua = {
-        "User-Agent": ua["User-Agent"],
+        "User-Agent": client_ua,
         "Accept": "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
         "Accept-Language": ua["Accept-Language"],
         "Referer": index,
@@ -299,11 +303,11 @@ class MangadexReqer(_MangadexContract, Req):
 
     def test_index(self):
         try:
-            resp = self.cli.get(f"{self.api_base}/ping", timeout=8, headers=self.ua)
+            resp = self.cli.get(f"{self.api_base}/ping", timeout=8, headers=self.ua, follow_redirects=False)
             resp.raise_for_status()
         except httpx.HTTPError:
             return False
-        return True
+        return resp.text.strip().lower() == "pong"
 
     async def preview_search(self, keyword: str, *, page: int = 1):
         owner = self._require_preview_owner()
@@ -359,6 +363,7 @@ class MangadexReqer(_MangadexContract, Req):
             owner.parser.parse_page_urls, resp.json(), request_url=episode.url,
         )
         episode.pages = len(urls)
+        episode.page_urls = list(urls)
         return urls
 
 

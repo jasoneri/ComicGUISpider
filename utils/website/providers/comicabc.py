@@ -329,6 +329,40 @@ class ComicabcParser(_ComicabcContract, Previewer):
         return book
 
     @classmethod
+    def parse_cu_card(cls, node, *, idx: int, domain: str) -> ComicabcBookInfo:
+        href = (
+            node.xpath("./@href").get()
+            or node.css("a.cu-cover::attr(href), a.cu-title::attr(href)").get()
+        )
+        if not href:
+            raise ValueError(f"comicabc cu-card missing href: idx={idx}")
+        url = cls.normalize_site_resource(href, domain=domain)
+        if not url:
+            raise ValueError(f"comicabc cu-card has invalid href: idx={idx} href={href!r}")
+        book = cls._new_book(idx=idx, url=url)
+        book.id = cls.parse_book_id(url)
+        name = cls._clean_node_text(node, ".//*[contains(@class,'cu-title')]//text()")
+        if not name:
+            name = cls._clean_text(node.css("a.cu-title::attr(title), a.cu-cover::attr(title)").get())
+        book.name = name
+        if not book.name:
+            raise ValueError(f"comicabc cu-card missing title: idx={idx} href={href}")
+        latest = cls._clean_node_text(node, ".//*[contains(@class,'cu-range')]//text()")
+        if latest:
+            book.latest_sec = latest
+            book.last_chapter_name = latest
+        updated = (
+            cls._clean_node_text(node, ".//*[contains(@class,'cu-date')]//time//text()")
+            or cls._clean_node_text(node, ".//*[contains(@class,'cu-date')]//text()")
+        )
+        if updated:
+            book.public_date = updated
+            book.datetime_updated = updated
+        cover = node.xpath(".//img[1]/@data-cc-src").get() or node.xpath(".//img[1]/@src").get()
+        book.img_preview = cls.normalize_site_resource(cover, domain=domain) if cover else None
+        return book
+
+    @classmethod
     def parse_list_document(cls, html_text: str, *, domain: str) -> list[ComicabcBookInfo]:
         cls._assert_not_cloudflare_block(html_text, stage="list")
         sel = Selector(text=html_text)
@@ -336,18 +370,26 @@ class ComicabcParser(_ComicabcContract, Previewer):
         if len(cards):
             return [cls.parse_search_item(card, idx=idx, domain=domain) for idx, card in enumerate(cards, start=1)]
         list_cards = sel.css(".cat2_list a[href]")
-        if not len(list_cards):
-            raise ValueError("comicabc list page missing result cards")
-        return [cls.parse_list_item(card, idx=idx, domain=domain) for idx, card in enumerate(list_cards, start=1)]
+        if len(list_cards):
+            return [cls.parse_list_item(card, idx=idx, domain=domain) for idx, card in enumerate(list_cards, start=1)]
+        cu_cards = sel.css(".cu-card")
+        if len(cu_cards):
+            return [cls.parse_cu_card(card, idx=idx, domain=domain) for idx, card in enumerate(cu_cards, start=1)]
+        raise ValueError("comicabc list page missing result cards")
 
     @classmethod
     def parse_search_document(cls, html_text: str, *, domain: str) -> list[ComicabcBookInfo]:
         cls._assert_not_cloudflare_block(html_text, stage="search")
         sel = Selector(text=html_text)
         cards = sel.css("a.comicpic_col6[href]")
-        if len(cards) == 0 and not sel.xpath("//*[contains(text(), '檢索結果')]").get():
+        if len(cards):
+            return [cls.parse_search_item(card, idx=idx, domain=domain) for idx, card in enumerate(cards, start=1)]
+        cu_cards = sel.css(".cu-card")
+        if len(cu_cards):
+            return [cls.parse_cu_card(card, idx=idx, domain=domain) for idx, card in enumerate(cu_cards, start=1)]
+        if not sel.xpath("//*[contains(text(), '檢索結果')]").get():
             raise ValueError("comicabc search page missing result container")
-        return [cls.parse_search_item(card, idx=idx, domain=domain) for idx, card in enumerate(cards, start=1)]
+        return []
 
     @classmethod
     def _extract_book_title(cls, sel: Selector) -> str:
@@ -539,3 +581,7 @@ class ComicabcUtils(_ComicabcContract, Utils, Cookies, Previewer):
     def preview_client_config(cls, **context):
         domain = context.get("domain") or cls.domain
         return {"headers": cls.preview_headers(domain, context.get("cookies"))}
+
+    @classmethod
+    def preview_transport_config(cls) -> dict:
+        return {"retries": 2}

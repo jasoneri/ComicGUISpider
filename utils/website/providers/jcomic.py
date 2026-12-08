@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import binascii
+import logging
 import re
 from pathlib import Path
 from urllib.parse import quote
@@ -13,6 +14,8 @@ from utils.i18n import t
 from utils import temp_p
 from utils.website.core import EroUtils, Previewer, Req
 from utils.website.info import JComicBookInfo
+
+logger = logging.getLogger(__name__)
 
 
 class JComicParseError(ValueError):
@@ -45,10 +48,13 @@ class _JComicContract:
     uuid_regex = re.compile(r"/(?:eps|page)/([^/?#]+)")
     page_count_regex = re.compile(r"\((\d+)\)\s*$")
     # 站点图片保护字段前缀。2026-10-21 实测站点取值为 JCOMIC_TRAPS_(带 S),此前写成
-    # JCOMIC_TRAP_ 会让整页图片 URL 解析失败。站点轮换前缀时只改这一行。
+    # JCOMIC_TRAP_ 会让整页图片 URL 解析失败。兼容新旧两代前缀，前缀再轮换时仍报错暴露实际值。
     locked_image_prefix = "JCOMIC_TRAPS_"
+    locked_image_prefixes = ("JCOMIC_TRAPS_", "JCOMIC_TRAP_")
+    onerror_src_regex = re.compile(r"""this\.src\s*=\s*['"]([^'"]+)['"]""")
     book_url_regex = r"^https://jcomic\.net/(?:eps|page)/.+"
     image_url_host_markers = (
+        "img.jcomic.net",
         "images.jcomic.net",
         "jcomic-content",
         "cloudflarestorage.com",
@@ -94,10 +100,17 @@ class JComicParser(_JComicContract, Previewer):
         return normalized.replace("/eps/", "/page/", 1)
 
     @classmethod
+    def _extract_onerror_src(cls, onerror: str | None) -> str | None:
+        matched = cls.onerror_src_regex.search(str(onerror or ""))
+        return matched.group(1).strip() if matched else None
+
+    @classmethod
     def parse_search_item(cls, target, *, domain: str | None = None):
         href = target.xpath("./a[1]/@href").get()
         title_text = target.xpath(".//*[contains(@class, 'comic-title')]/text()").get()
         cover = target.xpath(".//*[contains(@class, 'comic-thumb')]/@src").get()
+        cover_onerror = target.xpath(".//*[contains(@class, 'comic-thumb')]/@onerror").get()
+        cover_fallback = cls._extract_onerror_src(cover_onerror)
         date_text = target.xpath(".//*[contains(@class, 'comic-date')]/text()").get()
         list_links = target.xpath(".//*[contains(@class, 'list-content')]/a")
         if not href or not title_text:
@@ -105,12 +118,15 @@ class JComicParser(_JComicContract, Previewer):
         title, pages = cls._strip_title_count(title_text)
         tags = [text.strip() for text in list_links.xpath("string(.)").getall() if text.strip()]
         artist = tags[0] if tags else None
-        return JComicBookInfo(
+        book = JComicBookInfo(
             name=title, preview_url=cls._book_url_from_href(href, domain=domain), url=cls._book_url_from_href(href, domain=domain),
             pages=pages, artist=artist, tags=tags[1:],
             public_date=str(date_text or "").replace("最後更新:", "").strip() or None,
             img_preview=cls._normalize_url(cover, domain=domain) if cover else None,
         ).get_id(href)
+        if cover_fallback:
+            book.cover_fallback = cls._normalize_url(cover_fallback, domain=domain)
+        return book
 
     @classmethod
     def parse_preview_books(cls, html_text: str, *, domain: str | None = None) -> list[JComicBookInfo]:
@@ -169,13 +185,13 @@ class JComicParser(_JComicContract, Previewer):
     @classmethod
     def _decode_locked_image_url(cls, value: str) -> str:
         encoded = str(value or "").strip()
-        prefix = cls.locked_image_prefix
-        if not encoded.startswith(prefix):
+        matched_prefix = next((prefix for prefix in cls.locked_image_prefixes if encoded.startswith(prefix)), None)
+        if matched_prefix is None:
             raise JComicParseError(
-                f"jcomic 图片保护字段前缀无效: expected={prefix!r} value={encoded[:32]!r}"
+                f"jcomic 图片保护字段前缀无效: expected={cls.locked_image_prefix!r} value={encoded[:32]!r}"
             )
         try:
-            payload = encoded.removeprefix(prefix)[::-1]
+            payload = encoded.removeprefix(matched_prefix)[::-1]
             return base64.b64decode(payload, validate=True).decode("utf-8")
         except (binascii.Error, UnicodeDecodeError) as exc:
             raise JComicParseError("jcomic 图片保护字段解码失败") from exc
@@ -193,7 +209,15 @@ class JComicParser(_JComicContract, Previewer):
             locked_value = str(image_node.xpath("./@data-locked").get() or "").strip()
             # data-locked 出现即为保护字段,必须按当前前缀解码;前缀轮换时直接报错暴露实际取值,
             # 不静默回退 src(实测该节点 src 为空,回退只会把根因伪装成"未解析到图片 URL")。
-            image_url = cls._decode_locked_image_url(locked_value) if locked_value else image_node.xpath("./@src").get()
+            if locked_value:
+                image_url = cls._decode_locked_image_url(locked_value)
+            else:
+                image_url = (
+                    image_node.xpath("./@data-src").get()
+                    or image_node.xpath("./@src").get()
+                    or image_node.xpath("./@data-fallback").get()
+                    or cls._extract_onerror_src(image_node.xpath("./@onerror").get())
+                )
             image_url = image_url.strip() if image_url else image_url
             if image_url and cls._is_comic_image_url(image_url):
                 urls.append(image_url)
@@ -242,29 +266,44 @@ class JComicReqer(_JComicContract, Req):
         request_headers["Referer"] = referer_url
         concurrency_limit = asyncio.Semaphore(6)
 
-        async def cache_cover(book) -> None:
+        async def cache_cover(book) -> tuple[bool, Exception | None]:
             cover_url = str(book.img_preview or "").strip()
             if not cover_url:
                 raise JComicParseError(f"jcomic 作品 {book.id!r} 缺少预览封面")
+            candidates = [cover_url]
+            fallback_url = str(getattr(book, "cover_fallback", None) or "").strip()
+            if fallback_url and fallback_url not in candidates:
+                candidates.append(fallback_url)
+            last_exc: Exception | None = None
             async with concurrency_limit:
-                response = await preview_client.get(
-                    cover_url,
-                    headers=request_headers,
-                    follow_redirects=True,
-                    timeout=12,
-                )
-                response.raise_for_status()
-            content_type = str(response.headers.get("content-type") or "").casefold()
-            if not content_type.startswith("image/"):
-                raise JComicParseError(
-                    f"jcomic 封面响应不是图片: content_type={content_type!r}, url={cover_url}"
-                )
-            suffix = Path(httpx.URL(cover_url).path).suffix.casefold() or ".jpg"
-            cover_path = cache_root.joinpath(f"{book.u_md5}{suffix}")
-            await asyncio.to_thread(cover_path.write_bytes, response.content)
-            book.preview_img_src = cover_path.resolve().as_uri()
+                for candidate_url in candidates:
+                    try:
+                        response = await preview_client.get(
+                            candidate_url,
+                            headers=request_headers,
+                            follow_redirects=True,
+                            timeout=12,
+                        )
+                        response.raise_for_status()
+                        content_type = str(response.headers.get("content-type") or "").casefold()
+                        if not content_type.startswith("image/"):
+                            raise JComicParseError(
+                                f"jcomic 封面响应不是图片: content_type={content_type!r}, url={candidate_url}"
+                            )
+                        suffix = Path(httpx.URL(candidate_url).path).suffix.casefold() or ".jpg"
+                        cover_path = cache_root.joinpath(f"{book.u_md5}{suffix}")
+                        await asyncio.to_thread(cover_path.write_bytes, response.content)
+                        book.preview_img_src = cover_path.resolve().as_uri()
+                        return True, None
+                    except (httpx.HTTPError, JComicParseError) as exc:
+                        last_exc = exc
+            logger.warning("jcomic preview cover failed for book=%r (%s): %s", book.id, cover_url, last_exc)
+            return False, last_exc
 
-        await asyncio.gather(*(cache_cover(book) for book in books))
+        results = await asyncio.gather(*(cache_cover(book) for book in books))
+        if books and not any(ok for ok, _ in results):
+            first_error = next((exc for ok, exc in results if not ok and exc is not None), None)
+            raise JComicParseError(f"jcomic 所有预览封面缓存均失败: {first_error}") from first_error
 
     async def preview_fetch_episodes(self, book):
         return [book]

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
 
 import httpx
 from scrapy import Selector
@@ -46,6 +46,11 @@ class Mh1234Parser(_Mh1234Contract, Previewer):
     # Cross-checked with Keiyoushi zh/mh1234 MH1234.kt, Apache-2.0, commit 5d33d04c61b7ad4da05f148feecbab169f54dc64.
     _book_id_re = re.compile(r"/comic/(?P<book_id>\d+)\.html")
     _episode_id_re = re.compile(r"/comic/(?P<book_id>\d+)/(?P<episode_id>\d+)\.html")
+    _location_replace_re = re.compile(r"""location\.replace\(\s*["']([^"']+)["']\s*\)""")
+    _meta_refresh_re = re.compile(
+        r"""<meta[^>]+http-equiv=["']refresh["'][^>]+content=["'][^"']*url=([^"'>\s]+)["']""",
+        re.I,
+    )
     _status_xpath = (
         "//*[contains(@class,'stat-item')][.//*[contains(text(),'状态')]]"
         "//*[contains(@class,'stat-value')]/text()"
@@ -120,23 +125,42 @@ class Mh1234Parser(_Mh1234Contract, Previewer):
     @classmethod
     def parse_book(cls, html_text: str, book: Mh1234BookInfo, *, domain: str) -> Mh1234BookInfo:
         sel = Selector(text=html_text)
-        title = cls._clean_text(sel.css(".comic-hero__title::text, h1::text").get())
+        title = cls._clean_text(sel.css("#mintWorkTitle::text, .comic-hero__title::text").get() or sel.css("h1::text").get())
         if not title:
             raise ValueError(f"mh1234 book page missing title: url={book.url}")
         book.name = title
-        meta = [cls._clean_text(text) for text in sel.css(".comic-hero__meta .meta-item::text").getall()]
-        meta = [text for text in meta if text]
-        if meta:
-            book.artist = meta[0]
-        if len(meta) > 1:
-            book.tags = meta[1:]
-        status = cls._clean_text(sel.xpath(cls._status_xpath).get())
-        if status:
-            book.btype = status
-        description = cls._clean_text(sel.css("#comicDesc::text").get())
+        mint_info = sel.css(".mint-work-info")
+        if mint_info:
+            info_paragraphs = mint_info.css("p")
+            if info_paragraphs:
+                author_text = cls._clean_node_text(info_paragraphs[0])
+                if author_text:
+                    book.artist = author_text.removesuffix("著").strip() or author_text
+            if len(info_paragraphs) > 1:
+                status = cls._clean_text(info_paragraphs[1].css(".mint-tag::text").get())
+                if status:
+                    book.btype = status
+                raw_tags = [cls._clean_text(t) for t in info_paragraphs[1].xpath("./text()").getall()]
+                tags = [tag for chunk in raw_tags for tag in chunk.split() if tag]
+                if tags:
+                    book.tags = tags
+        else:
+            meta = [cls._clean_text(text) for text in sel.css(".comic-hero__meta .meta-item::text").getall()]
+            meta = [text for text in meta if text]
+            if meta:
+                book.artist = meta[0]
+            if len(meta) > 1:
+                book.tags = meta[1:]
+            status = cls._clean_text(sel.xpath(cls._status_xpath).get())
+            if status:
+                book.btype = status
+        description = cls._clean_node_text(sel.css("#mintIntroPanel div")[0]) if sel.css("#mintIntroPanel div") else cls._clean_text(sel.css("#comicDesc::text").get())
         if description:
             book.description = description
-        cover = sel.css(".comic-hero__cover img::attr(src), .comic-hero__bg::attr(data-bg)").get()
+        cover = sel.css(
+            "#mintWorkCover::attr(src), img.mint-work-cover::attr(src), "
+            ".comic-hero__cover img::attr(src), .comic-hero__bg::attr(data-bg)"
+        ).get()
         book.img_preview = cls.normalize_site_resource(cover, domain=domain) if cover else book.img_preview
         book.episodes = cls.parse_episodes(html_text, book, domain=domain)
         return book
@@ -144,22 +168,44 @@ class Mh1234Parser(_Mh1234Contract, Previewer):
     @classmethod
     def parse_episodes(cls, html_text: str, book: Mh1234BookInfo, *, domain: str) -> list[Episode]:
         sel = Selector(text=html_text)
-        rows = sel.css(".chapter-list a.chapter-item[href]")
+        mint_rows = sel.css("#mintChapterPanel a[data-chapter-id][href]")
         episodes = []
-        for row in rows:
-            href = row.css("::attr(href)").get()
-            if not href or not cls._episode_id_re.search(href):
-                continue
-            name = cls._clean_node_text(row, ".//*[contains(@class,'chapter-title')]//text()")
-            if not name:
-                raise ValueError(f"mh1234 chapter row missing title: book={book.url} href={href!r}")
-            url = cls.normalize_site_resource(href, domain=domain)
-            episode = Episode(from_book=book, id=cls.parse_episode_id(url), idx=len(episodes) + 1, url=url, name=name)
-            episode.chapter_referer = url
-            episodes.append(episode)
+        if mint_rows:
+            for row in reversed(mint_rows):
+                href = row.css("::attr(href)").get()
+                if not href or not cls._episode_id_re.search(href):
+                    continue
+                name = cls._clean_node_text(row)
+                if not name:
+                    raise ValueError(f"mh1234 chapter row missing title: book={book.url} href={href!r}")
+                url = cls.normalize_site_resource(href, domain=domain)
+                episode = Episode(from_book=book, id=cls.parse_episode_id(url), idx=len(episodes) + 1, url=url, name=name)
+                episode.chapter_referer = url
+                episodes.append(episode)
+        else:
+            rows = sel.css(".chapter-list a.chapter-item[href]")
+            for row in rows:
+                href = row.css("::attr(href)").get()
+                if not href or not cls._episode_id_re.search(href):
+                    continue
+                name = cls._clean_node_text(row, ".//*[contains(@class,'chapter-title')]//text()")
+                if not name:
+                    raise ValueError(f"mh1234 chapter row missing title: book={book.url} href={href!r}")
+                url = cls.normalize_site_resource(href, domain=domain)
+                episode = Episode(from_book=book, id=cls.parse_episode_id(url), idx=len(episodes) + 1, url=url, name=name)
+                episode.chapter_referer = url
+                episodes.append(episode)
         if not episodes:
             raise ValueError(f"mh1234 chapter list returned no readable chapters: book={book.url}")
         return episodes
+
+    @classmethod
+    def parse_reader_redirect_url(cls, html_text: str, *, base_url: str) -> str | None:
+        matched = cls._location_replace_re.search(html_text or "") or cls._meta_refresh_re.search(html_text or "")
+        if not matched:
+            return None
+        target = matched.group(1).strip()
+        return urljoin(base_url, target) if target else None
 
     @classmethod
     def parse_page_urls_from_html(cls, html_text: str, *, section_url: str, domain: str) -> list[str]:
@@ -196,10 +242,14 @@ class Mh1234Reqer(_Mh1234Contract, Req):
 
     def test_index(self):
         try:
-            resp = self.cli.head(self.index, headers=self.headers, follow_redirects=True, timeout=3.5)
+            resp = self.cli.head(self.index, headers=self.headers, follow_redirects=True, timeout=8.0)
             resp.raise_for_status()
         except httpx.HTTPError:
-            return False
+            try:
+                resp = self.cli.get(self.index, headers=self.headers, follow_redirects=True, timeout=8.0)
+                resp.raise_for_status()
+            except httpx.HTTPError:
+                return False
         return True
 
     async def _fetch_text(self, url: str, *, headers: dict | None = None):
@@ -230,6 +280,11 @@ class Mh1234Reqer(_Mh1234Contract, Req):
         domain = self.preview_site_kwargs().get("domain") or getattr(self, "domain", None) or type(owner).domain
         referer = getattr(episode.from_book, "preview_url", None) or getattr(episode.from_book, "url", None) or self.index
         resp = await self._fetch_text(episode.url, headers={**self.headers, "Referer": referer})
+        for _ in range(2):
+            redirect_url = owner.parser.parse_reader_redirect_url(resp.text, base_url=str(resp.url))
+            if not redirect_url or redirect_url == str(resp.url):
+                break
+            resp = await self._fetch_text(redirect_url, headers={**self.headers, "Referer": str(resp.url)})
         urls = await asyncio.to_thread(owner.parser.parse_page_urls_from_html, resp.text, section_url=str(resp.url), domain=domain)
         episode.pages = len(urls)
         episode.page_urls = list(urls)

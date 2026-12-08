@@ -47,7 +47,7 @@ class EHentaiSpider(BaseComicSpider3):
 
     @property
     def ua(self):
-        return {**EK.headers, "cookie": EK.to_str_(conf.cookies.get(self.name))}
+        return {**EK.headers, "cookie": EK.to_str_(EK.effective_cookies(conf.cookies.get(self.name)))}
 
     def preready(self):
         self._eh_view_ctx = {}

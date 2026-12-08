@@ -35,6 +35,86 @@ class _EHentaiContract:
 
     browser_referer_mode = "domain_origin_slash"
     browser_cookie_set_enabled = True
+    _refreshed_igneous: dict[tuple[str, str], str] = {}
+
+    @classmethod
+    def _cookie_identity(cls, cookies) -> tuple[str, str] | None:
+        if not isinstance(cookies, dict):
+            return None
+        member_id = str(cookies.get("ipb_member_id") or "").strip()
+        pass_hash = str(cookies.get("ipb_pass_hash") or "").strip()
+        if not member_id or not pass_hash:
+            return None
+        return member_id, pass_hash
+
+    @classmethod
+    def effective_cookies(cls, cookies) -> dict:
+        resolved = dict(cookies) if isinstance(cookies, dict) else {}
+        identity = cls._cookie_identity(resolved)
+        if identity and identity in cls._refreshed_igneous:
+            resolved["igneous"] = cls._refreshed_igneous[identity]
+        return resolved
+
+    @classmethod
+    def _cookies_without_igneous(cls, cookies) -> dict:
+        if not isinstance(cookies, dict):
+            return {}
+        return {k: v for k, v in cookies.items() if k != "igneous"}
+
+    @classmethod
+    def _can_refresh_igneous(cls, cookies) -> bool:
+        return bool(
+            isinstance(cookies, dict)
+            and cookies.get("igneous")
+            and cls._cookie_identity(cookies) is not None
+        )
+
+    @classmethod
+    def _extract_valid_igneous(cls, resp) -> str | None:
+        candidate = None
+        resp_cookies = getattr(resp, "cookies", None)
+        if resp_cookies is not None:
+            candidate = resp_cookies.get("igneous")
+        if not candidate:
+            headers = getattr(resp, "headers", None)
+            get_list = getattr(headers, "get_list", None)
+            if callable(get_list):
+                for raw in get_list("set-cookie"):
+                    name, sep, rest = raw.partition("=")
+                    if sep and name.strip().lower() == "igneous":
+                        value = rest.split(";", 1)[0].strip()
+                        if value and value.lower() != "mystery":
+                            candidate = value
+                            break
+        if not candidate:
+            return None
+        normalized = str(candidate).strip()
+        if not normalized or normalized.lower() == "mystery":
+            return None
+        return normalized
+
+    @classmethod
+    def _remember_refreshed_igneous(cls, cookies, fresh_igneous: str, conf_state=None) -> dict:
+        merged = dict(cookies) if isinstance(cookies, dict) else {}
+        merged["igneous"] = fresh_igneous
+        identity = cls._cookie_identity(merged)
+        if identity:
+            cls._refreshed_igneous[identity] = fresh_igneous
+        if conf_state is not None:
+            cookies_store = getattr(conf_state, "cookies", None)
+            cache = getattr(cookies_store, "cache", None)
+            if isinstance(cache, dict):
+                existing = cache.get(cls.name)
+                if isinstance(existing, dict) and (not identity or cls._cookie_identity(existing) == identity):
+                    existing["igneous"] = fresh_igneous
+                    save_to_pickle = getattr(cookies_store, "save_to_pickle", None)
+                    if callable(save_to_pickle):
+                        save_to_pickle()
+            elif isinstance(cookies_store, dict):
+                existing = cookies_store.get(cls.name)
+                if isinstance(existing, dict) and (not identity or cls._cookie_identity(existing) == identity):
+                    existing["igneous"] = fresh_igneous
+        return merged
 
 
 class EHentaiParser(_EHentaiContract):
@@ -134,14 +214,21 @@ class EHentaiParser(_EHentaiContract):
 
 class EHentaiReqer(_EHentaiContract, Req, Cookies):
     def __init__(self, _conf):
+        self._conf = _conf
         self.cli = self.get_cli(_conf)
         self._reset_preview_search_state()
 
     @classmethod
     def get_cli(cls, _conf, is_async=False, **kwargs):
         cli = super().get_cli(_conf, is_async=is_async, **kwargs)
-        cli.headers = {**cls.book_hea, "Cookie": cls.to_str_(_conf.cookies.get(cls.name))}
+        cli.headers = {**cls.book_hea, "Cookie": cls.to_str_(cls.effective_cookies(_conf.cookies.get(cls.name)))}
         return cli
+
+    def _configured_cookies(self) -> dict:
+        conf_state = getattr(self, "_conf", None)
+        cookies_store = getattr(conf_state, "cookies", None)
+        raw = cookies_store.get(self.name) if cookies_store is not None and hasattr(cookies_store, "get") else {}
+        return self.effective_cookies(raw)
 
     def bind_preview_runtime(self, *, owner, site_config, preview_client: httpx.AsyncClient | None = None):
         super().bind_preview_runtime(owner=owner, site_config=site_config, preview_client=preview_client)
@@ -182,7 +269,28 @@ class EHentaiReqer(_EHentaiContract, Req, Cookies):
             resp.raise_for_status()
         except httpx.HTTPError:
             return False
-        return bool(resp.text)
+        if resp.text:
+            return True
+        cookies = self._configured_cookies()
+        if not self._can_refresh_igneous(cookies):
+            return False
+        if hasattr(self.cli, "cookies"):
+            self.cli.cookies.clear()
+        retry_headers = {**self.book_hea, "Cookie": self.to_str_(self._cookies_without_igneous(cookies))}
+        try:
+            retry_resp = self.cli.get(self.index, headers=retry_headers, follow_redirects=True, timeout=8.0)
+            retry_resp.raise_for_status()
+        except httpx.HTTPError:
+            return False
+        if not retry_resp.text:
+            return False
+        fresh_igneous = self._extract_valid_igneous(retry_resp)
+        if fresh_igneous:
+            merged = self._remember_refreshed_igneous(cookies, fresh_igneous, conf_state=getattr(self, "_conf", None))
+            if hasattr(self.cli, "cookies"):
+                self.cli.cookies.clear()
+            self.cli.headers["Cookie"] = self.to_str_(merged)
+        return True
 
     def build_search_url(self, key):
         return f"https://{self.domain}/?f_search={key}"
@@ -192,7 +300,7 @@ class EHentaiReqer(_EHentaiContract, Req, Cookies):
         owner_type = type(owner)
         site_kw = self.preview_site_kwargs()
         page = max(1, int(page or 1))
-        cookies = site_kw.get("cookies") or {}
+        cookies = self.effective_cookies(site_kw.get("cookies") or {})
         domain = site_kw.get("domain") or getattr(self, "domain", None) or owner_type.domain
         mappings = owner_type.merge_search_mappings(self.mappings, site_kw.get("custom_map"))
         if keyword in mappings:
@@ -202,8 +310,20 @@ class EHentaiReqer(_EHentaiContract, Req, Cookies):
             base_url = self.build_search_url(keyword)
         url = self._resolve_preview_search_url(keyword=keyword, page=page, base_url=base_url)
         headers = {**self.book_hea, "Cookie": self.to_str_(cookies)}
-        resp = await self.ensure_preview_client().get(url, headers=headers, follow_redirects=True, timeout=12)
+        client = self.ensure_preview_client()
+        resp = await client.get(url, headers=headers, follow_redirects=True, timeout=12)
         resp.raise_for_status()
+        if not (resp.text or "").strip() and self._can_refresh_igneous(cookies):
+            if hasattr(client, "cookies"):
+                client.cookies.clear()
+            retry_headers = {**self.book_hea, "Cookie": self.to_str_(self._cookies_without_igneous(cookies))}
+            retry_resp = await client.get(url, headers=retry_headers, follow_redirects=True, timeout=12)
+            retry_resp.raise_for_status()
+            if (retry_resp.text or "").strip():
+                resp = retry_resp
+                fresh_igneous = self._extract_valid_igneous(retry_resp)
+                if fresh_igneous:
+                    self._remember_refreshed_igneous(cookies, fresh_igneous, conf_state=getattr(self, "_conf", None))
         navigation = owner.parser.parse_search_navigation(resp.text)
         self._preview_search_state.update(
             keyword=keyword,
@@ -229,7 +349,7 @@ class EHentaiKits(_EHentaiContract, EroUtils, Cookies, Previewer):
 
     @classmethod
     def preview_client_config(cls, **context):
-        cookie_str = cls.to_str_(context.get("cookies") or {})
+        cookie_str = cls.to_str_(cls.effective_cookies(context.get("cookies") or {}))
         return {
             "headers": {**cls.book_hea, "Cookie": cookie_str},
         }

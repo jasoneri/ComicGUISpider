@@ -397,8 +397,44 @@ class JestfulParser(_JestfulContract, Previewer):
         return JestfulBookInfo(idx=idx, render_keys=["name", "latest_sec"], url=url, preview_url=url)
 
     @classmethod
+    def _parse_modern_cards(cls, sel: Selector) -> list[JestfulBookInfo]:
+        cards = sel.css("article.manga-update-card")
+        books = []
+        for idx, card in enumerate(cards, start=1):
+            href = cls._semantics.normalize_text(
+                card.css("a.update-cover-link::attr(href)").get()
+                or card.css(".update-title a::attr(href)").get()
+            )
+            if not href:
+                continue
+            book_url = cls.normalize_site_resource(href)
+            book = cls._new_book(idx=len(books) + 1, url=book_url)
+            book.name = cls._semantics.normalize_text(
+                card.css(".update-title a::text").get()
+                or card.css(".update-title a::attr(title)").get()
+                or card.css("img.update-cover-img::attr(alt)").get()
+            )
+            if not book.name:
+                continue
+            latest_raw = (
+                card.css("a.update-chapter-link::attr(title)").get()
+                or cls._semantics.normalize_text("".join(card.css("a.update-chapter-link::text").getall()))
+            )
+            cls.apply_latest_chapter(book, latest_raw)
+            cover = cls._semantics.normalize_text(
+                card.css("img.update-cover-img::attr(src)").get()
+                or card.css("img.update-cover-img::attr(data-src)").get()
+            )
+            book.img_preview = cls.normalize_site_resource(cover) if cover else None
+            books.append(book)
+        return books
+
+    @classmethod
     def parse_search_document(cls, html_text: str) -> list[JestfulBookInfo]:
         sel = Selector(text=html_text)
+        modern_books = cls._parse_modern_cards(sel)
+        if modern_books:
+            return modern_books
         cards = sel.css("div.thumb-wrapper[data-id]")
         books = []
         for idx, card in enumerate(cards, start=1):
@@ -423,6 +459,9 @@ class JestfulParser(_JestfulContract, Previewer):
     @classmethod
     def parse_index_books(cls, html_text: str) -> list[JestfulBookInfo]:
         sel = Selector(text=html_text)
+        modern_books = cls._parse_modern_cards(sel)
+        if modern_books:
+            return modern_books
         cards = sel.css("div#contentstory div.itemupdate")
         books = []
         for card in cards:
@@ -541,6 +580,57 @@ class JestfulParser(_JestfulContract, Previewer):
 
     @classmethod
     def parse_book_owner_state(cls, html_text: str, *, owner_url: str) -> dict:
+        sel = Selector(text=html_text)
+        modern_chapters = sel.css("a.chapter-card-item[href]")
+        if modern_chapters or sel.css("h1.manga-detail-title"):
+            title = cls._semantics.normalize_text(sel.css("h1.manga-detail-title::text").get())
+            alt_text = cls._semantics.normalize_text("".join(sel.css("div.manga-detail-alt").xpath(".//text()").getall()))
+            alt_raw = cls._semantics.strip_label_prefix(alt_text, "Alternative")
+            alt_for_alias = " ".join(part.strip() for part in alt_raw.split(",") if part.strip())
+            alias_result = TitleAliasSession(base_title=title, raw_other_name=alt_for_alias).analyze()
+            fields = cls._semantics.parse_labeled_rows(
+                sel.css("div.manga-metadata-grid div.meta-row"),
+                label_xpath="./b[1]//text()",
+            )
+            tags = [
+                cleaned
+                for raw in sel.css("div.manga-genres-cloud a::text").getall()
+                if (cleaned := cls._semantics.normalize_text(raw))
+            ]
+            cover_url = cls._semantics.normalize_text(
+                sel.xpath("(//img[contains(@src,'cover.php') and not(contains(@class,'related-cover-img'))])[1]/@src").get()
+                or sel.css("div.manga-cover img::attr(src), img.manga-detail-cover::attr(src)").get()
+            )
+            manga_id_match = re.search(r"\bconst\s+mangaId\s*=\s*(\d+)", html_text)
+            slug_match = re.search(r"""\bconst\s+mangaSlug\s*=\s*["']([^"']+)["']""", html_text)
+            latest_href = modern_chapters[0].xpath("./@href").get() if modern_chapters else sel.css("a.btn-secondary-glow::attr(href)").get()
+            latest_raw = (
+                cls._semantics.normalize_text("".join(modern_chapters[0].css(".chapter-name-text::text").getall()))
+                if modern_chapters
+                else sel.css("a.btn-secondary-glow::text").get()
+            )
+            latest_sec = cls.clean_latest_chapter(latest_raw, title=title)
+            return {
+                "loader_slug": cls._semantics.normalize_text(slug_match.group(1)) if slug_match else "",
+                "latest_href": latest_href,
+                "latest_sec": latest_sec,
+                "manga_id": manga_id_match.group(1) if manga_id_match else None,
+                "has_chapter_panel": bool(modern_chapters),
+                "has_inline_chapters": bool(modern_chapters),
+                "title": title,
+                "cover_url": cover_url,
+                "fields": fields,
+                "other_name_raw": alias_result.raw_other_name,
+                "other_names": list(alias_result.aliases),
+                "preferred_title": alias_result.preferred_title,
+                "preferred_title_reason": alias_result.preferred_reason,
+                "author": fields.get("author"),
+                "tags": tags,
+                "status": fields.get("status"),
+                "views": fields.get("views") or None,
+                "public_date": fields.get("updated"),
+            }
+
         data_l_match = re.search(r"""var\s+dataL\s*=\s*["']([^"']+)["']""", html_text)
         if not data_l_match:
             raise ValueError(f"jestful book owner page missing dataL: url={owner_url}")
@@ -548,7 +638,6 @@ class JestfulParser(_JestfulContract, Previewer):
         if not loader_slug:
             raise ValueError(f"jestful book owner page returned empty dataL: url={owner_url}")
 
-        sel = Selector(text=html_text)
         latest_href = sel.css("a.btn.btn-danger.btn-md[target='_blank']::attr(href)").get()
         title = cls._semantics.normalize_text(sel.css("ul.manga-info > h3::text").get())
         latest_sec = cls.clean_latest_chapter(sel.css("a.btn.btn-danger.btn-md[target='_blank']::text").get(), title=title)
@@ -569,6 +658,7 @@ class JestfulParser(_JestfulContract, Previewer):
             "latest_sec": latest_sec,
             "manga_id": manga_id_match.group(1) if manga_id_match else None,
             "has_chapter_panel": bool(sel.css("#list-chapter")),
+            "has_inline_chapters": False,
             "title": title,
             "cover_url": cover_url,
             "fields": fields,
@@ -584,6 +674,25 @@ class JestfulParser(_JestfulContract, Previewer):
     @classmethod
     def parse_episodes_from_list_html(cls, html_text: str, book: JestfulBookInfo) -> list[Episode]:
         sel = Selector(text=html_text)
+        modern_rows = list(sel.css("a.chapter-card-item[href]"))
+        if modern_rows:
+            episodes = []
+            for idx, row in enumerate(reversed(modern_rows), start=1):
+                href = cls._semantics.normalize_text(row.xpath("./@href").get())
+                if not href:
+                    raise ValueError(f"jestful chapter-list row missing href: idx={idx} book={book.url}")
+                ep_url = cls.normalize_site_resource(href)
+                name = (
+                    cls._semantics.normalize_text("".join(row.css(".chapter-name-text::text").getall()))
+                    or cls._semantics.normalize_text(row.xpath("./@title").get())
+                    or cls._semantics.normalize_text("".join(row.xpath(".//text()").getall()))
+                )
+                if not name:
+                    raise ValueError(f"jestful chapter-list row missing chapter title: idx={idx} href={href}")
+                ep = Episode(from_book=book, id=href.strip("/"), idx=idx, url=ep_url, name=name)
+                ep.chapter_referer = ep.url
+                episodes.append(ep)
+            return episodes
         rows = list(sel.css("a.chapter[href]"))
         if not rows:
             raise ValueError(f"jestful chapter-list payload returned no chapters: book={book.url}")
@@ -602,6 +711,17 @@ class JestfulParser(_JestfulContract, Previewer):
             ep.chapter_referer = ep.url
             episodes.append(ep)
         return episodes
+
+    @classmethod
+    def parse_reader_image_urls(cls, html_text: str) -> list[str]:
+        sel = Selector(text=html_text)
+        urls = []
+        for img in sel.css("img.reader-img"):
+            raw_url = img.xpath("./@data-src").get() or img.xpath("./@src").get()
+            normalized = cls._semantics.normalize_text(raw_url)
+            if normalized and normalized.lower().startswith(("http://", "https://")):
+                urls.append(normalized)
+        return urls
 
     @staticmethod
     def parse_chapter_image_cid(html_text: str, *, chapter_url: str) -> str:
@@ -731,12 +851,16 @@ class JestfulReqer(_JestfulContract, Req):
                     "preferred_title_reason": owner_state.get("preferred_title_reason"),
                     "other_name_raw": owner_state.get("other_name_raw"),
                     "other_names": owner_state.get("other_names"),
+                    "author": owner_state.get("author"),
                     "cover_url": owner_state.get("cover_url"),
                     "tags": owner_state.get("tags"),
                     "status": owner_state.get("status"),
+                    "public_date": owner_state.get("public_date"),
                     "views": owner_state.get("views"),
                 },
             )
+        if owner_state.get("has_inline_chapters"):
+            return await asyncio.to_thread(owner.parser.parse_episodes_from_list_html, owner_resp.text, book)
         if book.id:
             await self._enrich_book_from_pop(book)
 
@@ -755,6 +879,12 @@ class JestfulReqer(_JestfulContract, Req):
         chapter_resp = await preview_client.get(episode.url, headers=self.ua, follow_redirects=True, timeout=12)
         chapter_resp.raise_for_status()
         chapter_url = str(chapter_resp.url)
+        inline_urls = await asyncio.to_thread(owner.parser.parse_reader_image_urls, chapter_resp.text)
+        if inline_urls:
+            episode.pages = len(inline_urls)
+            episode.page_urls = list(inline_urls)
+            episode.chapter_referer = chapter_url
+            return inline_urls
         cid = await asyncio.to_thread(owner.parser.parse_chapter_image_cid, chapter_resp.text, chapter_url=chapter_url)
 
         iog_resp = await preview_client.get(
