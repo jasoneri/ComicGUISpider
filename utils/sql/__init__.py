@@ -2,10 +2,13 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+
+from loguru import logger as lg
 
 from utils import conf, conf_dir, md5
 from utils.chore import set_author_ahead
@@ -13,6 +16,46 @@ from utils.chore import set_author_ahead
 _POOL_LOCK = threading.Lock()
 # (resolved_db, table) -> {lock, conn, cursor, md5_set, pages_map, data_version}
 _POOL: dict[tuple[str, str], dict] = {}
+_WAL_UNAVAILABLE_BASE_CODES = frozenset({
+    getattr(sqlite3, "SQLITE_CANTOPEN", 14),
+    getattr(sqlite3, "SQLITE_IOERR", 10),
+    getattr(sqlite3, "SQLITE_PROTOCOL", 15),
+})
+
+
+def _is_wal_unavailable_error(exc: sqlite3.OperationalError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code is not None:
+        return (int(code) & 0xFF) in _WAL_UNAVAILABLE_BASE_CODES
+    msg = str(exc).lower()
+    return "unable to open database file" in msg or "disk i/o error" in msg
+
+
+def _enable_wal_mode(cursor: sqlite3.Cursor, db_path: Path) -> str:
+    try:
+        row = cursor.execute("PRAGMA journal_mode=WAL").fetchone()
+        return str(row[0]).lower() if row and row[0] else "wal"
+    except sqlite3.OperationalError as exc:
+        if not _is_wal_unavailable_error(exc):
+            raise
+        lg.warning(
+            f"sqlite WAL unavailable for {db_path} ({exc}); falling back to DELETE journal mode"
+        )
+        row = cursor.execute("PRAGMA journal_mode=DELETE").fetchone()
+        return str(row[0]).lower() if row and row[0] else "delete"
+
+
+def _sqlite_ro_uri(db_path: Path, *, immutable: bool = False) -> str:
+    suffix = "?mode=ro&immutable=1" if immutable else "?mode=ro"
+    return f"{db_path.resolve().as_uri()}{suffix}"
+
+
+def _has_uncheckpointed_wal(db_path: Path) -> bool:
+    wal_path = db_path.parent / f"{db_path.name}-wal"
+    try:
+        return wal_path.exists() and wal_path.stat().st_size > 0
+    except OSError:
+        return True
 
 
 def _pool_entry(db_path: Path, table: str) -> dict:
@@ -39,34 +82,43 @@ def _open_entry(entry: dict) -> None:
         return
     db_path: Path = entry["db"]
     table: str = entry["table"]
-    db_path.parent.mkdir(parents=True, exist_ok=True)
+    os.makedirs(str(db_path.parent), exist_ok=True)
     conn = sqlite3.connect(str(db_path), check_same_thread=False, timeout=30.0)
-    cursor = conn.cursor()
-    cursor.execute("PRAGMA journal_mode=WAL")
-    cursor.execute("PRAGMA busy_timeout=5000")
-    cursor.execute("PRAGMA synchronous=NORMAL")
-    cursor.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-        (table,),
-    )
-    if cursor.fetchone() is None:
+    cursor = None
+    try:
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA busy_timeout=5000")
+        _enable_wal_mode(cursor, db_path)
+        cursor.execute("PRAGMA synchronous=NORMAL")
         cursor.execute(
-            f"""CREATE TABLE IF NOT EXISTS `{table}` (
-                `id` INTEGER PRIMARY KEY AUTOINCREMENT,
-                `identity_md5` TEXT NOT NULL UNIQUE,
-                `pages_count` INTEGER NOT NULL DEFAULT 0
-            );"""
+            "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+            (table,),
         )
-        conn.commit()
-    else:
-        cursor.execute(f"PRAGMA table_info(`{table}`)")
-        cols = {row[1] for row in cursor.fetchall()}
-        if "pages_count" not in cols:
-            cursor.execute(f"ALTER TABLE `{table}` ADD COLUMN `pages_count` INTEGER NOT NULL DEFAULT 0")
+        if cursor.fetchone() is None:
+            cursor.execute(
+                f"""CREATE TABLE IF NOT EXISTS `{table}` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+                    `identity_md5` TEXT NOT NULL UNIQUE,
+                    `pages_count` INTEGER NOT NULL DEFAULT 0
+                );"""
+            )
             conn.commit()
+        else:
+            cursor.execute(f"PRAGMA table_info(`{table}`)")
+            cols = {row[1] for row in cursor.fetchall()}
+            if "pages_count" not in cols:
+                cursor.execute(f"ALTER TABLE `{table}` ADD COLUMN `pages_count` INTEGER NOT NULL DEFAULT 0")
+                conn.commit()
+        entry["data_version"] = _read_data_version(cursor)
+    except BaseException:
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            conn.close()
+        raise
     entry["conn"] = conn
     entry["cursor"] = cursor
-    entry["data_version"] = _read_data_version(cursor)
 
 
 def _read_data_version(cursor) -> int:
@@ -203,10 +255,10 @@ class SqlRecorder:
 class SqlrV:
     init_flag = False
 
-    def __init__(self, ero=0):
-        self.db = conf.sv_path.joinpath("rV.db")
-        if not self.db.exists():
-            self.init_flag = True
+    def __init__(self, ero=0, *, read_only: bool = False, db_path: Path | str | None = None):
+        self.db = Path(db_path) if db_path is not None else conf.sv_path.joinpath("rV.db")
+        self.read_only = bool(read_only)
+        self.init_flag = not self.db.exists()
         self.written_meta = set()
         self.conn = None
         self.cursor = None
@@ -214,14 +266,55 @@ class SqlrV:
         self.eps_tb = "episodes"
         self.ero = ero
 
+    def _enter_read_only(self, db_path: Path) -> None:
+        self.init_flag = False
+        if not db_path.exists():
+            raise FileNotFoundError(f"rV.db does not exist: {db_path}")
+        self.conn = sqlite3.connect(_sqlite_ro_uri(db_path, immutable=False), uri=True, timeout=30.0)
+        try:
+            self.cursor = self.conn.cursor()
+            self.cursor.execute("PRAGMA busy_timeout=5000")
+            self.cursor.execute("PRAGMA query_only=ON")
+            self.cursor.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+        except sqlite3.OperationalError as exc:
+            self.close()
+            if not _is_wal_unavailable_error(exc) or _has_uncheckpointed_wal(db_path):
+                raise
+            lg.warning(
+                f"sqlite read-only WAL/SHM unavailable for {db_path} ({exc}); "
+                "reopening cleanly checkpointed DB with immutable=1"
+            )
+            self.conn = sqlite3.connect(_sqlite_ro_uri(db_path, immutable=True), uri=True, timeout=30.0)
+            try:
+                self.cursor = self.conn.cursor()
+                self.cursor.execute("PRAGMA query_only=ON")
+                self.cursor.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+            except BaseException:
+                self.close()
+                raise
+        except BaseException:
+            self.close()
+            raise
+
     def __enter__(self):
-        self.conn = sqlite3.connect(self.db)
-        self.cursor = self.conn.cursor()
-        self.cursor.execute("PRAGMA journal_mode=WAL")
-        self.cursor.execute("PRAGMA busy_timeout=5000")
-        if self.init_flag or not self.table_exists():
-            self.create()
-        self._migrate()
+        db_path = Path(self.db)
+        self.db = db_path
+        if self.read_only:
+            self._enter_read_only(db_path)
+            return self
+        os.makedirs(str(db_path.parent), exist_ok=True)
+        self.init_flag = not db_path.exists()
+        self.conn = sqlite3.connect(str(db_path), timeout=30.0)
+        try:
+            self.cursor = self.conn.cursor()
+            self.cursor.execute("PRAGMA busy_timeout=5000")
+            _enable_wal_mode(self.cursor, db_path)
+            if self.init_flag or not self.table_exists():
+                self.create()
+            self._migrate()
+        except BaseException:
+            self.close()
+            raise
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
@@ -232,6 +325,17 @@ class SqlrV:
         if self.conn is None:
             return self.__enter__()
         return self
+
+    def _has_table(self, table_name: str) -> bool:
+        self.cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (table_name,),
+        )
+        return self.cursor.fetchone() is not None
+
+    def _table_columns(self, table_name: str) -> set[str]:
+        self.cursor.execute(f"PRAGMA table_info(`{table_name}`)")
+        return {row[1] for row in self.cursor.fetchall()}
 
     def table_exists(self):
         """检查两个表是否都存在"""
@@ -340,6 +444,8 @@ class SqlrV:
         metainfos.book 是 set_author_ahead 改写后的形式，episodes.book 是原始目录名，
         两边不保证一致，故全量返回由调用方做变体匹配。
         """
+        if self.read_only and not self._has_table(self.meta_tb):
+            return {}
         self.cursor.execute(
             f'SELECT book, artist FROM `{self.meta_tb}` '
             f'WHERE artist IS NOT NULL AND artist != "";'
@@ -348,6 +454,8 @@ class SqlrV:
 
     def get_meta_index(self) -> dict[str, BookMeta]:
         """全表 {book: BookMeta}，已剔除三项全空的行。"""
+        if self.read_only and not self._has_table(self.meta_tb):
+            return {}
         self.cursor.execute(
             f'SELECT book, artist, tags, btype FROM `{self.meta_tb}`;'
         )
@@ -363,6 +471,8 @@ class SqlrV:
         """获取章节信息
         返回: [(book, ep, exist, rv_handle, ero), ...]
         """
+        if self.read_only and not self._has_table(self.eps_tb):
+            return []
         conditions = []
         params = []
         
@@ -443,6 +553,8 @@ class SqlrV:
         返回 `[(book, ep, relative_path, exist), ...]`，已按当前 ero 过滤。
         回填窗口期的行（exist=1 但 relative_path 为 NULL）不返回（R-5）。
         """
+        if self.read_only and "relative_path" not in self._table_columns(self.eps_tb):
+            return []
         conditions = ["exist = 1", "relative_path IS NOT NULL"]
         params = []
         if self.ero is not None:
@@ -457,9 +569,12 @@ class SqlrV:
         return self.cursor.fetchall()
 
     def close(self):
-        if self.cursor:
-            self.cursor.close()
-        if self.conn:
-            self.conn.close()
-        self.conn = None
+        cursor, conn = self.cursor, self.conn
         self.cursor = None
+        self.conn = None
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if conn is not None:
+                conn.close()

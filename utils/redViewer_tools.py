@@ -325,8 +325,8 @@ class Handler:
         self.strategy = None
         self.snapshot: ScanSnapshot | None = None
 
-    def sql(self):
-        sql = SqlrV(self.ero)
+    def sql(self, *, read_only: bool = False):
+        sql = SqlrV(self.ero, read_only=read_only)
         if self.scan_context is not None:
             sql.db = self.scan_context.root / "rV.db"
         return sql
@@ -608,7 +608,7 @@ class Handler:
         返回 `[(book, ep, relative_path, exist), ...]`。rV.db 不存在时返回空表，
         不为了读而创建文件——建库是扫描/下载的职责。
         """
-        database = self.sql()
+        database = self.sql(read_only=True)
         if not database.db.exists():
             return []
         with database as sql:
@@ -616,7 +616,7 @@ class Handler:
 
     def show_max(self, meta_index: dict[str, BookMeta] | None = None) -> t.Dict[str, BookShow]:
         """读 episodes 的最大章节；meta_index 可外部传入以复用一次读库。"""
-        database = self.sql()
+        database = self.sql(read_only=True)
         if not database.db.exists():
             return {}
         sec_regex = re.compile(r'.*?(\d+\.?\d*)')
@@ -687,7 +687,7 @@ class Handler:
 
     def sql_meta_index(self) -> dict[str, BookMeta]:
         """一次读出 metainfos 检索字段；库不存在返回空表且不建库。"""
-        database = self.sql()
+        database = self.sql(read_only=True)
         if not database.db.exists():
             return {}
         with database as sql:

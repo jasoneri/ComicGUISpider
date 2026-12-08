@@ -16,14 +16,46 @@
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from loguru import logger as lg
+
 from utils import conf
 from utils.chore import set_author_ahead
+
+_WAL_UNAVAILABLE_BASE_CODES = frozenset({
+    getattr(sqlite3, "SQLITE_CANTOPEN", 14),
+    getattr(sqlite3, "SQLITE_IOERR", 10),
+    getattr(sqlite3, "SQLITE_PROTOCOL", 15),
+})
+
+
+def _is_wal_unavailable_error(exc: sqlite3.OperationalError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code is not None:
+        return (int(code) & 0xFF) in _WAL_UNAVAILABLE_BASE_CODES
+    msg = str(exc).lower()
+    return "unable to open database file" in msg or "disk i/o error" in msg
+
+
+def _enable_wal_mode(cursor: sqlite3.Cursor, db_path: Path) -> str:
+    try:
+        row = cursor.execute("PRAGMA journal_mode=WAL").fetchone()
+        return str(row[0]).lower() if row and row[0] else "wal"
+    except sqlite3.OperationalError as exc:
+        if not _is_wal_unavailable_error(exc):
+            raise
+        lg.warning(
+            f"sqlite WAL unavailable for {db_path} ({exc}); falling back to DELETE journal mode"
+        )
+        row = cursor.execute("PRAGMA journal_mode=DELETE").fetchone()
+        return str(row[0]).lower() if row and row[0] else "delete"
+
 
 # 与 utils/sql._BATCH_IN_CHUNK 同约定：IN (...) 分块，避免超长 SQL / 变量上限。
 _IN_CHUNK = 400
@@ -163,20 +195,29 @@ class WebdavHistoryStore:
         if self._conn is not None and self._db_path == path:
             return self._conn
         self.close()
-        path.parent.mkdir(parents=True, exist_ok=True)
+        os.makedirs(str(path.parent), exist_ok=True)
         conn = sqlite3.connect(str(path), check_same_thread=False, timeout=30.0)
-        cursor = conn.cursor()
-        cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.execute("PRAGMA busy_timeout=5000")
-        cursor.execute("PRAGMA synchronous=NORMAL")
-        cursor.execute(_BATCHES_DDL)
-        cursor.execute(_UPLOADS_DDL)
-        cursor.execute(_MATCH_INDEX_DDL)
-        cursor.execute(_BATCH_INDEX_DDL)
-        conn.commit()
+        cursor = None
+        try:
+            cursor = conn.cursor()
+            cursor.execute("PRAGMA busy_timeout=5000")
+            _enable_wal_mode(cursor, path)
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute(_BATCHES_DDL)
+            cursor.execute(_UPLOADS_DDL)
+            cursor.execute(_MATCH_INDEX_DDL)
+            cursor.execute(_BATCH_INDEX_DDL)
+            conn.commit()
+            # 打开时把上次遗留的 running 判 aborted：崩溃/强杀不谎报完成数。
+            self._sweep(conn)
+        except BaseException:
+            try:
+                if cursor is not None:
+                    cursor.close()
+            finally:
+                conn.close()
+            raise
         self._conn, self._db_path = conn, path
-        # 打开时把上次遗留的 running 判 aborted：崩溃/强杀不谎报完成数。
-        self._sweep(conn)
         return conn
 
     @staticmethod
