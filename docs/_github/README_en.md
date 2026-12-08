@@ -3,14 +3,18 @@
 </div><br>
 
 <div align="center">
+  <a href="https://cgs.101114105.xyz/en/" target="_blank">
+    <img src="https://img-cgs.101114105.xyz/file/cgs/1796668108626_cgs-logo-anim-readme.webp" alt="gif">
+  </a><br>
+
+  <a href="https://rv.101114105.xyz/contribute/feed">
+    <img src="https://img-cgs.101114105.xyz/file/cgs/1796670329869_deg.webp" alt="gif" height="180px"/>
+  </a>
   <a href="https://img-cgs.101114105.xyz/file/cgs/1777320602636_normal.webm" target="_blank">
-    <img src="https://img-cgs.101114105.xyz/file/cgs/1772889192994_fake-play.png" alt="logo" height="140">
+    <img src="https://img-cgs.101114105.xyz/file/cgs/1772889192994_fake-play.png" alt="logo" height="160">
   </a>
   <a href="https://img-cgs.101114105.xyz/file/rv/1783171021752_app.webm" target="_blank">
-    <img src="https://img-cgs.101114105.xyz/file/rv/1783000491990_app_cover.png" alt="logo" height="160">
-  </a>
-  <a href="https://cgs.101114105.xyz/en/" target="_blank">
-    <img src="https://img-cgs.101114105.xyz/file/cgs/1779095744969_cgs-logo.png" alt="logo" height="160">
+    <img src="https://img-cgs.101114105.xyz/file/rv/1783000491990_app_cover.png" alt="logo" height="180">
   </a>
 <br clear="center">
   <img src="https://img.shields.io/github/license/jasoneri/ComicGUISpider" alt="tag">
@@ -18,30 +22,28 @@
   <img src="https://img.shields.io/badge/-%3E3.12-brightgreen.svg?logo=python" alt="tag">
   <a href="https://github.com/jasoneri/ComicGUISpider/releases" target="_blank">
     <img src="https://img.shields.io/github/downloads/jasoneri/ComicGUISpider/total?style=social&logo=github" alt="tag">
-  </a>&nbsp; &emsp;
+  </a>
+  <br>
   <a href="https://cgs.101114105.xyz/en/">🏠Home</a> | 
   <a href="https://cgs.101114105.xyz/en/deploy/quick-start">🚀Quick-Start</a> | 
-  <a href="https://cgs.101114105.xyz/faq">❓FAQ</a> | 
+  <a href="https://cgs.101114105.xyz/en/faq/">❓FAQ</a> | 
   <a href="https://github.com/jasoneri/ComicGUISpider/releases/latest">📦portable-pkg</a>
 </div>
 <br clear="all">
 
 ---
 
-## 📜Contributing
-
-- [✒️Dev Guide](https://cgs.101114105.xyz/en/dev)  
-- [🌏i18n Guide](https://cgs.101114105.xyz/dev/i18n)  
-
 ## ✨Features
 
+- Built-in detailed guided tours — let me know if anything is unclear
 - Multiple usage modes; run multiple instances for different sites; site-specific features; task panel, etc.
 - Seamless page-flip submission with download history tips
 - Presets, de-duplication, identifiers, and other custom options
+- Starting from v2.14.0, [ScriptTool](https://cgs.101114105.xyz/en/script/) has been separated into a standalone project: [ACGGR](https://github.com/jasoneri/ACGGR) &nbsp;&nbsp; <a href="https://github.com/jasoneri/ACGGR" target="_blank"><img src="https://img-cgs.101114105.xyz/file/acggr/1796713165392_cgs-showoff.svg" alt="ACGGR" height="56" align="absmiddle"></a>
 
-**More in the [🎸Feature Docs](https://cgs.101114105.xyz/feat/)**
+**More in the [🎸Feature Docs](https://cgs.101114105.xyz/en/feat/)**
 
-## 🚨[Availability Monitor](https://cgs.101114105.xyz/deploy/monitor/)
+## 🚨[Availability Monitor](https://cgs.101114105.xyz/en/deploy/monitor)
 
 | Website | locale | Notes |
 |:---|:---:|:---:|
@@ -70,10 +72,11 @@ Use moderately to avoid overloading target servers and reduce IP ban risk.
 
 ### [![GitHub release (latest SemVer)](https://img.shields.io/github/v/release/jasoneri/ComicGUISpider?color=blue&label=Ver&sort=semver)](https://github.com/jasoneri/ComicGUISpider/releases/latest)  [![release build-status](https://github.com/jasoneri/ComicGUISpider/actions/workflows/release.yml/badge.svg)](https://github.com/jasoneri/ComicGUISpider/actions/workflows/release.yml)
 
-Config dialog bottom-left has a `Check Update` button; please update as prompted.
+The bottom-left of `Settings` has an `Update` button; please update as prompted.
 
-> [🔗What changed](https://cgs.101114105.xyz/changelog/history) /
- [⛅How to update](https://cgs.101114105.xyz/deploy/quick-start.html#_4-%E6%9B%B4%E6%96%B0)
+> [🔗What changed](https://cgs.101114105.xyz/en/changelog/history) /
+ [⛅How to update](https://cgs.101114105.xyz/en/deploy/quick-start#_4-update) /
+ [📝Dev Board](https://share.101114105.xyz/s/b_w9xK1Q4Z3tfSh7rgApeA/)
 
 ## 🍮Adaptable Reader
 
@@ -131,7 +134,7 @@ i18n is hosted by [Weblate](https://hosted.weblate.org/engage/comicguispider/)
 ## 📜Contributing
 
 - [✒️Dev Guide](https://cgs.101114105.xyz/en/dev)  
-- [🌏i18n Guide](https://cgs.101114105.xyz/dev/i18n)  
+- [🌏i18n Guide](https://cgs.101114105.xyz/en/dev/i18n)  
 
 ## 🔇Disclaimer
 

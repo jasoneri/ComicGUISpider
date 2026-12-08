@@ -22,7 +22,23 @@ interface Tip {
 
 type Mode = 'hidden' | 'bar' | 'dot' | 'panel'
 
-const { isDark } = useData()
+const { isDark, lang } = useData()
+const isEn = computed(() => lang.value.toLowerCase().startsWith('en'))
+const copy = computed(() => (
+  isEn.value
+    ? {
+        dismissAria: 'Dismiss this notice',
+        dismissTitle: 'Dismiss',
+        viewNotices: 'View notices',
+        panelTitle: 'CGS Notices',
+      }
+    : {
+        dismissAria: '不再提示这条公告',
+        dismissTitle: '不再提示',
+        viewNotices: '查看公告',
+        panelTitle: 'CGS 公告',
+      }
+))
 
 const tip = shallowRef<Tip | null>(null)
 const mode = ref<Mode>('hidden')
@@ -205,8 +221,8 @@ onBeforeUnmount(() => {
       <button
         class="nb-bar__x"
         type="button"
-        aria-label="不再提示这条公告"
-        title="不再提示"
+        :aria-label="copy.dismissAria"
+        :title="copy.dismissTitle"
         @click="dismiss(tip)"
       >
         <svg
@@ -227,8 +243,8 @@ onBeforeUnmount(() => {
       v-else-if="mode === 'dot'"
       class="nb-dot"
       type="button"
-      aria-label="查看公告"
-      title="查看公告"
+      :aria-label="copy.viewNotices"
+      :title="copy.viewNotices"
       @click="mode = 'panel'"
     >
       <svg
@@ -252,7 +268,7 @@ onBeforeUnmount(() => {
       class="nb-panel"
       :src="PANEL_URL"
       :style="{ width: panel.width + 'px', height: panel.height + 'px' }"
-      title="CGS 公告"
+      :title="copy.panelTitle"
       scrolling="no"
       @load="syncTheme"
     />

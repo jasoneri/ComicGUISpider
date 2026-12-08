@@ -28,7 +28,7 @@ watchEffect(() => {
           emit-metadata="0"
           input-position="top"
           theme="preferred_color_scheme"
-          lang="zh-CN"
+          :lang="lang === 'en' ? 'en' : 'zh-CN'"
           loading="lazy"
         />
       </div>

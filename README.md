@@ -70,7 +70,7 @@
 
 > [🔗这版改了什么](https://cgs.101114105.xyz/changelog/history) /
  [⛅更新方法](https://cgs.101114105.xyz/deploy/quick-start.html#_4-%E6%9B%B4%E6%96%B0) /
- [📝开发板](https://www.yuque.com/baimusheng/programer/vxlg9kdke2by2t7h?singleDoc)
+ [📝开发板](https://share.101114105.xyz/s/b_w9xK1Q4Z3tfSh7rgApeA/)
 
 ## 🍮食用搭配(阅读器)
 
