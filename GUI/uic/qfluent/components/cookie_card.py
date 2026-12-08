@@ -2,19 +2,36 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     CaptionLabel, FluentIcon as FIF, FlyoutViewBase, PillPushButton, SingleDirectionScrollArea, TransparentPushButton,
 )
 
 from GUI.core.theme import theme_mgr
-from GUI.core.theme.qss_template import render_templated_qss_section
+from GUI.core.theme.qss_template import read_templated_qss_tokens, render_templated_qss_section
 from utils import conf, ori_path
 from utils.cookie_manager import (
     CookieDiagnosis, diagnose_cookies, format_cookies_for_edit, mask_cookie_value, parse_cookies_text,
 )
 
 _QSS_PATH = ori_path.joinpath("GUI/core/theme/uiux_shell.qss")
+
+_TONE_TOKEN_MAP = {
+    "ok": ("OK_TEXT", True),
+    "warn": ("WARN_TEXT", True),
+    "muted": ("TEXT_MUTED", False),
+}
+
+
+def _apply_cookie_caption_tone(label: CaptionLabel, tone: str) -> None:
+    token_key, is_bold = _TONE_TOKEN_MAP.get(tone, _TONE_TOKEN_MAP["muted"])
+    light_color = read_templated_qss_tokens(_QSS_PATH, "light")[token_key]
+    dark_color = read_templated_qss_tokens(_QSS_PATH, "dark")[token_key]
+    font = label.font()
+    font.setBold(is_bold)
+    label.setFont(font)
+    label.setTextColor(QColor(light_color), QColor(dark_color))
 
 
 def _t(zh: str, en: str) -> str:
@@ -52,6 +69,7 @@ class CookieCardWidget(QFrame):
         self.status_label = CaptionLabel(_t("未配置", "Not configured"), self)
         self.status_label.setObjectName("cookieCardStatusMuted")
         self.status_label.setWordWrap(False)
+        _apply_cookie_caption_tone(self.status_label, "muted")
 
         self.import_btn = TransparentPushButton(FIF.PASTE, _t("剪贴板导入", "Import Clipboard"), self)
         self.import_btn.setFixedHeight(24)
@@ -79,6 +97,7 @@ class CookieCardWidget(QFrame):
 
         self.feedback_label = CaptionLabel(_t("点击字段复制值", "Click a field to copy"), self)
         self.feedback_label.setObjectName("cookieCardStatusMuted")
+        _apply_cookie_caption_tone(self.feedback_label, "muted")
         root.addWidget(self.feedback_label)
 
         _theme_cb = self._apply_theme
@@ -132,6 +151,7 @@ class CookieCardWidget(QFrame):
         }
         self.status_label.setObjectName(obj_map.get(tone, "cookieCardStatusMuted"))
         self.status_label.setText(text)
+        _apply_cookie_caption_tone(self.status_label, tone)
         self._apply_theme()
 
     def _clear_field_buttons(self) -> None:

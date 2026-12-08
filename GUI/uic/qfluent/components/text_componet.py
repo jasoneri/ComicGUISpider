@@ -1,20 +1,20 @@
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QPixmap, QDesktopServices
 from qfluentwidgets import ImageLabel, TextBrowser, TextEdit
+from qfluentwidgets.common.style_sheet import setCustomStyleSheet
 
 from GUI.core.timer import safe_single_shot
 from variables import Spider
+
+_TEXT_BROWSER_LITE_QSS = "QTextBrowser, TextBrowser { background: transparent; border: none; }"
+_TEXT_BROWSER_BG_QSS = "QTextBrowser, TextBrowser { background-color: transparent; }"
 
 class TextBrowserLite(TextBrowser):
     def __init__(self, parent=None):
         self.gui = parent
         super().__init__(self.gui.tbWidget)
         self.image_label = None
-        self.setStyleSheet("""
-            QTextBrowser {
-                background-color: transparent;
-            }
-        """)
+        setCustomStyleSheet(self, _TEXT_BROWSER_LITE_QSS, _TEXT_BROWSER_LITE_QSS)
 
     def _open_source_url(self, url):
         if url.isEmpty():
@@ -36,11 +36,7 @@ class TextBrowserWithBg(TextBrowser):
         super().__init__(parent)
         self.image_label = None
         self.gui = parent
-        self.setStyleSheet("""
-            QTextBrowser {
-                background-color: transparent;
-            }
-        """)
+        setCustomStyleSheet(self, _TEXT_BROWSER_BG_QSS, _TEXT_BROWSER_BG_QSS)
 
     def set_fixed_image(self, image_path, height=None, margin=0):
         if self.image_label:

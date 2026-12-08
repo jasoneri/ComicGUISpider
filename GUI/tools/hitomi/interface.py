@@ -61,6 +61,7 @@ from qfluentwidgets import (
 
 from assets import res
 from GUI.core import notify
+from GUI.core.theme import theme_mgr
 from GUI.core.timer import safe_single_shot
 from utils import conf
 import utils.config as _cfg_mod
@@ -76,6 +77,14 @@ TAG_MARK_COLORS: tuple[tuple[str, str], ...] = (
     ("蓝", "#3b82f6"),
     ("紫", "#a855f7"),
 )
+
+
+def _hitomi_mark_colors(is_dark: bool | None = None) -> tuple[str, str, str]:
+    """Return theme-calibrated WCAG-AA (follow, block, neutral) hex colors."""
+    dark = theme_mgr.is_dark if is_dark is None else bool(is_dark)
+    if dark:
+        return ("#4ade80", "#f87171", "#94a3b8")
+    return ("#15803d", "#dc2626", "#64748b")
 
 
 class TagMarkStore:
@@ -416,6 +425,9 @@ class HitomiInterface(QWidget):
         self.update_entries()
         if load_saved_state:
             self._apply_saved_state()
+        _theme_cb = self._refresh_tag_mark_theme
+        theme_mgr.subscribe(_theme_cb)
+        self.destroyed.connect(lambda _obj=None, cb=_theme_cb: theme_mgr.unsubscribe(cb))
 
     # ------------------------------------------------------------------ ui
 
@@ -449,9 +461,9 @@ class HitomiInterface(QWidget):
         self.letter_scroll.setWidgetResizable(False)
         self.letter_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.letter_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.letter_scroll.enableTransparentBackground()
         self.letter_scroll.setFixedHeight(44)
         self.letter_scroll.setWidget(self.letter)
+        self.letter_scroll.enableTransparentBackground()
         self.letter.changed.connect(self.update_entries)
         letter_lay.addWidget(self.letter_scroll)
         card.addWidget(self.letter_row)
@@ -530,9 +542,9 @@ class HitomiInterface(QWidget):
         self.language_scroll.setWidgetResizable(False)
         self.language_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.language_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.language_scroll.enableTransparentBackground()
         self.language_scroll.setFixedHeight(44)
         self.language_scroll.setWidget(self.language)
+        self.language_scroll.enableTransparentBackground()
         self.language.changed.connect(self.update_output)
         lang_lay.addWidget(self.language_scroll, 1)
         card.addWidget(self.language_row)
@@ -641,6 +653,7 @@ class HitomiInterface(QWidget):
         info = mark or {}
         status = str(info.get("status") or "none")
         color = str(info.get("color") or "")
+        follow_hex, block_hex, _neutral_hex = _hitomi_mark_colors()
         prefix = "★ " if status == "follow" else ("⊘ " if status == "block" else "")
         tag_item.setText(f"{prefix}{raw_tag}")
         tag_item.setData(raw_tag, Qt.ItemDataRole.UserRole)
@@ -650,9 +663,9 @@ class HitomiInterface(QWidget):
         else:
             tag_item.setData(None, Qt.ItemDataRole.DecorationRole)
             if status == "follow":
-                tag_item.setForeground(QColor("#16a34a"))
+                tag_item.setForeground(QColor(follow_hex))
             elif status == "block":
-                tag_item.setForeground(QColor("#dc2626"))
+                tag_item.setForeground(QColor(block_hex))
             else:
                 tag_item.setData(None, Qt.ItemDataRole.ForegroundRole)
 
@@ -661,19 +674,49 @@ class HitomiInterface(QWidget):
         info = mark or {}
         status = str(info.get("status") or "none")
         color = str(info.get("color") or "")
+        follow_hex, block_hex, neutral_hex = _hitomi_mark_colors()
         badge_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         if status == "follow":
             badge_item.setText("★ 关注")
-            badge_item.setForeground(QColor(color or "#16a34a"))
+            badge_item.setForeground(QColor(color or follow_hex))
         elif status == "block":
             badge_item.setText("⊘ 屏蔽")
-            badge_item.setForeground(QColor(color or "#dc2626"))
+            badge_item.setForeground(QColor(color or block_hex))
         elif color:
             badge_item.setText("● 标色")
             badge_item.setForeground(QColor(color))
         else:
             badge_item.setText("标记")
-            badge_item.setForeground(QColor("#94a3b8"))
+            badge_item.setForeground(QColor(neutral_hex))
+
+    def _refresh_tag_mark_theme(self, _theme=None) -> None:
+        """Re-apply theme-calibrated tag mark colors across active and cached models."""
+        mark_map = self.tag_marks.load_all()
+        active_cat = self.category.current if not self.category_type_flag else None
+        models: list[tuple[str | None, QStandardItemModel]] = []
+        active_model = self.entry_table.model()
+        if isinstance(active_model, QStandardItemModel):
+            models.append((active_cat, active_model))
+        seen = {id(active_model)} if active_model is not None else set()
+        for tbl_name, cached_model in getattr(self, "model_cache", {}).items():
+            if isinstance(cached_model, QStandardItemModel) and id(cached_model) not in seen:
+                seen.add(id(cached_model))
+                cat_part = tbl_name.partition("-")[0].removeprefix("all")
+                cat_name = cat_part if cat_part == "series" else cat_part.rstrip("s")
+                models.append((cat_name or None, cached_model))
+        for cat_name, model in models:
+            for row in range(model.rowCount()):
+                item = model.item(row, 0)
+                if item is None:
+                    continue
+                raw_tag = item.data(Qt.ItemDataRole.UserRole) or item.text()
+                scoped = TagMarkStore.scoped_key(raw_tag, cat_name) if cat_name else raw_tag
+                mark = mark_map.get(scoped) or mark_map.get(raw_tag)
+                self._apply_tag_mark_style(item, raw_tag, mark)
+                if model.columnCount() > 2:
+                    badge_item = model.item(row, 2)
+                    if badge_item is not None:
+                        self._apply_mark_badge_item(badge_item, mark)
 
     @classmethod
     def _build_entry_model(
@@ -1107,4 +1150,5 @@ class HitomiInterface(QWidget):
 
     def dispose(self) -> None:
         """关闭 sqlite 连接。"""
+        theme_mgr.unsubscribe(self._refresh_tag_mark_theme)
         self.conn.close()

@@ -15,6 +15,9 @@ from qfluentwidgets import (
     TeachingTip, ImageLabel, TeachingTipView, PrimaryToolButton, TeachingTipTailPosition, 
     StrongBodyLabel, SwitchButton, ComboBox, qconfig
 )
+from qfluentwidgets.common.style_sheet import setCustomStyleSheet
+
+_COMPACT_PUSH_BTN_QSS = "PushButton { font-size: 11px; padding: 0 4px; }"
 
 from assets import res
 from GUI.uic.qfluent.components.icons import CgsIcon
@@ -258,7 +261,7 @@ class ExpandSettings(QtWidgets.QWidget):
         self.conf_dia.cookieFlyoutBtn = PushButton("📋 诊断", self.cookiesLeftHost)
         self.conf_dia.cookieFlyoutBtn.setObjectName("cookieFlyoutBtn")
         self.conf_dia.cookieFlyoutBtn.setFixedSize(74, 24)
-        self.conf_dia.cookieFlyoutBtn.setStyleSheet("font-size: 11px; padding: 0 4px;")
+        setCustomStyleSheet(self.conf_dia.cookieFlyoutBtn, _COMPACT_PUSH_BTN_QSS, _COMPACT_PUSH_BTN_QSS)
         self.conf_dia.verticalLayout_3.addWidget(self.conf_dia.cookieFlyoutBtn)
         self.conf_dia.verticalLayout_3.addStretch(1)
         cookiesLayout.addWidget(self.cookiesLeftHost)
@@ -285,7 +288,7 @@ class ExpandSettings(QtWidgets.QWidget):
         self.conf_dia.remapRulesBtn = PushButton("✎ 规则", self.custMapLeftHost)
         self.conf_dia.remapRulesBtn.setObjectName("remapRulesBtn")
         self.conf_dia.remapRulesBtn.setFixedSize(74, 24)
-        self.conf_dia.remapRulesBtn.setStyleSheet("font-size: 11px; padding: 0 4px;")
+        setCustomStyleSheet(self.conf_dia.remapRulesBtn, _COMPACT_PUSH_BTN_QSS, _COMPACT_PUSH_BTN_QSS)
         self.conf_dia.remapRulesBtn.clicked.connect(self._open_remap_rules_dialog)
         self.custMapLabelLayout.addWidget(custMapLabel)
         self.custMapLabelLayout.addWidget(self.conf_dia.remapRulesBtn)

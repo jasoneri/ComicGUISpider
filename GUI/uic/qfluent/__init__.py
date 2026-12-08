@@ -80,14 +80,14 @@ def _selected_web_text(web_view):
 
 
 _WEB_MENU_ICON_MAP = {
-    'Copy': FluentIcon.COPY.icon(),
-    'Copy link address': FluentIcon.COPY.icon(),
-    'Cut': FluentIcon.CUT.icon(),
-    'Paste': FluentIcon.PASTE.icon(),
-    'Undo': FluentIcon.CANCEL.icon(),
-    'Reload': FluentIcon.SYNC.icon(),
-    'Back': FluentIcon.LEFT_ARROW.icon(),
-    'Forward': FluentIcon.RIGHT_ARROW.icon(),
+    'Copy': FluentIcon.COPY,
+    'Copy link address': FluentIcon.COPY,
+    'Cut': FluentIcon.CUT,
+    'Paste': FluentIcon.PASTE,
+    'Undo': FluentIcon.CANCEL,
+    'Reload': FluentIcon.SYNC,
+    'Back': FluentIcon.LEFT_ARROW,
+    'Forward': FluentIcon.RIGHT_ARROW,
 }
 
 
@@ -103,14 +103,15 @@ def _convert_menu(native_menu, menu_builder=None, icon_map=None):
         action_text = str(action.text() or "").replace("&", "").strip()
         if not action_text:
             continue
-        fluent_action = Action(text=action_text, shortcut=action.shortcut(), triggered=action.trigger)
+        icon = (icon_map or {}).get(action_text)
+        if icon is not None:
+            fluent_action = Action(icon, text=action_text, shortcut=action.shortcut(), triggered=action.trigger)
+        else:
+            fluent_action = Action(text=action_text, shortcut=action.shortcut(), triggered=action.trigger)
         fluent_action.setEnabled(action.isEnabled())
         if action.isCheckable():
             fluent_action.setCheckable(True)
             fluent_action.setChecked(action.isChecked())
-        icon = (icon_map or {}).get(action_text)
-        if icon:
-            fluent_action.setIcon(icon)
         fluent_menu.addAction(fluent_action)
     return fluent_menu
 

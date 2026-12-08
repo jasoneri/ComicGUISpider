@@ -133,7 +133,6 @@ class Ui_MainWindow(object):
         font2.setStrikeOut(False)
         font2.setKerning(True)
         self.chooseBox.setFont(font2)
-        self.chooseBox.setStyleSheet(u"border-radius: 10px;")
 
         self.horizontalLayout_input.addWidget(self.chooseBox)
 
@@ -145,7 +144,6 @@ class Ui_MainWindow(object):
         sizePolicy2.setVerticalStretch(0)
         sizePolicy2.setHeightForWidth(self.pageFrame.sizePolicy().hasHeightForWidth())
         self.pageFrame.setSizePolicy(sizePolicy2)
-        self.pageFrame.setStyleSheet(u"QToolButton { background-color: rgb(127, 127, 127); }")
         self.Layout_page = QHBoxLayout(self.pageFrame)
         self.Layout_page.setSpacing(0)
         self.Layout_page.setObjectName(u"Layout_page")
@@ -226,7 +224,6 @@ class Ui_MainWindow(object):
         sizePolicy4.setVerticalStretch(0)
         sizePolicy4.setHeightForWidth(self.rvBtn.sizePolicy().hasHeightForWidth())
         self.rvBtn.setSizePolicy(sizePolicy4)
-        self.rvBtn.setStyleSheet(u"QToolButton {padding: 0px;}")
         icon4 = QIcon()
         icon4.addFile(u":/tools/rv.png", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
         self.rvBtn.setIcon(icon4)

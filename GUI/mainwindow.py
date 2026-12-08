@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QStackedLayout, QWidget, QVBoxLayout, QSizePolicy
 from qfluentwidgets import (
     FluentIcon as FIF, ToolButton, ImageLabel, TransparentToolButton, ScrollArea, FlowLayout
 )
+from qfluentwidgets.common.style_sheet import setCustomStyleSheet
 
 from GUI.uic.ui_mainwindow import Ui_MainWindow
 from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
@@ -302,7 +303,8 @@ class MitmMainWindow(Ui_MainWindow):
         if hasattr(self, "tbWidgetLayout"):
             self.tbWidgetLayout.addWidget(self.tbWidgetStackHost)
 
-        self.textBrowser.setStyleSheet("background: transparent; border: none;")
+        _tb_qss = "QTextBrowser, TextBrowser { background: transparent; border: none; }"
+        setCustomStyleSheet(self.textBrowser, _tb_qss, _tb_qss)
 
     def setup_sleep_widget(self, _img=None):
         self.sleepLabel, self.sleepBasePixmap = self._mk_overlay(
@@ -465,6 +467,7 @@ class MitmMainWindow(Ui_MainWindow):
         self.scroll_area = ScrollArea()
         self.scroll_area.setWidget(self.scroll_content)
         self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.enableTransparentBackground()
 
         self.barHLayout.insertWidget(0, self.expandBtn)
         self.barHLayout.addWidget(self.shareBtn)

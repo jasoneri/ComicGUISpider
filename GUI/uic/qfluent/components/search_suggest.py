@@ -32,7 +32,7 @@ from qfluentwidgets.components.widgets.menu import (
 from qfluentwidgets.common.style_sheet import updateDynamicStyle
 
 from GUI.core.theme import theme_mgr
-from GUI.core.theme.qss_template import render_templated_qss_section
+from GUI.core.theme.qss_template import read_templated_qss_tokens, render_templated_qss_section
 from utils import conf, ori_path
 from utils.site_search_help import get_site_search_help, resolve_site_help_key
 
@@ -203,6 +203,7 @@ class SearchSuggestMenu(RoundMenu):
         self._panel.setStyleSheet(
             render_templated_qss_section(_QSS_PATH, theme_name, "search_suggest_panel")
         )
+        self._panel_shadow.setColor(QColor(0, 0, 0, 110 if theme_mgr.is_dark else 30))
 
     # ---- pivot & preset page ----
 
@@ -380,13 +381,12 @@ class SearchSuggestMenu(RoundMenu):
             badge_lbl.setAttribute(Qt.WA_TransparentForMouseEvents, True)
             badge_lbl.setObjectName("suggestSiteBadge")
             badge_lbl.setMaximumWidth(74)
-            badge_lbl.setStyleSheet(
-                "padding: 1px 5px; border-radius: 6px;"
-                " background: rgba(100, 116, 139, 0.14); font-size: 11px;"
-            )
+            light_muted = read_templated_qss_tokens(_QSS_PATH, "light")["TEXT_MUTED"]
+            dark_muted = read_templated_qss_tokens(_QSS_PATH, "dark")["TEXT_MUTED"]
+            badge_lbl.setTextColor(QColor(light_muted), QColor(dark_muted))
             layout.addWidget(badge_lbl)
         if entry.deletable:
-            button = TransparentToolButton(FluentIcon.CLOSE.icon(), host)
+            button = TransparentToolButton(FluentIcon.CLOSE, host)
             button.setFixedSize(_DELETE_BUTTON_SIZE, _DELETE_BUTTON_SIZE)
             button.setIconSize(QSize(10, 10))
             button.clicked.connect(lambda _=False, e=entry: self.entryRemoved.emit(e))

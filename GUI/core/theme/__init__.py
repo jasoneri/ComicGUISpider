@@ -88,6 +88,8 @@ class Light:
         self.palette.setColor(QPalette.BrightText, QColor(239, 83, 80))
         self.palette.setColor(QPalette.Highlight, QColor(100, 181, 246))
         self.palette.setColor(QPalette.HighlightedText, QColor(255, 255, 255))
+        self.palette.setColor(QPalette.Link, QColor("#0369a1"))
+        self.palette.setColor(QPalette.LinkVisited, QColor("#6d28d9"))
         self.font_color = LightFontColor
         self.c = Theme.LIGHT
         self.mid_colors: MidNodeColors = create_light_mid_colors()
@@ -108,6 +110,8 @@ class Dark:
         self.palette.setColor(QPalette.BrightText, QColor(255, 0, 0))
         self.palette.setColor(QPalette.Highlight, QColor(61, 174, 255))
         self.palette.setColor(QPalette.HighlightedText, QColor(0, 0, 0))
+        self.palette.setColor(QPalette.Link, QColor("#67e8f9"))
+        self.palette.setColor(QPalette.LinkVisited, QColor("#a5b4fc"))
         self.font_color = DarkFontColor
         self.c = Theme.DARK
         self.mid_colors: MidNodeColors = create_dark_mid_colors()
@@ -141,9 +145,12 @@ class ThemeManager:
             return
         self._syncing_color_scheme = True
         try:
-            hints.setColorScheme(
-                Qt.ColorScheme.Dark if isDarkTheme() else Qt.ColorScheme.Light
-            )
+            if self.themeMode == Theme.AUTO and hasattr(hints, "unsetColorScheme"):
+                hints.unsetColorScheme()
+            else:
+                hints.setColorScheme(
+                    Qt.ColorScheme.Dark if isDarkTheme() else Qt.ColorScheme.Light
+                )
         finally:
             self._syncing_color_scheme = False
         QTimer.singleShot(0, _restore_window_corners)
@@ -298,6 +305,7 @@ def setupTheme(widget):
     def apply_theme(current_theme):
         color = theme_mgr.font_color
         css = f"""
+a {{ color: {color.tip}; }}
 p.theme-text {{ color: {color.text}; }}
 font.theme-tip {{ color: {color.tip}; }}
 font.theme-highlight {{ color: {color.highlight}; }}

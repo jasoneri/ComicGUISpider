@@ -6,14 +6,14 @@ import threading
 import traceback
 import contextlib
 import warnings
-from PySide6.QtGui import QKeySequence, QGuiApplication, QShortcut, QTextCursor
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QGuiApplication, QPainter, QPixmap, QShortcut, QTextCursor
 from PySide6.QtCore import (
     QThread, Qt, QCoreApplication, QUrl, QRect, QTimer,
     QEventLoop, QSignalBlocker, Signal,
 )
 from GUI.core import notify
 from GUI.core.timer import safe_single_shot
-from PySide6.QtWidgets import QApplication, QMainWindow
+from PySide6.QtWidgets import QApplication, QMainWindow, QToolButton
 from qfluentwidgets import Action, FluentIcon as FIF, InfoBarPosition
 
 from GUI.uic.qfluent import (
@@ -30,6 +30,37 @@ from variables import *
 from assets import res
 from utils import conf, p, curr_os, select, bs_theme
 _UNSET = object()
+
+_PAGE_BTN_ICON_RESOURCES = (
+    ("previousPageBtn", ":/page/previous_page.png"),
+    ("nextPageBtn", ":/page/next_page.png"),
+    ("pageJumpBtn", ":/page/jump_page.png"),
+)
+
+
+def _build_tinted_page_icon(resource_path: str, is_dark: bool) -> QIcon:
+    src = QPixmap(resource_path)
+    if src.isNull():
+        return QIcon(resource_path)
+    if src.width() > 64 or src.height() > 64:
+        src = src.scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+    def _tint(color: QColor) -> QPixmap:
+        pm = QPixmap(src.size())
+        pm.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pm)
+        painter.drawPixmap(0, 0, src)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        painter.fillRect(pm.rect(), color)
+        painter.end()
+        return pm
+
+    normal_color = QColor("#f1f5f9") if is_dark else QColor("#1f2328")
+    disabled_color = QColor(241, 245, 249, 85) if is_dark else QColor(31, 35, 40, 80)
+    icon = QIcon()
+    icon.addPixmap(_tint(normal_color), QIcon.Mode.Normal, QIcon.State.Off)
+    icon.addPixmap(_tint(disabled_color), QIcon.Mode.Disabled, QIcon.State.Off)
+    return icon
 
 def _safe_disconnect(signal, slot=None):
     with warnings.catch_warnings():
@@ -121,6 +152,10 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         res.set_language(conf.lang)
         self.apply_translations()
         setupTheme(self)
+        self._apply_page_frame_theme()
+        _page_theme_cb = self._apply_page_frame_theme
+        theme_mgr.subscribe(_page_theme_cb)
+        self.destroyed.connect(lambda _obj=None, cb=_page_theme_cb: theme_mgr.unsubscribe(cb))
         self.splashScreen.raise_()
 
     def start_post_first_paint_setup(self):
@@ -349,10 +384,66 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.confBtn.setEnabled(True)
         self._set_page_frame_enabled(bool(page_enabled))
 
+    def _apply_page_frame_theme(self, _theme=None):
+        is_dark = theme_mgr.is_dark
+        if is_dark:
+            qss = (
+                "QToolButton#previousPageBtn, QToolButton#nextPageBtn, QToolButton#pageJumpBtn {"
+                " background-color: rgba(255, 255, 255, 0.08);"
+                " border: 1px solid rgba(255, 255, 255, 0.14);"
+                " border-radius: 5px;"
+                " }"
+                "QToolButton#previousPageBtn:hover, QToolButton#nextPageBtn:hover, QToolButton#pageJumpBtn:hover {"
+                " background-color: rgba(255, 255, 255, 0.15);"
+                " border-color: rgba(255, 255, 255, 0.22);"
+                " }"
+                "QToolButton#previousPageBtn:pressed, QToolButton#nextPageBtn:pressed, QToolButton#pageJumpBtn:pressed {"
+                " background-color: rgba(255, 255, 255, 0.05);"
+                " }"
+                "QToolButton#previousPageBtn:disabled, QToolButton#nextPageBtn:disabled, QToolButton#pageJumpBtn:disabled {"
+                " background-color: rgba(255, 255, 255, 0.03);"
+                " border-color: rgba(255, 255, 255, 0.07);"
+                " }"
+            )
+        else:
+            qss = (
+                "QToolButton#previousPageBtn, QToolButton#nextPageBtn, QToolButton#pageJumpBtn {"
+                " background-color: rgba(255, 255, 255, 0.88);"
+                " border: 1px solid rgba(0, 0, 0, 0.12);"
+                " border-radius: 5px;"
+                " }"
+                "QToolButton#previousPageBtn:hover, QToolButton#nextPageBtn:hover, QToolButton#pageJumpBtn:hover {"
+                " background-color: rgba(0, 0, 0, 0.05);"
+                " border-color: rgba(0, 0, 0, 0.18);"
+                " }"
+                "QToolButton#previousPageBtn:pressed, QToolButton#nextPageBtn:pressed, QToolButton#pageJumpBtn:pressed {"
+                " background-color: rgba(0, 0, 0, 0.09);"
+                " }"
+                "QToolButton#previousPageBtn:disabled, QToolButton#nextPageBtn:disabled, QToolButton#pageJumpBtn:disabled {"
+                " background-color: rgba(0, 0, 0, 0.04);"
+                " border-color: rgba(0, 0, 0, 0.08);"
+                " }"
+            )
+        self.pageFrame.setStyleSheet(qss)
+        if QApplication.instance() is None:
+            return
+        cache = getattr(self, "_page_icon_cache", None)
+        if cache is None:
+            cache = {}
+            self._page_icon_cache = cache
+        for attr, resource_path in _PAGE_BTN_ICON_RESOURCES:
+            btn = getattr(self, attr, None)
+            if isinstance(btn, QToolButton):
+                key = (resource_path, is_dark)
+                icon = cache.get(key)
+                if icon is None:
+                    icon = _build_tinted_page_icon(resource_path, is_dark)
+                    cache[key] = icon
+                btn.setIcon(icon)
+
     def _set_page_frame_enabled(self, enabled: bool):
         self.pageFrame.setEnabled(enabled)
-        color = "rgb(255, 255, 255)" if enabled else "rgb(127, 127, 127)"
-        self.pageFrame.setStyleSheet(f"QToolButton {{ background-color: {color}; }}")
+        self._apply_page_frame_theme()
 
     def _create_gui_site_runtime(self, site_index: int):
         from utils.website.registry import create_gui_site_runtime

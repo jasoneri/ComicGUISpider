@@ -7,7 +7,7 @@ import json
 import shiboken6
 from PySide6 import QtNetwork
 from PySide6.QtCore import QCoreApplication, Qt, QUrl, QEvent, QSize, Signal, QLoggingCategory
-from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QShortcut
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import CaptionLabel, InfoBarIcon, InfoBarPosition, FluentIcon as FIF, IndeterminateProgressBar, PrimaryPushButton, ToolTipFilter, ToolTipPosition
@@ -29,6 +29,7 @@ from GUI.core.browser.subscription import PreviewSubscriptionController
 from GUI.core.browser.types import BrowserChallengeSpec, BrowserEnvironmentConfig
 from GUI.core.browser.window_mode import BrowserDoHProxyRuntime, BrowserWindowModeController
 from GUI.core import notify
+from GUI.core.theme import theme_mgr
 from GUI.core.timer import safe_single_shot
 from GUI.uic.browser import Ui_browser
 from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
@@ -187,6 +188,10 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self.dedup_status = DedupStatusEntry(self)
         self._context_book_key = ""
         self._context_book_meta: dict[str, dict] = {}
+        self._apply_web_theme()
+        _theme_cb = self._apply_web_theme
+        theme_mgr.subscribe(_theme_cb)
+        self.destroyed.connect(lambda *_args, cb=_theme_cb: theme_mgr.unsubscribe(cb))
         # 兜底清理：不走 closeEvent 的直接析构与进程退出期（先于共享 profile 销毁 page）。
         web_page = self._web_page
         dev_tools_holder = self._dev_tools_holder
@@ -197,6 +202,19 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         app = QCoreApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self._on_app_about_to_quit)
+
+    def _apply_web_theme(self, _theme=None) -> None:
+        is_dark = theme_mgr.is_dark
+        if shiboken6.isValid(self._web_page):
+            self._web_page.setBackgroundColor(QColor("#020617") if is_dark else QColor("#f3f7fb"))
+        if not shiboken6.isValid(self.view):
+            return
+        current_url = self.view.url()
+        if current_url.isLocalFile():
+            theme_val = "dark" if is_dark else "light"
+            self.page_runtime.run_js(
+                f"document.documentElement.dataset.previewTheme = {json.dumps(theme_val)};"
+            )
 
     def updateFrameless(self):
         runtime = getattr(self, "page_runtime", None)
