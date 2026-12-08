@@ -777,14 +777,23 @@ class DomainUtils(Utils):
 
     @classmethod
     def _get_domain_thread(cls):
-        loop = get_loop()
-        try:
-            domain = loop.run_until_complete(cls.by_publish()) or loop.run_until_complete(cls.by_forever())
-            if not domain and not cls.status_forever and not cls.status_publish:
-                raise ConnectionError(f"无法获取 {cls.name} domain，方法均失效了，需要查看")
+        async def _resolve():
+            publish_err = None
+            try:
+                domain = await cls.by_publish()
+            except ConnectionError as exc:
+                publish_err = exc
+                domain = None
+            if not domain:
+                domain = await cls.by_forever()
+            if not domain:
+                if publish_err is not None:
+                    raise publish_err
+                if not cls.status_forever and not cls.status_publish:
+                    raise ConnectionError(f"无法获取 {cls.name} domain，方法均失效了，需要查看")
             return domain
-        finally:
-            loop.close()
+
+        return asyncio.run(_resolve())
 
     @classmethod
     async def test_aviable_domain(cls, domain):

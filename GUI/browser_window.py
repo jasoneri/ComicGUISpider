@@ -35,6 +35,14 @@ from variables import CGS_DOC
 
 _SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
+def _close_dev_tools_widget(dev_tools) -> None:
+    if dev_tools is not None and shiboken6.isValid(dev_tools):
+        dev_tools_page = dev_tools.page()
+        if dev_tools_page is not None and shiboken6.isValid(dev_tools_page):
+            dev_tools_page.setInspectedPage(None)
+        dev_tools.close()
+
+
 def _teardown_window_webengine(page, dev_tools_holder: list, *, delete_page: bool = False) -> None:
     """释放窗口级 WebEngine 引用（拦截器解绑 + 关闭无父 DevTools + 退出期先于共享 profile 销毁 page）。
 
@@ -42,8 +50,7 @@ def _teardown_window_webengine(page, dev_tools_holder: list, *, delete_page: boo
     """
     dev_tools = dev_tools_holder[0]
     dev_tools_holder[0] = None
-    if dev_tools is not None and shiboken6.isValid(dev_tools):
-        dev_tools.close()
+    _close_dev_tools_widget(dev_tools)
     if page is not None and shiboken6.isValid(page):
         page.setUrlRequestInterceptor(None)
         if delete_page:
@@ -143,10 +150,10 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
             page_path="/deploy/monitor", header_name="X-CGS-Flag", header_value="cgs-vote",
         )
         doh_proxy_bootstrap = BrowserDoHProxyRuntime.prepare_before_webengine(webengine_doh_url)
+        self.view = FramelessWebEngineView(self)
         self.profile = create_browser_window_profile(self, persistent=persistent_profile)
         # Qt6 drops downloadRequested unless accepted; station pages (μsPalace etc.) need the save dialog.
         self.download_controller = BrowserDownloadController(self, self.profile)
-        self.view = FramelessWebEngineView(self)
         # 拦截器按窗口绑在专属 CustomWebEnginePage 上而非共享 profile 上，多窗口共存互不顶替。
         self._web_page = CustomWebEnginePage(self.profile, self.view, interceptor=self.interceptor)
         self.view.setPage(self._web_page)
@@ -179,7 +186,7 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         dev_tools_holder = self._dev_tools_holder
         self.destroyed.connect(
             lambda *_args, _page=web_page, _holder=dev_tools_holder:
-                _teardown_window_webengine(_page, _holder)
+                _teardown_window_webengine(_page, _holder, delete_page=True)
         )
         app = QCoreApplication.instance()
         if app is not None:
@@ -501,8 +508,7 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         dev_tools = self.dev_tools
         self.dev_tools = None
         self._dev_tools_holder[0] = None
-        if dev_tools is not None and shiboken6.isValid(dev_tools):
-            dev_tools.close()
+        _close_dev_tools_widget(dev_tools)
 
     def _on_app_about_to_quit(self):
         _teardown_window_webengine(self._web_page, self._dev_tools_holder, delete_page=True)

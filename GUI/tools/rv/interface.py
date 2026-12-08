@@ -354,7 +354,7 @@ class RvInterface(QWidget):
         row1.addStretch(1)
         self.scanBtn = ToolButton(FIF.SYNC)
         from assets import res as _res
-        self.scanBtn.setToolTip(_res.GUI.Tools.rv_scan_local)
+        self.scanBtn.setAccessibleName(_res.GUI.Tools.rv_scan_local)
         row1.addWidget(self.scanBtn)
         self.main_layout.addLayout(row1)
         self.scanBtn.clicked.connect(self.rv_scan)
