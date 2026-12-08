@@ -86,6 +86,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self._init_flag = True
         self._site_choice_tip = None
         self._tour_overlay = None
+        self.puThread = None
         self.gui = parent
         self.setupUi(self)
 
@@ -253,6 +254,8 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.clearSiteStatusBtn.clicked.connect(self._clear_site_status)
         self.refresh_site_status_btn()
         def _regular_update():
+            if self.puThread is not None and self.puThread.isRunning():
+                return
             self.puThread = ProjUpdateThread(self)
             Updater(self.gui).run()
         self.updateBtn.clicked.connect(_regular_update)

@@ -211,10 +211,12 @@ class ProjUpdateThread(QThread):
     checked_signal = Signal(object)
     update_signal = Signal()
     toupdate_signal = Signal(object)
+    update_failed_signal = Signal(str)
     debug_signal = Signal(str)
 
     def __init__(self, conf_dia):
         self.proj = None
+        self.prepare_fn = None
         super(ProjUpdateThread, self).__init__(conf_dia)
         self.conf_dia = conf_dia
         self.is_update_requested = False
@@ -237,7 +239,20 @@ class ProjUpdateThread(QThread):
     def request_update(self):
         self.is_update_requested = True
 
+    def stop(self):
+        self.requestInterruption()
+        self.quit()
+        if self.isRunning() and QThread.currentThread() is not self:
+            self.wait(2000)
+
     def run_update(self):
+        if callable(self.prepare_fn):
+            try:
+                self.prepare_fn(self.proj)
+            except Exception as e:
+                self.log.exception(f"ProjUpdatePrepareError: {e}")
+                self.update_failed_signal.emit(traceback.format_exc())
+                return
         self.toupdate_signal.emit(self.proj)
 
 

@@ -38,6 +38,8 @@ dependencies = [
     "uvicorn",
     "mcp>=1.27.1,<2",
     "rich>=14.3.3",
+    "cryptography>=42",
+    "packaging>=24",
 ]
 authors = [
     {name = "jsoneri", email = "jsoneri@outlook.com"},
