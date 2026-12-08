@@ -1,9 +1,12 @@
 import re
 import json
+import math
 import time
 import random
 import sqlite3
 import argparse
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -68,17 +71,67 @@ class Db:
             db_conn.commit()
 
 
+def _format_proxy(proxy_addr):
+    if not proxy_addr:
+        return None
+    addr = str(proxy_addr).strip()
+    if not addr:
+        return None
+    return addr if "://" in addr else f"http://{addr}"
+
+
+def _parse_retry_after(value):
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        seconds = float(text)
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(text)
+        except (TypeError, ValueError, IndexError):
+            return None
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=timezone.utc)
+        delta = (retry_at - datetime.now(timezone.utc)).total_seconds()
+        return max(0.0, delta)
+    if not math.isfinite(seconds) or seconds < 0:
+        return None
+    return seconds
+
+
+def _retry_delay(attempt, base_delay, jitter, retry_after=None):
+    parsed = _parse_retry_after(retry_after)
+    if parsed is not None:
+        return parsed
+    return base_delay * (2 ** attempt) + random.uniform(0, jitter)
+
+
+def _is_retryable_status(status_code):
+    return status_code == 429 or 500 <= status_code < 600
+
+
 def _request_with_retry(client, url, max_retries=3, base_delay=2, jitter=1, timeout=10):
     for attempt in range(max_retries + 1):
         try:
             resp = client.get(url, timeout=timeout)
+            if _is_retryable_status(resp.status_code):
+                if attempt == max_retries:
+                    resp.raise_for_status()
+                delay = _retry_delay(attempt, base_delay, jitter, resp.headers.get("Retry-After"))
+                label = "RATE_LIMIT" if resp.status_code == 429 else f"HTTP_{resp.status_code}"
+                print(f"  [{label}] retry {attempt + 1}/{max_retries} after {delay:.1f}s")
+                time.sleep(delay)
+                continue
             resp.raise_for_status()
             return resp.text
-        except (httpx.HTTPError, httpx.TimeoutException) as e:
+        except httpx.RequestError as e:
             if attempt == max_retries:
                 raise
-            delay = base_delay * (2 ** attempt) + random.uniform(0, jitter)
-            print(f"  [RETRY] {attempt+1}/{max_retries} after {delay:.1f}s - {e}")
+            delay = _retry_delay(attempt, base_delay, jitter)
+            print(f"  [RETRY] {attempt + 1}/{max_retries} after {delay:.1f}s - {e}")
             time.sleep(delay)
 
 
@@ -137,11 +190,8 @@ def _save_one(db_conn, table_name, items):
 
 
 def scrape_and_save(db_p, workers=2, max_retries=3, timeout=10, only_failed=False):
-    proxy = f"http://{conf.proxies[0]}" if getattr(conf, "proxies", None) else None
-    client = httpx.Client(
-        http2=True, headers=HEADERS,
-        proxy=proxy,
-    )
+    raw_proxy = (getattr(conf, "proxies", None) or [None])[0]
+    proxy = _format_proxy(raw_proxy)
     init_err_f = temp_p.joinpath('hitomi_db_init_err.json')
     tasks = []
 
@@ -154,24 +204,25 @@ def scrape_and_save(db_p, workers=2, max_retries=3, timeout=10, only_failed=Fals
 
     err = []
 
-    def fetch_task(task_key):
-        category, letter = task_key.split('-')
-        category = lstrip(category)
-        items = _scrape_one(client, category, letter, timeout=timeout, max_retries=max_retries)
-        return task_key, f"all{category}-{letter}", items
-
     # fetch concurrently, write sequentially
-    with closing(sqlite3.connect(db_p, timeout=30)) as db_conn:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = {pool.submit(fetch_task, t): t for t in tasks}
-            for future in as_completed(futures):
-                task_key = futures[future]
-                try:
-                    _, table_name, items = future.result()
-                    _save_one(db_conn, table_name, items)
-                except Exception as e:
-                    print(f"[ERROR] {task_key} {e}")
-                    err.append(task_key)
+    with httpx.Client(http2=True, headers=HEADERS, proxy=proxy) as client:
+        def fetch_task(task_key):
+            category, letter = task_key.split('-')
+            category = lstrip(category)
+            items = _scrape_one(client, category, letter, timeout=timeout, max_retries=max_retries)
+            return task_key, f"all{category}-{letter}", items
+
+        with closing(sqlite3.connect(db_p, timeout=30)) as db_conn:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(fetch_task, t): t for t in tasks}
+                for future in as_completed(futures):
+                    task_key = futures[future]
+                    try:
+                        _, table_name, items = future.result()
+                        _save_one(db_conn, table_name, items)
+                    except Exception as e:
+                        print(f"[ERROR] {task_key} {e}")
+                        err.append(task_key)
 
     with open(init_err_f, 'w', encoding='utf-8') as f:
         json.dump(err, f, ensure_ascii=False, indent=4)

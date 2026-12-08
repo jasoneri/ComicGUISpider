@@ -1,5 +1,8 @@
 import argparse
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import json
+import math
 import random
 import sqlite3
 import time
@@ -31,10 +34,20 @@ HEADERS = {
 }
 
 
+def _format_proxy(proxy_addr):
+    if not proxy_addr:
+        return None
+    addr = str(proxy_addr).strip()
+    if not addr:
+        return None
+    return addr if "://" in addr else f"http://{addr}"
+
+
 def _make_client(proxy_addr=None):
     kwargs = dict(http2=True, headers=HEADERS)
-    if proxy_addr:
-        kwargs["proxy"] = f"http://{proxy_addr}"
+    proxy_url = _format_proxy(proxy_addr)
+    if proxy_url:
+        kwargs["proxy"] = proxy_url
     return httpx.Client(**kwargs)
 
 
@@ -73,21 +86,57 @@ class Db:
             db_conn.commit()
 
 
+def _parse_retry_after(value):
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        seconds = float(text)
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(text)
+        except (TypeError, ValueError, IndexError):
+            return None
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=timezone.utc)
+        delta = (retry_at - datetime.now(timezone.utc)).total_seconds()
+        return max(0.0, delta)
+    if not math.isfinite(seconds) or seconds < 0:
+        return None
+    return seconds
+
+
+def _retry_delay(attempt, base_delay, jitter, retry_after=None):
+    parsed = _parse_retry_after(retry_after)
+    if parsed is not None:
+        return parsed
+    return base_delay * (2 ** attempt) + random.uniform(0, jitter)
+
+
+def _is_retryable_status(status_code):
+    return status_code == 429 or 500 <= status_code < 600
+
+
 def _request_with_retry(client, url, max_retries=3, base_delay=2, jitter=1, timeout=10):
     for attempt in range(max_retries + 1):
         try:
             resp = client.get(url, timeout=timeout)
-            if resp.status_code == 429 and attempt < max_retries:
-                delay = base_delay * (2 ** attempt) + random.uniform(0, jitter)
-                print(f"  [RATE_LIMIT] retry {attempt + 1}/{max_retries} after {delay:.1f}s")
+            if _is_retryable_status(resp.status_code):
+                if attempt == max_retries:
+                    resp.raise_for_status()
+                delay = _retry_delay(attempt, base_delay, jitter, resp.headers.get("Retry-After"))
+                label = "RATE_LIMIT" if resp.status_code == 429 else f"HTTP_{resp.status_code}"
+                print(f"  [{label}] retry {attempt + 1}/{max_retries} after {delay:.1f}s")
                 time.sleep(delay)
                 continue
             resp.raise_for_status()
             return resp.json()
-        except (httpx.HTTPError, httpx.TimeoutException, json.JSONDecodeError) as exc:
+        except (httpx.RequestError, json.JSONDecodeError) as exc:
             if attempt == max_retries:
                 raise
-            delay = base_delay * (2 ** attempt) + random.uniform(0, jitter)
+            delay = _retry_delay(attempt, base_delay, jitter)
             print(f"  [RETRY] {attempt + 1}/{max_retries} after {delay:.1f}s - {exc}")
             time.sleep(delay)
 
@@ -104,6 +153,8 @@ def _normalize_seed_row(row):
 
 
 def load_seed_tags(seed_path):
+    if not seed_path:
+        return []
     seed_p = Path(seed_path)
     if not seed_p.exists():
         return []
@@ -167,18 +218,18 @@ def seed_and_scrape(db_p, seed_path=None, skip_online=False, per_page=100, delay
             print(f"[DONE] seed only, sqlite rows affected {total_written}")
             return True
 
-        client = _make_client(_get_proxy())
         failed = []
-        for tag_type, category in TAG_TYPES:
-            try:
-                rows = list(
-                    _scrape_type(client, tag_type, category, per_page=per_page, delay=delay, timeout=timeout, max_retries=max_retries)
-                )
-                total_written += _save_tags(db_conn, rows)
-                print(f"[SUCCESS] {tag_type} written {len(rows)} rows")
-            except Exception as exc:
-                print(f"[ERROR] {tag_type} {exc}")
-                failed.append(tag_type)
+        with _make_client(_get_proxy()) as client:
+            for tag_type, category in TAG_TYPES:
+                try:
+                    rows = list(
+                        _scrape_type(client, tag_type, category, per_page=per_page, delay=delay, timeout=timeout, max_retries=max_retries)
+                    )
+                    total_written += _save_tags(db_conn, rows)
+                    print(f"[SUCCESS] {tag_type} written {len(rows)} rows")
+                except Exception as exc:
+                    print(f"[ERROR] {tag_type} {exc}")
+                    failed.append(tag_type)
         print(f"\n{'=' * 40}\n[DONE] sqlite rows affected {total_written}, failed {len(failed)}")
         if failed:
             print(f"[FAILED] {failed}")
