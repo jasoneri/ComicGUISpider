@@ -30,18 +30,21 @@ from PySide6.QtWidgets import (
     QGraphicsBlurEffect,
     QGraphicsEffect,
     QGraphicsOpacityEffect,
+    QHBoxLayout,
     QLabel,
     QSizePolicy,
     QWidget,
 )
 from qfluentwidgets import (
     BodyLabel,
+    CaptionLabel,
     FluentIcon as FIF,
     FlowLayout,
     ImageLabel,
-    InfoBar,
+    InfoBarIcon,
     InfoBarPosition,
     PrimaryToolButton,
+    PushButton,
     SingleDirectionScrollArea,
     ToggleToolButton,
     ToolButton,
@@ -51,13 +54,15 @@ from qfluentwidgets import (
 )
 
 from assets import res as ori_res
+from GUI.core import notify
 from GUI.core.theme.button_variant import apply_button_variant
-from GUI.uic.qfluent import CustomInfoBar, MonkeyPatch as FluentMonkeyPatch
+from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
 from utils import conf, curr_os
 from utils.config.qc import cgs_cfg
 from utils.uv_tools import AcggrUvRuntime
 from variables import PYPI_SOURCE
 from .dialog import MODE_BIN, CommandEditDialog, CustomCellDialog
+from .remap_dialog import RemapRulesDialog
 
 tools_res = ori_res.GUI.Tools
 
@@ -234,12 +239,15 @@ class RvCell(ToolCell):
 
     def run(self):
         if _TmpCurrOs is not _WinOS:
-            CustomInfoBar.show(
+            notify.show(
+                "info",
                 title='', content=tools_res.rv_nonwin_guide,
                 parent=self,
                 url="https://rv.101114105.xyz/deploy/#%E2%8C%98-2-%E5%91%BD%E4%BB%A4%E8%A1%8C-%E9%83%A8%E7%BD%B2-%E8%BF%90%E8%A1%8C%E2%80%94%E5%A4%9A%E5%90%88%E4%B8%80%E8%84%9F%E6%9C%AC",
                 url_name=tools_res.rv_deploy_desc,
-                _type="INFORMATION"
+                icon=InfoBarIcon.INFORMATION,
+                position=InfoBarPosition.BOTTOM,
+                duration=-1,
             )
             return
 
@@ -320,8 +328,8 @@ class SauceCell(BuiltinLogicCell):
             guide = BodyLabel(tools_res.search_by_pic_guide)
             img = ImageLabel()
             img.setImage(QPixmap(":/tools/ascii2d.png"))
-            CustomInfoBar.show_custom(title='', content='', parent=bro.view, _type="INFORMATION", duration=7000,
-                ib_pos=InfoBarPosition.TOP_LEFT, widgets=[guide, img])
+            notify.show("info", title='', content='', parent=bro.view, icon=InfoBarIcon.INFORMATION, duration=7000,
+                position=InfoBarPosition.TOP_LEFT, widgets=[guide, img])
         self.gui.open_url_by_browser("https://saucenao.com/", callback)
 
 
@@ -360,7 +368,8 @@ class ACGGRCell(ToolCell):
         try:
             self._runtime.deploy(index_url)
         except OSError as exc:
-            InfoBar.error(
+            notify.show(
+                "error",
                 title="",
                 content=f"无法启动 uv 安装：{exc}",
                 parent=self._infobar_host(),
@@ -373,7 +382,8 @@ class ACGGRCell(ToolCell):
             self._runtime.uninstall()
         except (OSError, RuntimeError) as exc:
             self._sync_clear_state()
-            InfoBar.warning(
+            notify.show(
+                "warning",
                 title="",
                 content=f"卸载 acggr 失败：{exc}",
                 parent=self._infobar_host(),
@@ -382,7 +392,8 @@ class ACGGRCell(ToolCell):
             )
             return
         self._sync_clear_state()
-        InfoBar.success(
+        notify.show(
+            "success",
             title="",
             content="已卸载 acggr",
             parent=self._infobar_host(),
@@ -393,7 +404,8 @@ class ACGGRCell(ToolCell):
     def run(self):
         if not self._runtime.is_installed():
             self._sync_clear_state()
-            InfoBar.warning(
+            notify.show(
+                "warning",
                 title="",
                 content="尚未安装 acggr，请先点击右上角下载按钮安装",
                 parent=self._infobar_host(),
@@ -405,7 +417,8 @@ class ACGGRCell(ToolCell):
         try:
             self._runtime.launch()
         except OSError as exc:
-            InfoBar.error(
+            notify.show(
+                "error",
                 title="",
                 content=f"启动 acggr 失败：{exc}",
                 parent=self._infobar_host(),
@@ -620,14 +633,14 @@ class CustomCell(ToolCell):
         if self.data.get("mode") == MODE_BIN:
             path = Path(self.data["path"])
             if not path.is_file():
-                InfoBar.warning(title="", content=f"执行文件不存在：{path}", parent=self,
+                notify.show("warning", title="", content=f"执行文件不存在：{path}", parent=self,
                                 position=InfoBarPosition.TOP, duration=4000)
                 return
             subprocess.Popen([str(path)], cwd=str(path.parent), start_new_session=True)
         else:
             cmd = self.data.get("cmd") or ""
             if not cmd:
-                InfoBar.warning(title="", content="命令行为空", parent=self,
+                notify.show("warning", title="", content="命令行为空", parent=self,
                                 position=InfoBarPosition.TOP, duration=4000)
                 return
             # 与 rvCell.run 同款脱离参数（Windows 下 DETACHED_PROCESS 免得闪控制台窗）
@@ -714,6 +727,19 @@ class AddonsInterface(QWidget):
     def init_ui(self):
         main = VBoxLayout(self)
         main.setContentsMargins(0, 0, 0, 0)
+        main.setSpacing(8)
+        self.toolbar_shell = QFrame(self)
+        self.toolbar_shell.setObjectName("AddonsToolbarShell")
+        toolbar = QHBoxLayout(self.toolbar_shell)
+        toolbar.setContentsMargins(12, 6, 12, 6)
+        toolbar.setSpacing(8)
+        toolbar.addWidget(CaptionLabel("标题映射规则", self.toolbar_shell))
+        toolbar.addStretch(1)
+        self.remapRulesBtn = PushButton(FIF.EDIT, "映射规则", self.toolbar_shell)
+        self.remapRulesBtn.setObjectName("AddonsRemapRulesBtn")
+        self.remapRulesBtn.clicked.connect(lambda _checked=False: self.open_remap_rules_dialog())
+        toolbar.addWidget(self.remapRulesBtn)
+        main.addWidget(self.toolbar_shell, 0, Qt.Alignment())
         self.grid_scroll = SingleDirectionScrollArea(self, Qt.Orientation.Vertical)
         self.grid_scroll.setObjectName("AddonsGridScroll")
         self.grid_scroll.setWidgetResizable(True)
@@ -828,6 +854,11 @@ class AddonsInterface(QWidget):
         dialog.accepted.connect(_on_accepted)
         dialog.finished.connect(_on_finished)
         dialog.open()
+
+    def open_remap_rules_dialog(self, *, store=None):
+        dialog = RemapRulesDialog(self.host_window or self, store=store)
+        dialog.exec()
+        return dialog
 
     def _sync_grid_height(self):
         self.grid_host.setMinimumHeight(self.grid_flow.heightForWidth(max(1, self.grid_host.width())))

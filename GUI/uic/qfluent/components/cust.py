@@ -282,7 +282,13 @@ class ExpandSettings(QtWidgets.QWidget):
         custMapLabel.setAlignment(QtCore.Qt.AlignCenter)
         custMapLabel.setObjectName("label_3")
         custMapLabel.setText(QtCore.QCoreApplication.translate("Dialog", res.GUI.Uic.confDia_labelMap))
+        self.conf_dia.remapRulesBtn = PushButton("✎ 规则", self.custMapLeftHost)
+        self.conf_dia.remapRulesBtn.setObjectName("remapRulesBtn")
+        self.conf_dia.remapRulesBtn.setFixedSize(74, 24)
+        self.conf_dia.remapRulesBtn.setStyleSheet("font-size: 11px; padding: 0 4px;")
+        self.conf_dia.remapRulesBtn.clicked.connect(self._open_remap_rules_dialog)
         self.custMapLabelLayout.addWidget(custMapLabel)
+        self.custMapLabelLayout.addWidget(self.conf_dia.remapRulesBtn)
         self.custMapLabelLayout.addStretch(1)
         custMapLayout.addWidget(self.custMapLeftHost)
         setattr(self.conf_dia, "horizontalLayout_label_custom_map", custMapLayout)
@@ -495,6 +501,12 @@ class ExpandSettings(QtWidgets.QWidget):
     def _on_comic_info_toggled(self, checked: bool):
         qconfig.set(cgs_cfg.comicInfoEnabled, bool(checked))
         cgs_cfg.save()
+
+    def _open_remap_rules_dialog(self):
+        from GUI.tools.addons.remap_dialog import RemapRulesDialog
+
+        dlg = RemapRulesDialog(self.conf_dia)
+        dlg.exec()
 
     def _before_expand(self):
         self.conf_dia.completerEdit.setMaximumHeight(96)
