@@ -197,6 +197,23 @@ class EroPreviewFeature:
                 session_id=session_id,
             )
 
+    def apply_dedup_state(self, enabled: bool) -> None:
+        """Apply live deduplication toggle to the currently open Ero preview immediately."""
+        session_id = self._mgr._session_id
+        if not enabled:
+            self._book_dedup_runnable = None
+            self._mgr.downloaded_book_ids.clear()
+            self._mgr.update_deltas.clear()
+            for book in self._mgr.books_cache.values():
+                if getattr(book, "_allow_update_redownload", False):
+                    book._allow_update_redownload = False
+            browser = getattr(self.gui, "BrowserWindow", None)
+            if browser and browser.page_runtime.page_ready:
+                self._mgr.send_command("preview.books.clear_downloaded", {}, session_id=session_id)
+            return
+        if self._mgr.books_cache:
+            self._start_book_dedup(session_id)
+
     def _sync_page_favorites(self, session_id):
         if not self._mgr.books_cache:
             return

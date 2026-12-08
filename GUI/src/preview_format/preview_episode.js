@@ -90,6 +90,9 @@
           window.previewRuntime.markDownloaded(bookIds, []);
         }
       });
+      previewCommandBus.register('manga.episodes.sync_downloaded', ({ bookKey, downloadedIds } = {}) => {
+        this.syncEpisodesDownloaded(bookKey, downloadedIds);
+      });
       previewCommandBus.register('manga.episodes.error', ({ bookKey, code, message }) => {
         this.showEpisodeFetchError(bookKey, code, message);
       });
@@ -697,6 +700,36 @@
       } catch (_error) {
         this.showEpisodeError(this.buildEpisodeErrorMessage('parse_error'));
       }
+    }
+
+    syncEpisodesDownloaded(bookKey, downloadedIds = []) {
+      const idSet = new Set(Array.isArray(downloadedIds) ? downloadedIds.map((id) => String(id)) : []);
+      const keys = bookKey === undefined || bookKey === null || bookKey === ''
+        ? Array.from(this.episodesCache.keys())
+        : [String(bookKey)];
+      keys.forEach((cacheKey) => {
+        const cached = this.episodesCache.get(cacheKey);
+        if (!Array.isArray(cached)) {
+          return;
+        }
+        const allIds = [];
+        cached.forEach((episode, index) => {
+          const episodeIndex = Number.isFinite(Number(episode.idx)) ? Number(episode.idx) : index + 1;
+          const checkboxId = `ep${cacheKey}-${episodeIndex}`;
+          episode.downloaded = idSet.has(checkboxId);
+          allIds.push(checkboxId);
+        });
+        if (cacheKey === this.activeBookKey && window.previewRuntime) {
+          if (typeof window.previewRuntime.clearDownloaded === 'function') {
+            window.previewRuntime.clearDownloaded(allIds);
+          }
+          const matchedIds = allIds.filter((id) => idSet.has(id));
+          if (matchedIds.length && typeof window.previewRuntime.markDownloaded === 'function') {
+            window.previewRuntime.markDownloaded([], matchedIds);
+          }
+          this.updateCount();
+        }
+      });
     }
 
     showEpisodeError(message) {

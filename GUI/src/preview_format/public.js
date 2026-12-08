@@ -351,6 +351,10 @@
     });
   }
 
+  function clearBookUpdates() {
+    document.querySelectorAll('.preview-badge-update-wrap').forEach((node) => node.remove());
+  }
+
   function applyDownloadedActions() {}
 
   function bindGlobalPreviewInteractions() {
@@ -439,6 +443,7 @@
     triggerTagSearch,
     applyLocalAssets,
     applyBookUpdates,
+    clearBookUpdates,
     applyDownloadedActions,
   };
   window.scanChecked = function() {
@@ -516,6 +521,15 @@
   });
   window.previewCommandBus.register('preview.books.downloaded_actions', ({ items }) => {
     applyDownloadedActions(items);
+  });
+  window.previewCommandBus.register('preview.books.clear_downloaded', ({ bookIds, episodeIds } = {}) => {
+    if (window.previewRuntime && typeof window.previewRuntime.clearDownloaded === 'function') {
+      const ids = Array.isArray(bookIds) || Array.isArray(episodeIds)
+        ? [...(bookIds || []), ...(episodeIds || [])]
+        : undefined;
+      window.previewRuntime.clearDownloaded(ids);
+    }
+    clearBookUpdates();
   });
   bindGlobalPreviewInteractions();
 

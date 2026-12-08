@@ -1114,6 +1114,8 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         browser = self.BrowserWindow
         if browser is not None:
             browser.dedup_status.sync()
+            if getattr(self, "preview_mgr", None) is not None:
+                self.preview_mgr.apply_dedup_state(bool(conf.isDeduplicate))
 
     def _on_capsule_proxy_mode_changed(self, enabled: bool):
         from GUI.browser_window import BrowserWindow as BrowserWindowCls

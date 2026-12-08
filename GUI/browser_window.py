@@ -291,9 +291,15 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
 
     def changeEvent(self, event):
         super(BrowserWindow, self).changeEvent(event)
-        # 设置窗保存去重开关后回到预览窗：此刻重新同步状态位，无需等下一次预览发布。
+        # 设置窗保存去重/标识开关后回到预览窗：此刻重新同步悬浮按钮态，无需等下一次预览发布。
         if event.type() == QEvent.Type.WindowActivate:
             self.dedup_status.sync()
+
+    def resizeEvent(self, event):
+        super(BrowserWindow, self).resizeEvent(event)
+        dedup_status = getattr(self, "dedup_status", None)
+        if dedup_status is not None:
+            dedup_status.reposition()
 
     def setupUi(self, _window):
         super(BrowserWindow, self).setupUi(_window)

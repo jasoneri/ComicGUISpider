@@ -218,25 +218,10 @@ class SiteLatencyCapsule(ToolButton):
 
         proxy_btn.toggled.connect(_on_proxy_toggled)
 
-        dedup_btn = TogglePushButton(FIF.FILTER, "Dedup" if is_en else "去重过滤", tip_parent)
-        dedup_btn.setObjectName("latencyDedupToggleBtn")
-        dedup_btn.setChecked(bool(conf.isDeduplicate))
-
-        def _on_dedup_toggled(checked: bool) -> None:
-            conf.update(isDeduplicate=bool(checked))
-            if self.gui is not None:
-                self.gui._on_conf_saved_sync()
-                conf_dia = self.gui.conf_dia
-                if conf_dia is not None:
-                    with QSignalBlocker(conf_dia.isDeduplicate):
-                        conf_dia.isDeduplicate.setChecked(bool(checked))
-
-        dedup_btn.toggled.connect(_on_dedup_toggled)
-
         self._tip_seq += 1
         seq = self._tip_seq
         tip = CustomTeachingTip.create(
-            [status_lbl, retest_btn, proxy_btn, dedup_btn],
+            [status_lbl, retest_btn, proxy_btn],
             target=self,
             parent=tip_parent,
             tailPosition=TeachingTipTailPosition.TOP,

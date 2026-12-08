@@ -448,6 +448,34 @@ class MangaPreviewFeature:
             self.mgr.send_command("manga.badge.latest", latest_payload, session_id=session_id)
         self.mgr.follow.on_first_check_episodes(book_key, episodes, len(downloaded_episode_ids))
 
+    def apply_dedup_state(self, enabled: bool) -> None:
+        """Apply live deduplication toggle to cached/open manga episodes immediately."""
+        browser = getattr(self.gui, "BrowserWindow", None)
+        if not browser or not browser.page_runtime.page_ready:
+            return
+        session_id = self.mgr._session_id
+        if not enabled:
+            self.mgr.send_command("preview.books.clear_downloaded", {}, session_id=session_id)
+            self.mgr.send_command(
+                "manga.episodes.sync_downloaded",
+                {"bookKey": "", "downloadedIds": []},
+                session_id=session_id,
+            )
+            return
+        for book_key, episodes in list(self.episodes_cache.items()):
+            downloaded_items = self.gui.download_state.downloaded_items(episodes)
+            downloaded_md5s = {ep.id_and_md5()[1] for ep in downloaded_items}
+            downloaded_ids = [
+                f"ep{book_key}-{ep.idx}"
+                for ep in episodes
+                if ep.id_and_md5()[1] in downloaded_md5s
+            ]
+            self.mgr.send_command(
+                "manga.episodes.sync_downloaded",
+                {"bookKey": str(book_key), "downloadedIds": downloaded_ids},
+                session_id=session_id,
+            )
+
     def on_episodes_error(self, generation, session_id, book_key, error):
         self._inflight_books.discard((session_id, book_key))
         if generation != self.mgr._generation or session_id != self.mgr._session_id:

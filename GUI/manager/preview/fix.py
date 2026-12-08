@@ -118,6 +118,22 @@ class FixPreviewFeature(MangaPreviewFeature):
         if self.mgr.books_cache and session_id not in self._dl_scan_runnables:
             self._start_dl_scan(session_id)
 
+    def apply_dedup_state(self, enabled: bool) -> None:
+        """Apply live deduplication toggle to both direct cards and cached episodes immediately."""
+        if not enabled:
+            self._book_dedup_runnable = None
+            self.mgr.downloaded_book_ids.clear()
+            self.mgr.update_deltas.clear()
+            for book in self.mgr.books_cache.values():
+                if getattr(book, "_allow_update_redownload", False):
+                    book._allow_update_redownload = False
+            super().apply_dedup_state(False)
+            return
+        super().apply_dedup_state(True)
+        direct_books = [book for book in self.mgr.books_cache.values() if not self.is_episode_card(book)]
+        if direct_books:
+            self._start_book_dedup(self.mgr._session_id, direct_books)
+
     def _hide_scan_if_idle(self):
         if not self._has_submit_inflight():
             self.mgr.send_command("preview.scan.hide", {})

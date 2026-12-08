@@ -155,6 +155,49 @@ class PreviewMgr:
         browser.dedup_status.sync()
         return browser
 
+    def apply_dedup_state(self, enabled: bool) -> None:
+        """Re-apply deduplication state immediately to any active live preview page."""
+        is_enabled = bool(enabled)
+        browser = getattr(self.gui, "BrowserWindow", None)
+        ags_mgr = getattr(self.gui, "ags_mgr", None)
+        clip_mgr = getattr(self.gui, "clip_mgr", None)
+
+        if getattr(ags_mgr, "is_triggered", False) is True and isinstance(getattr(ags_mgr, "infos", None), dict):
+            if browser and browser.page_runtime.page_ready:
+                if not is_enabled:
+                    browser.page_runtime.run_js(
+                        "if (window.previewRuntime && typeof window.previewRuntime.clearDownloaded === 'function') "
+                        "window.previewRuntime.clearDownloaded();"
+                    )
+                else:
+                    downloaded_md5s = self.gui.download_state.downloaded_md5s(ags_mgr.infos.values())
+                    dled_bidxes = [
+                        key for key, obj in ags_mgr.infos.items()
+                        if hasattr(obj, "id_and_md5") and obj.id_and_md5()[1] in downloaded_md5s and not getattr(obj, "episodes", None)
+                    ]
+                    if dled_bidxes:
+                        browser.page_runtime.run_js(f"previewRuntime.markDownloaded({json.dumps(dled_bidxes)}, [])")
+            return
+
+        if getattr(clip_mgr, "is_triggered", False) is True and isinstance(getattr(clip_mgr, "infos", None), dict):
+            if browser and browser.page_runtime.page_ready:
+                if not is_enabled:
+                    browser.page_runtime.run_js(
+                        "if (window.previewRuntime && typeof window.previewRuntime.clearDownloaded === 'function') "
+                        "window.previewRuntime.clearDownloaded();"
+                    )
+                else:
+                    downloaded_md5s = self.gui.download_state.downloaded_md5s(clip_mgr.infos.values())
+                    dled_bidxes = [
+                        key for key, obj in clip_mgr.infos.items()
+                        if hasattr(obj, "id_and_md5") and obj.id_and_md5()[1] in downloaded_md5s and getattr(obj, "from_book", None) is None
+                    ]
+                    if dled_bidxes:
+                        browser.page_runtime.run_js(f"previewRuntime.markDownloaded({json.dumps(dled_bidxes)}, [])")
+            return
+
+        self._active.apply_dedup_state(is_enabled)
+
     def _lookup_book(self, book_key: str):
         key = str(book_key)
         ags_mgr = getattr(self.gui, "ags_mgr", None)

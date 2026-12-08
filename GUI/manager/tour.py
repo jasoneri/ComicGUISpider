@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Main window (8-step), ConfDialog (6-step), BrowserWindow (5-step), and ToolWorkspaceWindow (14-step) guided tour definitions."""
+"""Main window (8-step), ConfDialog (6-step), BrowserWindow (7-step), and ToolWorkspaceWindow (14-step) guided tour definitions."""
 from __future__ import annotations
 
 import pathlib
@@ -308,12 +308,196 @@ def _main_site_target(gui: "SpiderGUI"):
     return gui.chooseBox
 
 
-def _main_search_target(gui: "SpiderGUI"):
-    targets = [gui.searchinput]
-    for attr in ("previewBtn", "mpreviewBtn"):
-        widget = getattr(gui, attr, None)
-        if widget is not None and widget.isVisible():
-            targets.append(widget)
+class _SearchSuggestPreviewMock:
+    """In-window theme-aware preview of SearchSuggestMenu during Main Window Tour Step 2."""
+
+    MIN_HOST_HEIGHT = 490
+
+    def __init__(self, gui: "SpiderGUI"):
+        self._gui = gui
+        self._preview: QFrame | None = None
+        self._saved: dict[str, typing.Any] | None = None
+
+    @property
+    def widget(self) -> QFrame | None:
+        if self._preview is not None and isValid(self._preview):
+            return self._preview
+        return None
+
+    def apply_theme(self) -> None:
+        card = self.widget
+        if card is None:
+            return
+        dark = isDarkTheme()
+        bg = "#2b2d33" if dark else "#fcfcfd"
+        border = "rgba(255, 255, 255, 0.16)" if dark else "rgba(15, 23, 42, 0.15)"
+        divider = "rgba(255, 255, 255, 0.10)" if dark else "rgba(15, 23, 42, 0.10)"
+        text_fg = "#f3f4f6" if dark else "#111827"
+        muted_fg = "#9ca3af" if dark else "#64748b"
+        accent = "#60a5fa" if dark else "#2563eb"
+        active_row_bg = "rgba(59, 130, 246, 0.22)" if dark else "rgba(37, 99, 235, 0.10)"
+        badge_bg = "rgba(148, 163, 184, 0.18)" if dark else "rgba(15, 23, 42, 0.06)"
+        card.setStyleSheet(
+            f"QFrame#CgsTourSearchSuggestPreview {{"
+            f"  background: {bg}; border: 1px solid {border}; border-radius: 9px;"
+            f"}}"
+            f"QFrame#CgsTourSuggestDivider {{ background: {divider}; }}"
+            f"QLabel#CgsTourSuggestTabActive {{"
+            f"  color: {text_fg}; font-size: 12px; font-weight: 700;"
+            f"  border-bottom: 2px solid {accent}; padding: 2px 4px 4px 4px;"
+            f"}}"
+            f"QLabel#CgsTourSuggestTabMuted {{"
+            f"  color: {muted_fg}; font-size: 12px; padding: 2px 4px 4px 4px;"
+            f"}}"
+            f"QLabel#CgsTourSuggestHintBadge {{"
+            f"  color: {muted_fg}; background: {badge_bg}; border-radius: 4px;"
+            f"  font-size: 10.5px; padding: 2px 6px;"
+            f"}}"
+            f"QFrame#CgsTourSuggestRowActive {{"
+            f"  background: {active_row_bg}; border-radius: 6px;"
+            f"}}"
+            f"QLabel#CgsTourSuggestRowText {{ color: {text_fg}; font-size: 12.5px; }}"
+            f"QLabel#CgsTourSuggestRowBadge {{ color: {muted_fg}; font-size: 11px; }}"
+            f"QLabel#CgsTourSuggestRowClose {{ color: {muted_fg}; font-size: 12px; padding: 0 3px; }}"
+        )
+        card.update()
+
+    def _position_card(self, card: QFrame) -> None:
+        searchinput = getattr(self._gui, "searchinput", None)
+        if searchinput is None or not isValid(searchinput):
+            return
+        anchor = searchinput.mapTo(self._gui, QPoint(0, 0))
+        max_w = max(260, self._gui.width() - anchor.x() - 16)
+        w = min(max_w, max(320, searchinput.width()))
+        card.setFixedWidth(w)
+        card.adjustSize()
+        h = card.sizeHint().height()
+        x = max(8, anchor.x())
+        # Place directly above searchinput (mirrors SearchSuggestMenu pull-up when input is at bottom)
+        y_above = anchor.y() - h - 4
+        y_below = anchor.y() + searchinput.height() + 4
+        if y_above >= 16:
+            y = y_above
+        elif y_below + h <= self._gui.height() - 12:
+            y = y_below
+        else:
+            y = max(12, min(y_above, self._gui.height() - h - 12))
+        card.setGeometry(x, y, w, h)
+
+    def enter(self) -> None:
+        searchinput = getattr(self._gui, "searchinput", None)
+        if searchinput is None or not isValid(searchinput):
+            return
+        if self._saved is None:
+            self._saved = {
+                "win_height": self._gui.height(),
+                "persist_ready": getattr(self._gui, "_persist_ready", False),
+            }
+            if hasattr(self._gui, "_persist_ready"):
+                self._gui._persist_ready = False
+
+        if self._preview is not None and isValid(self._preview):
+            self.apply_theme()
+            self._position_card(self._preview)
+            self._preview.show()
+            return
+
+        card = QFrame(self._gui)
+        card.setObjectName("CgsTourSearchSuggestPreview")
+        card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        vbox = QVBoxLayout(card)
+        vbox.setContentsMargins(8, 6, 8, 7)
+        vbox.setSpacing(4)
+
+        pivot_row = QHBoxLayout()
+        pivot_row.setContentsMargins(4, 0, 4, 0)
+        pivot_row.setSpacing(14)
+        hist_tab = QLabel(t("搜索历史"), card)
+        hist_tab.setObjectName("CgsTourSuggestTabActive")
+        preset_tab = QLabel(t("搜索预设"), card)
+        preset_tab.setObjectName("CgsTourSuggestTabMuted")
+        syntax_hint = QLabel("Syntax Tips" if is_en else "语法速查", card)
+        syntax_hint.setObjectName("CgsTourSuggestHintBadge")
+        pivot_row.addWidget(hist_tab)
+        pivot_row.addWidget(preset_tab)
+        pivot_row.addStretch(1)
+        pivot_row.addWidget(syntax_hint)
+        vbox.addLayout(pivot_row)
+
+        divider = QFrame(card)
+        divider.setObjectName("CgsTourSuggestDivider")
+        divider.setFixedHeight(1)
+        vbox.addWidget(divider)
+
+        samples = (
+            ("C108", "wnacg"),
+            (t("コタコさん"), "wnacg"),
+            ("tag:full_color", "Hitomi"),
+        )
+        for idx, (term, badge) in enumerate(samples):
+            row = QFrame(card)
+            if idx == 0:
+                row.setObjectName("CgsTourSuggestRowActive")
+            hbox = QHBoxLayout(row)
+            hbox.setContentsMargins(8, 4, 8, 4)
+            hbox.setSpacing(8)
+            ic = IconWidget(FIF.HISTORY if idx < 2 else FIF.TAG, row)
+            ic.setFixedSize(12, 12)
+            lbl = BodyLabel(term, row)
+            lbl.setObjectName("CgsTourSuggestRowText")
+            badge_lbl = CaptionLabel(badge, row)
+            badge_lbl.setObjectName("CgsTourSuggestRowBadge")
+            close_lbl = QLabel("×", row)
+            close_lbl.setObjectName("CgsTourSuggestRowClose")
+            hbox.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
+            hbox.addWidget(lbl, 1, Qt.AlignmentFlag.AlignVCenter)
+            hbox.addWidget(badge_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
+            hbox.addWidget(close_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
+            vbox.addWidget(row)
+
+        self._preview = card
+        self.apply_theme()
+        if self._gui.height() < self.MIN_HOST_HEIGHT:
+            target_h = min(self.MIN_HOST_HEIGHT, self._gui.maximumHeight())
+            self._gui.resize(self._gui.width(), target_h)
+            _activate_widget_layouts(
+                getattr(self._gui, "frame", None),
+                getattr(self._gui, "funcGroupBox", None),
+                getattr(self._gui, "centralwidget", None),
+            )
+        self._position_card(card)
+        card.show()
+
+    def leave(self) -> None:
+        if self._preview is not None:
+            card = self._preview
+            self._preview = None
+            if isValid(card):
+                card.hide()
+                card.deleteLater()
+        if self._saved is None:
+            return
+        saved = self._saved
+        self._saved = None
+        if isValid(self._gui):
+            if self._gui.height() != saved["win_height"]:
+                self._gui.resize(self._gui.width(), saved["win_height"])
+            _activate_widget_layouts(
+                getattr(self._gui, "frame", None),
+                getattr(self._gui, "funcGroupBox", None),
+                getattr(self._gui, "centralwidget", None),
+            )
+            timer = getattr(self._gui, "_geometry_persist_timer", None)
+            if timer is not None and timer.isActive():
+                timer.stop()
+            if hasattr(self._gui, "_persist_ready"):
+                self._gui._persist_ready = saved["persist_ready"]
+
+
+def _main_search_target(gui: "SpiderGUI", suggest_mock: _SearchSuggestPreviewMock | None = None):
+    targets: list[typing.Any] = [gui.searchinput]
+    if suggest_mock is not None and suggest_mock.widget is not None:
+        targets.append(suggest_mock.widget)
     return tuple(targets)
 
 
@@ -529,6 +713,7 @@ class _TaskPanelMock:
 
 def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
     """Build the 8-step SpiderGUI main-window tour with live mock previews for conditional chrome."""
+    suggest_mock = _SearchSuggestPreviewMock(gui)
     site_tools_mock = _SiteToolsMock(gui)
     progress_mock = _ProgressBarMock(gui)
     task_panel_mock = _TaskPanelMock(gui)
@@ -548,14 +733,17 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
         TourStep(
             step_id="main_search",
             icon=FIF.SEARCH,
-            title=t("搜索、实时联想与右键秘籍"),
+            title=t("搜索、实时联想与右键收藏"),
             body=t(
-                "+ 聚焦或输入时会自动弹出实时联想面板（内置搜索历史、搜索预设与站点语法速查）\n"
+                "+ 聚焦或输入时弹出统一联想面板，支持在「搜索历史」与「搜索预设」标签间切换并速查站点语法\n"
                 "+ 输入关键词后直接按回车，或点右侧「搜索并预览」打开结果页\n"
                 "+ 在搜索框内右键，可快速拉取当前站点线上收藏"
             ),
             preferred_placement="top",
-            target_resolver=lambda: _main_search_target(gui),
+            on_enter=suggest_mock.enter,
+            on_leave=suggest_mock.leave,
+            on_theme_changed=suggest_mock.apply_theme,
+            target_resolver=lambda: _main_search_target(gui, suggest_mock),
         ),
         TourStep(
             step_id="main_site_tools",
@@ -908,6 +1096,7 @@ class _BrowserTourMockSession:
         self._saved_url: QUrl | None = None
         self._saved_address: str | None = None
         self._saved_size: QSize | None = None
+        self._saved_preview_mode: bool | None = None
         self._temp_files: list[pathlib.Path] = []
         self._fix_path: pathlib.Path | None = None
         self._publish_path: pathlib.Path | None = None
@@ -915,6 +1104,9 @@ class _BrowserTourMockSession:
         self._cached_theme: dict[str, bool] = {}
         self._current_mode: str | None = None
         self._rclick_preview: QFrame | None = None
+        self._card_rclick_menu: QFrame | None = None
+        self._card_rclick_submenu: QFrame | None = None
+        self._card_rclick_preset_row: QFrame | None = None
         self._cleaned = False
 
     @property
@@ -927,12 +1119,36 @@ class _BrowserTourMockSession:
             return self._rclick_preview
         return None
 
+    @property
+    def card_rclick_menu(self) -> QFrame | None:
+        if self._card_rclick_menu is not None and isValid(self._card_rclick_menu):
+            return self._card_rclick_menu
+        return None
+
+    @property
+    def card_rclick_submenu(self) -> QFrame | None:
+        if self._card_rclick_submenu is not None and isValid(self._card_rclick_submenu):
+            return self._card_rclick_submenu
+        return None
+
     def _capture_baseline(self) -> None:
         if self._saved_url is not None or not isValid(self._browser):
             return
         self._saved_url = QUrl(self._browser.view.url())
         self._saved_address = self._browser.addressEdit.text()
         self._saved_size = QSize(self._browser.size())
+        dedup_status = getattr(self._browser, "dedup_status", None)
+        if dedup_status is not None:
+            self._saved_preview_mode = bool(getattr(dedup_status, "_preview_mode", True))
+
+    def _set_floating_preview_mode(self, enabled: bool) -> None:
+        if not isValid(self._browser):
+            return
+        dedup_status = getattr(self._browser, "dedup_status", None)
+        if dedup_status is not None:
+            dedup_status.set_preview_mode(enabled)
+            if enabled:
+                dedup_status.reposition()
 
     def _register_temp_file(self, path: pathlib.Path) -> pathlib.Path:
         self._temp_files.append(path)
@@ -941,14 +1157,16 @@ class _BrowserTourMockSession:
     def _load_local_html(self, path: pathlib.Path, mode: str) -> None:
         if not isValid(self._browser):
             return
-        if self._current_mode == mode and self._browser.view.url().toLocalFile() == str(path):
-            return
         self._current_mode = mode
+        if self._browser.view.url().toLocalFile() == str(path):
+            return
         self._browser.view.load(QUrl.fromLocalFile(str(path)))
 
     def show_fix_cards(self) -> None:
         self._capture_baseline()
         self.hide_rclick_preview()
+        self.hide_card_rclick_preview()
+        self._set_floating_preview_mode(True)
         dark = isDarkTheme()
         lang = get_language()
         cache_key = (dark, lang)
@@ -1012,6 +1230,8 @@ class _BrowserTourMockSession:
     def show_publish_page(self) -> None:
         self._capture_baseline()
         self.hide_rclick_preview()
+        self.hide_card_rclick_preview()
+        self._set_floating_preview_mode(False)
         dark = isDarkTheme()
         if self._publish_path is None or not self._publish_path.exists() or self._cached_theme.get("publish") != dark:
             tf = TmpFormatHtml.created_temp_html(
@@ -1046,6 +1266,8 @@ class _BrowserTourMockSession:
 
     def show_domain_rclick(self) -> None:
         self._capture_baseline()
+        self.hide_card_rclick_preview()
+        self._set_floating_preview_mode(False)
         dark = isDarkTheme()
         if self._rclick_path is None or not self._rclick_path.exists() or self._cached_theme.get("rclick") != dark:
             temp_p.mkdir(exist_ok=True)
@@ -1080,11 +1302,161 @@ class _BrowserTourMockSession:
         )
         card.update()
 
+    def show_floating_controls(self) -> None:
+        self.show_fix_cards()
+        self._current_mode = "floating"
+        self._set_floating_preview_mode(True)
+
+    def show_card_rclick(self) -> None:
+        self.show_fix_cards()
+        self._current_mode = "card_rclick"
+        self._show_card_rclick_preview()
+
+    def _apply_card_rclick_theme(self) -> None:
+        menu = self.card_rclick_menu
+        submenu = self.card_rclick_submenu
+        if menu is None and submenu is None:
+            return
+        dark = isDarkTheme()
+        bg = "#2c2c30" if dark else "#fcfcfd"
+        border = "rgba(255, 255, 255, 0.16)" if dark else "rgba(15, 23, 42, 0.16)"
+        divider = "rgba(255, 255, 255, 0.12)" if dark else "rgba(15, 23, 42, 0.10)"
+        text_color = "#f3f4f6" if dark else "#111827"
+        muted_color = "#9ca3af" if dark else "#64748b"
+        hover_bg = "rgba(59, 130, 246, 0.24)" if dark else "rgba(37, 99, 235, 0.12)"
+        qss = (
+            f"QFrame#CgsTourCardRClickMenu, QFrame#CgsTourCardRClickSubmenu {{"
+            f"  background: {bg}; border: 1px solid {border}; border-radius: 9px;"
+            f"}}"
+            f"QFrame#CgsTourCardRClickDivider {{ background: {divider}; }}"
+            f"QFrame#CgsTourCardRClickActiveRow, QFrame#CgsTourCardRClickSubActiveRow {{"
+            f"  background: {hover_bg}; border-radius: 6px;"
+            f"}}"
+            f"QLabel#CgsTourCardRClickLabel {{ color: {text_color}; font-size: 12.5px; }}"
+            f"QLabel#CgsTourCardRClickActiveLabel {{ color: {text_color}; font-size: 12.5px; font-weight: 600; }}"
+            f"QLabel#CgsTourCardRClickMuted {{ color: {muted_color}; font-size: 11px; padding: 1px 2px; }}"
+        )
+        if menu is not None:
+            menu.setStyleSheet(qss)
+            menu.update()
+        if submenu is not None:
+            submenu.setStyleSheet(qss)
+            submenu.update()
+
+    def _show_card_rclick_preview(self) -> None:
+        if not isValid(self._browser):
+            return
+        if self.card_rclick_menu is not None and self.card_rclick_submenu is not None:
+            self._apply_card_rclick_theme()
+            self._position_card_rclick_preview()
+            self.card_rclick_menu.show()
+            self.card_rclick_submenu.show()
+            return
+
+        preset_menu_title = t("加入搜索预设")
+
+        menu = QFrame(self._browser)
+        menu.setObjectName("CgsTourCardRClickMenu")
+        menu.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        mvbox = QVBoxLayout(menu)
+        mvbox.setContentsMargins(6, 6, 6, 6)
+        mvbox.setSpacing(2)
+
+        def _add_row(parent_card, parent_vbox, icon, text, *, right_text="", active=False, sub=False):
+            row = QFrame(parent_card)
+            if active:
+                row.setObjectName("CgsTourCardRClickSubActiveRow" if sub else "CgsTourCardRClickActiveRow")
+            hbox = QHBoxLayout(row)
+            hbox.setContentsMargins(8, 5, 10, 5)
+            hbox.setSpacing(7)
+            ic = IconWidget(icon, row)
+            ic.setFixedSize(14, 14)
+            lbl = BodyLabel(str(text), row)
+            lbl.setObjectName("CgsTourCardRClickActiveLabel" if active else "CgsTourCardRClickLabel")
+            hbox.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
+            hbox.addWidget(lbl, 1, Qt.AlignmentFlag.AlignVCenter)
+            if right_text:
+                rlbl = QLabel(right_text, row)
+                rlbl.setObjectName("CgsTourCardRClickMuted")
+                hbox.addWidget(rlbl, 0, Qt.AlignmentFlag.AlignVCenter)
+            parent_vbox.addWidget(row)
+            return row
+
+        _add_row(menu, mvbox, FIF.PAGE_RIGHT, t("下一页"), right_text="Ctrl+.")
+        _add_row(menu, mvbox, FIF.PAGE_LEFT, t("上一页"), right_text="Ctrl+,")
+        sep = QFrame(menu)
+        sep.setObjectName("CgsTourCardRClickDivider")
+        sep.setFixedHeight(1)
+        mvbox.addWidget(sep)
+        _add_row(menu, mvbox, CgsIcon.TOOL_RSS, t("订阅选择模式"))
+        preset_row = _add_row(menu, mvbox, FIF.TAG, preset_menu_title, right_text="▸", active=True)
+        _add_row(menu, mvbox, FIF.FOLDER, t("打开本地目录"))
+
+        submenu = QFrame(self._browser)
+        submenu.setObjectName("CgsTourCardRClickSubmenu")
+        submenu.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        svbox = QVBoxLayout(submenu)
+        svbox.setContentsMargins(6, 6, 6, 6)
+        svbox.setSpacing(2)
+        _add_row(submenu, svbox, FIF.PEOPLE, t("作者"), active=True, sub=True)
+        _add_row(submenu, svbox, FIF.TAG, t("汉化组"), sub=True)
+        _add_row(submenu, svbox, FIF.BOOK_SHELF, t("系列名"), sub=True)
+
+        self._card_rclick_menu = menu
+        self._card_rclick_submenu = submenu
+        self._card_rclick_preset_row = preset_row
+        self._apply_card_rclick_theme()
+        menu.adjustSize()
+        submenu.adjustSize()
+        self._position_card_rclick_preview()
+        menu.show()
+        submenu.show()
+
+    def _position_card_rclick_preview(self) -> None:
+        menu = self.card_rclick_menu
+        submenu = self.card_rclick_submenu
+        if menu is None or submenu is None:
+            return
+        view_origin = self._browser.view.mapTo(self._browser, QPoint(0, 0))
+        mw = max(menu.sizeHint().width(), 220)
+        mh = menu.sizeHint().height()
+        sw = max(submenu.sizeHint().width(), 120)
+        sh = submenu.sizeHint().height()
+
+        mx = view_origin.x() + 124
+        my = view_origin.y() + 86
+        if mx + mw + 6 + sw > self._browser.width() - 16:
+            mx = max(16, self._browser.width() - mw - sw - 22)
+        menu.setGeometry(mx, my, mw, mh)
+        _activate_widget_layouts(menu)
+
+        preset_row = self._card_rclick_preset_row
+        if preset_row is not None and isValid(preset_row):
+            sy = my + preset_row.y() - 6
+        else:
+            sy = my + int(mh * 0.56)
+        sy = max(view_origin.y() + 12, min(sy, self._browser.height() - sh - 16))
+        sx = mx + mw + 5
+        submenu.setGeometry(sx, sy, sw, sh)
+
+    def hide_card_rclick_preview(self) -> None:
+        self._card_rclick_preset_row = None
+        for attr in ("_card_rclick_submenu", "_card_rclick_menu"):
+            card = getattr(self, attr, None)
+            setattr(self, attr, None)
+            if card is not None and isValid(card):
+                card.hide()
+                card.deleteLater()
+
     def refresh_theme(self) -> None:
         if not isValid(self._browser):
             return
         if self._current_mode == "fix":
             self.show_fix_cards()
+        elif self._current_mode == "card_rclick":
+            self.show_card_rclick()
+        elif self._current_mode == "floating":
+            self.show_floating_controls()
         elif self._current_mode == "publish":
             self.show_publish_page()
         elif self._current_mode == "rclick":
@@ -1148,6 +1520,10 @@ class _BrowserTourMockSession:
 
     def cleanup(self, *, restore_view: bool = True) -> None:
         self.hide_rclick_preview()
+        self.hide_card_rclick_preview()
+        if isValid(self._browser) and self._saved_preview_mode is not None:
+            self._set_floating_preview_mode(self._saved_preview_mode)
+            self._saved_preview_mode = None
         for fp in self._temp_files:
             try:
                 if fp.exists():
@@ -1196,6 +1572,19 @@ def _browser_domain_bars_rect(browser: "BrowserWindow") -> QRect:
     return QRect(left, top, width, height)
 
 
+def _browser_card_rclick_rect(browser: "BrowserWindow", session: _BrowserTourMockSession) -> QRect:
+    menu = session.card_rclick_menu
+    submenu = session.card_rclick_submenu
+    rect: QRect | None = None
+    for widget in (menu, submenu):
+        if widget is not None and widget.isVisible():
+            geo = widget.geometry()
+            rect = geo if rect is None else rect.united(geo)
+    if rect is not None:
+        return rect
+    return _browser_fix_cards_rect(browser)
+
+
 def _browser_domain_rclick_rect(browser: "BrowserWindow", session: _BrowserTourMockSession) -> QRect:
     vr = _browser_view_rect(browser)
     base = QRect(vr.left() + 30, vr.top() + 38, 434, 305)
@@ -1210,7 +1599,7 @@ def build_browser_tour_steps(
     *,
     session: _BrowserTourMockSession | None = None,
 ) -> list[TourStep]:
-    """Build the 5-step BrowserWindow tour with live fixHtml + 2-step domain manager previews."""
+    """Build the 7-step BrowserWindow tour with card rclick submenu, floating controls & domain previews."""
     sess = session or _BrowserTourMockSession(browser)
     return [
         TourStep(
@@ -1240,14 +1629,28 @@ def build_browser_tour_steps(
             icon=FIF.TILES,
             title=t("两种预览卡片选择（单本 / 章节）"),
             body=t(
-                "+ 上方「无章节选择区域」为单本直下卡，卡片会自动标注本地已下载状态\n"
+                "+ 上方「无章节选择区域」为单本直下卡，勾选即可加入下载队列\n"
                 "+ 下方「章节选择区域」为连载漫画卡，点开按话勾选并直观标出缺话断档\n"
-                "+ 卡片右上书签可加本地收藏；预览区右键可翻页或开订阅模式"
+                "+ 卡片右上书签可一键加入本地收藏"
             ),
             preferred_placement="right",
             on_enter=sess.show_fix_cards,
             on_theme_changed=sess.refresh_theme,
             target_resolver=lambda: _browser_fix_cards_rect(browser),
+        ),
+        TourStep(
+            step_id="browser_card_rclick",
+            icon=FIF.TAG,
+            title=t("卡片右键菜单与加入预设"),
+            body=t(
+                "+ 在预览卡片上点右键可快速翻页、切换订阅选择模式或打开本地目录\n"
+                "+ 悬停「加入搜索预设」展开二级菜单，可一键提取作者、汉化组或系列名存入当前站点预设"
+            ),
+            preferred_placement="right",
+            on_enter=sess.show_card_rclick,
+            on_leave=sess.hide_card_rclick_preview,
+            on_theme_changed=sess.refresh_theme,
+            target_resolver=lambda: _browser_card_rclick_rect(browser, sess),
         ),
         TourStep(
             step_id="browser_actions",
@@ -1265,6 +1668,19 @@ def build_browser_tour_steps(
                 browser.ensureBtn,
                 browser.closeBtn,
             ),
+        ),
+        TourStep(
+            step_id="browser_floating_controls",
+            icon=FIF.FILTER,
+            title=t("右下角快捷设置开关（即时生效）"),
+            body=t(
+                "+ 右下角悬浮按钮组可一键切换「去重」与「增加标识」，无需返回配置窗保存\n"
+                "+ 点击后立即同步写入配置并在当前预览页即时生效（开启去重立刻标灰已下项，关闭即刻解锁）"
+            ),
+            preferred_placement="top",
+            on_enter=sess.show_floating_controls,
+            on_theme_changed=sess.refresh_theme,
+            target_resolver=lambda: browser.floatingActionGroup,
         ),
         TourStep(
             step_id="browser_domain_page",
