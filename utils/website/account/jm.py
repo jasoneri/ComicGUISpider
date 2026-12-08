@@ -51,7 +51,7 @@ def _jm_username_from_cookies(cookies: dict[str, str]) -> str | None:
     """从 cookies 的 remember_id (PHP serialize, URL 编码) 解析用户名。
 
     示例 (URL 解码后):
-      a:3:{s:8:"username";s:9:"jsoneri18";s:8:"password";...}
+      a:3:{s:8:"username";s:9:"demo_user";s:8:"password";...}
     对齐官方 jmcomic: 网页端收藏页 /user/{username}/favorite/albums 需要用户名。
     """
     raw = cookies.get("remember_id") or ""

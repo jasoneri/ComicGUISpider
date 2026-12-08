@@ -62,7 +62,12 @@ class SpiderRuntimeThread(threading.Thread):
         from scrapy.utils.log import configure_logging
         from scrapy.utils.project import get_project_settings
         from twisted.internet import reactor
+        from utils.log_redaction import install_stdlib_record_redaction
         self._reactor = reactor
+
+        # scrapy.log 走 stdlib logging，写入前脱敏挂在 record 工厂层
+        #（handler 之下），Scrapy 每次 crawl 重建 root handler 也不受影响
+        install_stdlib_record_redaction()
 
         s = get_project_settings()
         s.setmodule("ComicSpider.settings")

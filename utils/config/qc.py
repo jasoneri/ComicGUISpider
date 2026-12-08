@@ -5,7 +5,10 @@ import shutil
 import time
 from datetime import datetime
 
-from qfluentwidgets import QConfig, ConfigItem, qconfig
+from qfluentwidgets import (
+    BoolValidator, ConfigItem, OptionsConfigItem, OptionsValidator,
+    QConfig, qconfig,
+)
 
 from utils.config import WEBDAV_DEFAULT_CONF, conf_dir, qconfig_dir
 from utils.network.doh_policy import normalize_doh_url
@@ -77,6 +80,17 @@ class CgsConfig(QConfig):
     confTourCompletedVersion = ConfigItem("Tour", "ConfCompletedVersion", 0, restart=False)
     browserTourCompletedVersion = ConfigItem("Tour", "BrowserCompletedVersion", 0, restart=False)
     toolTourCompletedVersion = ConfigItem("Tour", "ToolCompletedVersion", 0, restart=False)
+    # 任务面板「按站点分组」持久化开关。
+    TaskPanelGroupBySite = ConfigItem("TaskPanel", "GroupBySite", False, restart=False)
+    lastToolTab = ConfigItem("ToolWindow", "LastTab", "rvInterface", restart=False)
+    compactHeader = ConfigItem("Window", "CompactHeader", False, BoolValidator(), restart=False)
+    postprocessImageFormat = OptionsConfigItem(
+        "Postprocess", "ImageFormat", "keep", OptionsValidator(["keep", "webp", "avif"]), restart=False,
+    )
+    postprocessSkipCorrupt = ConfigItem("Postprocess", "SkipCorruptPages", False, BoolValidator(), restart=False)
+    comicInfoEnabled = ConfigItem("Output", "ComicInfoEnabled", True, BoolValidator(), restart=False)
+    rvUiState = ConfigItem("Rv", "UiState", {}, restart=False)
+    subscribeFilterState = ConfigItem("Subscription", "FilterState", {}, restart=False)
     doh: "CgsConfig.DoH"
     search: "CgsConfig.Search"
     site_choices: "CgsConfig.SiteChoices"
@@ -178,6 +192,14 @@ class CgsConfig(QConfig):
             self._cfg.searchHistory.value = history[: self.MAX_HISTORY]
             self._cfg.save()
             return self.get_history()
+
+        def remove_history(self, term: object) -> list[str]:
+            """Drop one keyword from the history and persist immediately."""
+            canonical = self.canonicalize(term)
+            history = [item for item in self.get_history() if item != canonical]
+            self._cfg.searchHistory.value = history
+            self._cfg.save()
+            return history
 
     class Publish:
         """Per-site publish-page URL overrides (set from the publish helper page)."""

@@ -13,6 +13,7 @@ from PySide6.QtCore import QStandardPaths
 from assets import res
 from variables import DEFAULT_COMPLETER, COOKIES_SUPPORT
 from deploy import curr_os
+from utils.log_redaction import redacting_sink
 from utils.uv_tools import resolve_uv_runtime
 
 ori_path = p.Path(__file__).parent.parent.parent
@@ -40,14 +41,17 @@ WEBDAV_DEFAULT_CONF = {
 
 
 def yaml_update(_f, dic):
-    with open(_f, 'r+', encoding='utf-8') as fp:
-        cfg = fp.read()
-        ori_yml_config = yaml.load(cfg, Loader=yaml.FullLoader) or {}
+    from utils.path_guard import atomic_write_text, cross_process_file_lock
+
+    target = p.Path(_f)
+    with cross_process_file_lock(target):
+        cfg = target.read_text(encoding='utf-8') if target.exists() else ""
+        ori_yml_config = yaml.safe_load(cfg) or {}
+        if not isinstance(ori_yml_config, dict):
+            ori_yml_config = {}
         ori_yml_config.update(dic)
-        fp.seek(0)
-        fp.truncate()
         yaml_data = yaml.dump(ori_yml_config, allow_unicode=True, sort_keys=False)
-        fp.write(yaml_data)
+        atomic_write_text(target, yaml_data)
 
 
 class ConfCookie:
@@ -82,14 +86,32 @@ class ConfCookie:
         self.save_to_pickle()
 
     def save_to_pickle(self):
-        with open(self.pickle_file, 'wb') as f:
-            pickle.dump(self.cache, f)
+        from utils.path_guard import atomic_write_bytes
+
+        atomic_write_bytes(self.pickle_file, pickle.dumps(self.cache, protocol=pickle.HIGHEST_PROTOCOL))
 
     def load_from_pickle(self):
-        if self.pickle_file.exists():
+        import time
+
+        if not self.pickle_file.exists():
+            return False
+        loaded = None
+        try:
             with open(self.pickle_file, 'rb') as f:
-                self.cache = pickle.load(f)
+                loaded = pickle.load(f)
+        except (EOFError, pickle.UnpicklingError, ValueError, TypeError, AttributeError):
+            loaded = None
+        if isinstance(loaded, dict):
+            self.cache = loaded
             return True
+        stamp = int(time.time())
+        corrupt_bak = self.pickle_file.with_name(f"{self.pickle_file.name}.corrupt.{stamp}")
+        seq = 1
+        while corrupt_bak.exists():
+            corrupt_bak = self.pickle_file.with_name(f"{self.pickle_file.name}.corrupt.{stamp}.{seq}")
+            seq += 1
+        os.replace(self.pickle_file, corrupt_bak)
+        self.cache = self.empty_cache()
         return False
 
     def get(self, name):
@@ -115,15 +137,17 @@ class BaseConf:
         self.log_path.mkdir(parents=True, exist_ok=True)
         log_file = self.log_path.joinpath(f'{name}.log')
         log_file_str = str(log_file)
+        # sink 包装后 loguru 会套一层 StreamSink，_file_path 在内层
         already_exists = any(
-            hasattr(h._sink, '_file_path') and str(h._sink._file_path) == log_file_str
+            hasattr(getattr(h._sink, '_stream', None) or h._sink, '_file_path')
+            and str((getattr(h._sink, '_stream', None) or h._sink)._file_path) == log_file_str
             for h in lg._core.handlers.values()
         )
         if not already_exists:
             lg.add(
-                log_file, filter=lambda record, _n=name: _n in record["extra"],
-                format="{time:YYYY-MM-DD HH:mm:ss} | {level} | [{name}]: {message}", level=level or getattr(self, 'log_level', 'WARNING'),
-                retention='5 days', encoding='utf-8')
+                redacting_sink(log_file, retention='5 days', encoding='utf-8'),
+                filter=lambda record, _n=name: _n in record["extra"],
+                format="{time:YYYY-MM-DD HH:mm:ss} | {level} | [{name}]: {message}", level=level or getattr(self, 'log_level', 'WARNING'))
         logger = lg.bind(**{name: True})
         self.__class__._loggers[name] = logger
         return logger
@@ -175,13 +199,30 @@ class Conf(BaseConf):
         self.init_conf()
 
     def init_conf(self):
+        import time
+        from utils.path_guard import atomic_write_text
+
+        sample_path = ori_path.joinpath('assets/conf_sample.yml')
+        sample_text = sample_path.read_text(encoding='utf-8')
         if not self.file.exists():
-            with open(ori_path.joinpath('assets/conf_sample.yml'), 'r', encoding='utf-8') as fps:
-                with open(self.file, 'w', encoding='utf-8') as fpw:
-                    fpw.write(fps.read())
-        with open(self.file, 'r', encoding='utf-8') as fp:
-            cfg = fp.read()
-        yml_config = yaml.load(cfg, Loader=yaml.FullLoader)
+            atomic_write_text(self.file, sample_text)
+        try:
+            with open(self.file, 'r', encoding='utf-8') as fp:
+                yml_config = yaml.safe_load(fp.read())
+            if yml_config is None:
+                yml_config = {}
+        except (yaml.YAMLError, UnicodeDecodeError):
+            yml_config = None
+        if not isinstance(yml_config, dict):
+            stamp = int(time.time())
+            corrupt_bak = self.file.with_name(f"{self.file.name}.corrupt.{stamp}")
+            seq = 1
+            while corrupt_bak.exists():
+                corrupt_bak = self.file.with_name(f"{self.file.name}.corrupt.{stamp}.{seq}")
+                seq += 1
+            os.replace(self.file, corrupt_bak)
+            atomic_write_text(self.file, sample_text)
+            yml_config = yaml.safe_load(sample_text) or {}
         yml_config['lang'] = yml_config.get('lang', res.lang)
         for k, v in yml_config.items():
             # 跳过cookie相关字段，由ConfCookie处理

@@ -144,6 +144,12 @@ class _ChildIndex:
     def invalidate_listing(self, path: str) -> None:
         self._listings.pop(path, None)
 
+    def invalidate_ancestors(self, path: str = "") -> None:
+        self._listings.clear()
+
+    def invalidate_child(self, parent: str, wanted: str, *, is_dir: bool) -> None:
+        self._hits.pop((parent, wanted, is_dir), None)
+
     def child(self, parent: str, wanted: str, *, is_dir: bool) -> str | None:
         """服务端实际使用的子项名；不存在返回 None。"""
         key = (parent, wanted, is_dir)
@@ -280,6 +286,7 @@ def push_entries(client: WebDavClient, entries: list[dict], on_progress: t.Calla
                     # 内容变化重传前必须先清掉旧资源。
                     client.delete(f"{actual_dir}/{found[0]}" if actual_dir else found[0], missing_ok=True)
                     child_index.invalidate_listing(actual_dir)
+                    child_index.invalidate_child(actual_dir, wanted, is_dir=False)
                 _emit(on_progress, event="file", phase="start", index=f_index, total=len(files), name=f.name, size=size, remote=remote)
 
                 def _byte_progress(sent, total_bytes, _name=f.name, _remote=remote, _i=f_index):
@@ -289,26 +296,39 @@ def push_entries(client: WebDavClient, entries: list[dict], on_progress: t.Calla
                 client.put_file(f, remote, on_progress=_byte_progress)
                 _emit(on_progress, event="file", phase="verify", index=f_index, total=len(files), name=f.name, size=size, remote=remote)
                 if actual_dir is None:
-                    # 目录刚被 PUT 隐式创建：重新列举拿到服务端实际使用的目录名。
-                    child_index.invalidate_listing(intended_dir.rpartition("/")[0])
+                    # 目录刚被 PUT 隐式创建：失效所有祖先列举缓存后重新拿到服务端实际使用的目录名。
+                    child_index.invalidate_ancestors(intended_dir)
                     actual_dir = _locate_dir(child_index, intended_dir)
+                if actual_dir is not None:
+                    child_index.invalidate_listing(actual_dir)
+                    child_index.invalidate_child(actual_dir, wanted, is_dir=False)
                 landed = _locate_file(child_index, actual_dir, wanted) if actual_dir is not None else None
                 if landed is None or landed[1].get("size") != size:
-                    # 写后回读不符：只清掉本次目标再传一次，不牵动同目录其它文件。
-                    client.delete(remote, missing_ok=True)
-                    client.put_file(f, remote, on_progress=_byte_progress)
-                    _emit(on_progress, event="file", phase="verify", index=f_index, total=len(files), name=f.name, size=size, remote=remote)
+                    # 写后回读不符：只清掉本次目标（按真实远端落地名）再传一次，不牵动同目录其它文件。
+                    delete_target = (f"{actual_dir}/{landed[0]}" if actual_dir else landed[0]) if landed is not None else remote
+                    client.delete(delete_target, missing_ok=True)
                     if actual_dir is not None:
                         child_index.invalidate_listing(actual_dir)
+                        child_index.invalidate_child(actual_dir, wanted, is_dir=False)
+                    retry_remote = (f"{actual_dir}/{wanted}" if actual_dir else wanted) if actual_dir is not None else remote
+                    client.put_file(f, retry_remote, on_progress=_byte_progress)
+                    _emit(on_progress, event="file", phase="verify", index=f_index, total=len(files), name=f.name, size=size, remote=retry_remote)
+                    if actual_dir is None:
+                        child_index.invalidate_ancestors(intended_dir)
+                        actual_dir = _locate_dir(child_index, intended_dir)
+                    if actual_dir is not None:
+                        child_index.invalidate_listing(actual_dir)
+                        child_index.invalidate_child(actual_dir, wanted, is_dir=False)
                     landed = _locate_file(child_index, actual_dir, wanted) if actual_dir is not None else None
                     if landed is None or landed[1].get("size") != size:
                         raise WebDavSizeMismatchError(
-                            f"上传后远端大小不符: {remote} "
+                            f"上传后远端大小不符: {retry_remote} "
                             f"({landed[1].get('size') if landed else None} != {size})") from None
                 settled += 1
                 done_files += 1
                 _emit(on_progress, event="file", phase="done", index=f_index, total=len(files), name=f.name, size=size,
-                      remote=f"{actual_dir}/{landed[0]}" if actual_dir is not None else remote, progress=done_files)
+                      remote=(f"{actual_dir}/{landed[0]}" if actual_dir else landed[0]) if actual_dir is not None else remote,
+                      progress=done_files)
                 uploaded_any = True
         except (WebDavAuthError, WebDavLockedError):
             raise

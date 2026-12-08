@@ -3,7 +3,6 @@ from __future__ import annotations
 import ctypes
 import json
 import os
-import re
 import secrets
 import shlex
 import socket
@@ -14,12 +13,13 @@ import time
 import urllib.error
 import urllib.request
 from contextlib import suppress
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
 from utils.config import conf_dir
+from utils.log_redaction import install_stdlib_record_redaction, redact_sensitive_text, redacting_sink
 
 SERVER_DISCOVERY_SCHEMA = 1
 SERVER_DISCOVERY_NAME = "ComicGUISpider"
@@ -27,7 +27,7 @@ SERVER_DISCOVERY_FILE_PREFIX = "cgs-server-"
 SERVER_DISCOVERY_FILE_SUFFIX = ".json"
 SERVER_AUTH_HEADER = "Authorization"
 SERVER_AUTH_SCHEME = "Bearer"
-DEFAULT_SERVER_BIND_HOST = "0.0.0.0"
+DEFAULT_SERVER_BIND_HOST = "127.0.0.1"
 DEFAULT_SERVER_MCP_PATH = "/mcp"
 TRAY_SERVER_SURFACE = "tray"
 TRAY_HOSTED_SERVER_REQUIRED_SURFACES = (TRAY_SERVER_SURFACE,)
@@ -112,13 +112,38 @@ def discovery_dir() -> Path:
     return path
 
 
-def create_server_record(*, bind_host: str, port: int, surfaces: tuple[str, ...], version: str = "") -> ServerDiscoveryRecord:
+def rotate_runtime_record_tokens(new_token: str, *, pid: int | None = None) -> int:
+    target_pid = os.getpid() if pid is None else int(pid)
+    updated = 0
+    for path in _iter_record_paths():
+        try:
+            record = _read_record(path)
+        except ServerDiscoveryError:
+            continue
+        if record is None or record.pid != target_pid:
+            continue
+        rotated = replace(record, token=str(new_token))
+        write_server_record(rotated)
+        sync_redviewer_server_endpoint(rotated.endpoint)
+        updated += 1
+    return updated
+
+
+def create_server_record(
+    *,
+    bind_host: str,
+    port: int,
+    surfaces: tuple[str, ...],
+    version: str = "",
+    token: str | None = None,
+) -> ServerDiscoveryRecord:
     connect_url = f"http://{_connect_host(bind_host)}:{int(port)}"
+    resolved_token = str(token or "").strip() or secrets.token_urlsafe(32)
     return ServerDiscoveryRecord(
         schema=SERVER_DISCOVERY_SCHEMA, server=SERVER_DISCOVERY_NAME, instance_id=uuid4().hex, pid=os.getpid(),
         version=str(version or ""), created_at=datetime.now(timezone.utc).isoformat(), bind_host=str(bind_host),
         connect_url=connect_url, port=int(port), health_url=f"{connect_url}/health",
-        token=secrets.token_urlsafe(32), surfaces=tuple(str(surface) for surface in surfaces),
+        token=resolved_token, surfaces=tuple(str(surface) for surface in surfaces),
     )
 
 
@@ -401,11 +426,9 @@ def configure_server_launch_logging() -> int:
     # The launcher keeps a small boot log for pre-loguru crashes; the long-lived
     # runtime log itself is owned by loguru and rotates independently.
     logger.remove()
+    install_stdlib_record_redaction()
     _server_launch_log_sink_id = logger.add(
-        log_path,
-        rotation=SERVER_LAUNCH_LOG_ROTATION,
-        retention=SERVER_LAUNCH_LOG_RETENTION,
-        encoding="utf-8",
+        redacting_sink(log_path, rotation=SERVER_LAUNCH_LOG_ROTATION, retention=SERVER_LAUNCH_LOG_RETENTION, encoding="utf-8"),
         level="DEBUG",
         backtrace=True,
         diagnose=False,
@@ -671,13 +694,7 @@ def _read_log_tail(path: Path, *, limit: int = _LOG_TAIL_CHARS) -> str:
 
 
 def _redact_sensitive_text(text: str) -> str:
-    if not text:
-        return ""
-    text = re.sub(r"(?i)(Authorization:\s*Bearer\s+)[^\s\"']+", r"\1<redacted>", text)
-    text = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._~+\-/=]{16,}", r"\1<redacted>", text)
-    text = re.sub(r'(?i)("token"\s*:\s*")[^"]+(")', r"\1<redacted>\2", text)
-    text = re.sub(r"(?i)('token'\s*:\s*')[^']+(')", r"\1<redacted>\2", text)
-    return text
+    return redact_sensitive_text(text)
 
 
 def _record_summaries(records: list[ServerDiscoveryRecord]) -> list[dict[str, object]]:
