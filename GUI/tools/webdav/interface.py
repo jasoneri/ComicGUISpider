@@ -5,9 +5,10 @@ from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 from qfluentwidgets import (
-    CaptionLabel, FluentIcon as FIF, FlyoutViewBase, InfoBadge, InfoBar, InfoLevel, InfoBarPosition,
+    CaptionLabel, FluentIcon as FIF, FlyoutViewBase, InfoBadge, InfoLevel, InfoBarPosition,
     PrimaryPushButton, ProgressBar, PushButton, SegmentedWidget, StrongBodyLabel, ToolButton, TreeWidget
 )
+from GUI.core import notify
 from GUI.manager.async_task import AsyncTaskManager, TaskConfig
 from GUI.uic.qfluent.components.flyout_kit import CustomFlyout
 from GUI.uic.qfluent.components.icons import CgsIcon
@@ -333,7 +334,7 @@ class WebdavInterface(QWidget):
         except (sqlite3.Error, OSError) as exc:
             self._library_ready = False
             self.gui.log.error(f"书库索引读取失败: {exc}")
-            InfoBar.error(title='', content="书库索引读取失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content="书库索引读取失败，请查看日志", position=InfoBarPosition.TOP,
                           duration=8000, parent=self.window())
             self.library.set_entries((), mode)
             return
@@ -356,7 +357,7 @@ class WebdavInterface(QWidget):
         self._failed = []
         # 构造期那次投影不再代表当前上下文：首显必须重投影。
         self._projected_context = None
-        InfoBar.warning(title='', content="扫描范围已改变，旧选择已清空", position=InfoBarPosition.TOP,
+        notify.show("warning", title='', content="扫描范围已改变，旧选择已清空", position=InfoBarPosition.TOP,
                         duration=4000, parent=self.window())
         self._update_actions()
 
@@ -389,7 +390,7 @@ class WebdavInterface(QWidget):
             batch = self.history.latest_done_batch()
         except (sqlite3.Error, OSError) as exc:
             self.gui.log.error(f"上传历史读取失败: {exc}")
-            InfoBar.error(title='', content="上传历史读取失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content="上传历史读取失败，请查看日志", position=InfoBarPosition.TOP,
                           duration=8000, parent=self.window())
             return
         if batch is not None and batch.failed:
@@ -414,7 +415,7 @@ class WebdavInterface(QWidget):
             batches = self.history.batches_with_items(WebdavHistoryFlyout.MAX_BATCHES)
         except (sqlite3.Error, OSError) as exc:
             self.gui.log.error(f"上传历史读取失败: {exc}")
-            InfoBar.error(title='', content="上传历史读取失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content="上传历史读取失败，请查看日志", position=InfoBarPosition.TOP,
                           duration=5000, parent=self.window())
             return
         CustomFlyout.make(WebdavHistoryFlyout(batches), target=self.history_btn, parent=self.window())
@@ -437,7 +438,7 @@ class WebdavInterface(QWidget):
             self.conflict_badge.hide()
 
     def _scan_failed(self, message):
-        InfoBar.error(title='', content="扫描失败，请查看日志", position=InfoBarPosition.TOP,
+        notify.show("error", title='', content="扫描失败，请查看日志", position=InfoBarPosition.TOP,
                       duration=8000, parent=self.window())
         self.gui.log.error(message)
         self._scan_state_changed()
@@ -462,7 +463,7 @@ class WebdavInterface(QWidget):
             self._pending_notified = False
         elif pending and not self._pending_notified:
             self._pending_notified = True
-            InfoBar.warning(title='', content="上传进行中，本批仍用原配置；改动将在下一批生效",
+            notify.show("warning", title='', content="上传进行中，本批仍用原配置；改动将在下一批生效",
                             position=InfoBarPosition.TOP, duration=5000, parent=self.window())
 
     def _push_state(self) -> PushState:
@@ -507,7 +508,7 @@ class WebdavInterface(QWidget):
         try:
             config = self.settings.validated_draft()
         except ValueError as exc:
-            InfoBar.error(title='', content=str(exc), position=InfoBarPosition.TOP, duration=5000, parent=self.window())
+            notify.show("error", title='', content=str(exc), position=InfoBarPosition.TOP, duration=5000, parent=self.window())
             return
         self._probe_config = dict(config)
         self._probe_busy = True
@@ -518,21 +519,21 @@ class WebdavInterface(QWidget):
         ))
         if not started:
             self._probe_busy = False
-            InfoBar.error(title='', content="读写测试未启动，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content="读写测试未启动，请查看日志", position=InfoBarPosition.TOP,
                           duration=5000, parent=self.window())
             self._update_actions()
 
     def _probe_finished(self, result):
         self._probe_busy = False
         if self.settings.draft() != self._probe_config:
-            InfoBar.success(title='', content="结果来自旧配置，当前配置未测试", position=InfoBarPosition.TOP,
+            notify.show("success", title='', content="结果来自旧配置，当前配置未测试", position=InfoBarPosition.TOP,
                             duration=3000, parent=self.window())
             self._update_actions()
             return
         if result.ok:
             # 测试通过即自动保存：复用 svBtn 的保存流程与其"配置已保存"InfoBar
             self.settings.svBtn.click()
-            InfoBar.success(title='', content="读写可用 · 测试文件已清理", position=InfoBarPosition.TOP,
+            notify.show("success", title='', content="读写可用 · 测试文件已清理", position=InfoBarPosition.TOP,
                             duration=3000, parent=self.window())
             self._update_actions()
             return
@@ -541,14 +542,14 @@ class WebdavInterface(QWidget):
             notice += f"；测试文件保留在 {result.residual_path}"
         notice += "，请查看日志"
         self.gui.log.error(str(result.error))
-        InfoBar.error(title='', content=notice, position=InfoBarPosition.TOP, duration=5000, parent=self.window())
+        notify.show("error", title='', content=notice, position=InfoBarPosition.TOP, duration=5000, parent=self.window())
         self._update_actions()
 
     def _probe_errored(self, message):
         """任务层异常（探测自身没跑起来），不是探测结果。"""
         self._probe_busy = False
         self.gui.log.error(message)
-        InfoBar.error(title='', content="读写测试异常终止，请查看日志", position=InfoBarPosition.TOP,
+        notify.show("error", title='', content="读写测试异常终止，请查看日志", position=InfoBarPosition.TOP,
                       duration=5000, parent=self.window())
         self._update_actions()
 
@@ -570,7 +571,7 @@ class WebdavInterface(QWidget):
         except (sqlite3.Error, OSError) as exc:
             self._batch_id, self._batch_mode = None, None
             self.gui.log.error(f"上传历史批次开启失败: {exc}")
-            InfoBar.error(title='', content="上传历史记录失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content="上传历史记录失败，请查看日志", position=InfoBarPosition.TOP,
                           duration=5000, parent=self.window())
         self._thread = WebdavPushThread(self.gui, self._push_batch, config=self._batch_config)
         self._thread.progress.connect(self._on_progress)
@@ -610,7 +611,7 @@ class WebdavInterface(QWidget):
             self.history.finish_batch(batch_id, pushed=pushed, skipped=skipped, failed=failed, landed=landed)
         except (sqlite3.Error, OSError) as exc:
             self.gui.log.error(f"上传历史批次落库失败: {exc}")
-            InfoBar.error(title='', content="上传历史记录失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content="上传历史记录失败，请查看日志", position=InfoBarPosition.TOP,
                           duration=5000, parent=self.window())
 
     def _on_succeeded(self, result):
@@ -627,10 +628,10 @@ class WebdavInterface(QWidget):
         pushed, skipped, failed = len(result["pushed"]), len(result["skipped"]), len(result["failed"])
         summary = f"上传 {pushed} · 同大小跳过 {skipped} · 失败 {failed}"
         if failed:
-            InfoBar.error(title='', content=summary, position=InfoBarPosition.TOP, duration=8000, parent=self.window())
+            notify.show("error", title='', content=summary, position=InfoBarPosition.TOP, duration=8000, parent=self.window())
             self.gui.log.error("\n\n".join(item["reason"] for item in result["failed"]))
         else:
-            InfoBar.success(title='', content=summary, position=InfoBarPosition.TOP, duration=3000, parent=self.window())
+            notify.show("success", title='', content=summary, position=InfoBarPosition.TOP, duration=3000, parent=self.window())
 
     def _on_failed(self, exc):
         self._failed = list(self._push_batch)
@@ -638,7 +639,7 @@ class WebdavInterface(QWidget):
         self.library.set_statuses({entry["local_path"]: UploadState(UploadStatus.FAILED, type(exc).__name__, batch=batch)
                                    for entry in self._push_batch})
         self._settle_batch(None, failed_all=len(self._push_batch))
-        InfoBar.error(title='', content=f"批次中止 · {type(exc).__name__} · 待重推 {len(self._failed)} 项",
+        notify.show("error", title='', content=f"批次中止 · {type(exc).__name__} · 待重推 {len(self._failed)} 项",
                       position=InfoBarPosition.TOP, duration=8000, parent=self.window())
 
     def _on_thread_finished(self):

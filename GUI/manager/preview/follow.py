@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QListWidgetItem
 from qfluentwidgets import (
-    InfoBar,
     InfoBarPosition,
     ListWidget,
     PushButton,
@@ -11,6 +10,7 @@ from qfluentwidgets import (
 )
 from shiboken6 import isValid
 
+from GUI.core import notify
 from GUI.uic.qfluent.components.in_window_dialog import InWindowModalLayer
 from utils.subscription import (
     FEATURE_KIND_ARTIST,
@@ -186,13 +186,15 @@ class FollowController:
         return browser.view if browser else self.gui
 
     def _show_success(self, message, *, duration=3500):
-        return InfoBar.success(
-            title="", content=message, orient=Qt.Horizontal, isClosable=True,
+        return notify.show(
+            "success",
+            title="", content=message, orient=Qt.Horizontal, is_closable=True,
             position=InfoBarPosition.TOP, duration=duration, parent=self._toast_parent(),
         )
 
     def _show_info(self, message):
-        return InfoBar.info(
-            title="", content=message, orient=Qt.Horizontal, isClosable=True,
+        return notify.show(
+            "info",
+            title="", content=message, orient=Qt.Horizontal, is_closable=True,
             position=InfoBarPosition.TOP, duration=2500, parent=self._toast_parent(),
         )

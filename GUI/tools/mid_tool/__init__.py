@@ -9,10 +9,11 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import (
     SwitchButton, PrimaryToolButton, TransparentToolButton, PrimaryPushButton,
     FluentIcon as FIF, TeachingTipTailPosition,
-    SubtitleLabel, EditableComboBox, InfoBar, InfoBarPosition, VBoxLayout
+    SubtitleLabel, EditableComboBox, InfoBarPosition, VBoxLayout
 )
 from shiboken6 import isValid
 
+from GUI.core import notify
 from GUI.core.theme import theme_mgr, CustTheme
 from GUI.manager.mid import WorkflowState
 from GUI.uic.qfluent.components import CustomTeachingTip
@@ -535,8 +536,9 @@ class MidToolInterface(QWidget):
         self._save_workflow()
         self._update_workflow_dropdown()
         self._is_dirty = False
-        InfoBar.success(
-            "保存成功", f"工作流已保存: {self.workflow.workflow_name}",
+        notify.show(
+            "success",
+            title="保存成功", content=f"工作流已保存: {self.workflow.workflow_name}",
             parent=self, position=InfoBarPosition.TOP, duration=3000
         )
 
@@ -554,14 +556,16 @@ class MidToolInterface(QWidget):
             "POSTPROCESSING": "后处理"
         }
         name = lane_names.get(lane_id, lane_id)
-        InfoBar.info(
-            "等待操作", f"当前节点: {name}",
+        notify.show(
+            "info",
+            title="等待操作", content=f"当前节点: {name}",
             parent=self, position=InfoBarPosition.TOP_LEFT, duration=2000
         )
 
     def _on_transition_rejected(self, from_state, to_state, stage):
-        InfoBar.warning(
-            "状态切换受限",
-            f"{getattr(from_state, 'name', from_state)} → {getattr(to_state, 'name', to_state)} @ {stage}",
+        notify.show(
+            "warning",
+            title="状态切换受限",
+            content=f"{getattr(from_state, 'name', from_state)} → {getattr(to_state, 'name', to_state)} @ {stage}",
             parent=self, position=InfoBarPosition.TOP_LEFT, duration=3000
         )

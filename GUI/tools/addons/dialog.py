@@ -16,7 +16,6 @@ from qfluentwidgets import (
     BodyLabel,
     ComboBox,
     FluentIcon as FIF,
-    InfoBar,
     InfoBarPosition,
     LineEdit,
     PushSettingCard,
@@ -24,6 +23,7 @@ from qfluentwidgets import (
 )
 
 from assets import res as ori_res
+from GUI.core import notify
 from GUI.uic.qfluent.components.in_window_dialog import InWindowModalLayer
 
 uic_res = ori_res.GUI.Uic
@@ -163,8 +163,8 @@ class CustomCellDialog(InWindowModalLayer):
         return self.iconBox.currentData() or ""
 
     def _reject_form(self, content: str) -> bool:
-        InfoBar.warning(title="", content=content, parent=self,
-                        position=InfoBarPosition.TOP, duration=2500)
+        notify.show("warning", title="", content=content, parent=self,
+                    position=InfoBarPosition.TOP, duration=2500)
         return False
 
 
@@ -188,8 +188,8 @@ class CommandEditDialog(InWindowModalLayer):
     def validate(self) -> bool:
         text = self.edit.text().strip()
         if not text:
-            InfoBar.warning(title="", content="命令行不能为空", parent=self,
-                            position=InfoBarPosition.TOP, duration=2500)
+            notify.show("warning", title="", content="命令行不能为空", parent=self,
+                        position=InfoBarPosition.TOP, duration=2500)
             return False
         self.command = text
         return True

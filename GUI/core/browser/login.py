@@ -4,9 +4,10 @@ from enum import Enum
 
 import shiboken6
 from PySide6.QtCore import QObject, QTimer, QUrl
-from qfluentwidgets import InfoBarPosition
+from qfluentwidgets import InfoBarIcon, InfoBarPosition
 
-from GUI.uic.qfluent import CustomInfoBar, MonkeyPatch as FluentMonkeyPatch
+from GUI.core import notify
+from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
 from utils import conf
 
 
@@ -289,10 +290,12 @@ class BrowserLoginController(QObject):
         self._window.view.load(QUrl(self._post_navigate_url))
 
     def _warn(self, content: str) -> None:
-        CustomInfoBar.show_custom(
-            "",
-            content,
+        notify.show(
+            "warning",
+            title="",
+            content=content,
             parent=self._window,
-            _type="WARNING",
-            ib_pos=InfoBarPosition.TOP_RIGHT,
+            icon=InfoBarIcon.WARNING,
+            position=InfoBarPosition.TOP_RIGHT,
+            duration=-1,
         )

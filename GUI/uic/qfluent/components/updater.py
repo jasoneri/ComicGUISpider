@@ -4,13 +4,13 @@ import re
 
 from PySide6.QtCore import Qt
 from qfluentwidgets import (
-    TextBrowser, SubtitleLabel, StateToolTip, PushButton
+    TextBrowser, SubtitleLabel, StateToolTip, PushButton, InfoBarIcon, InfoBarPosition
 )
 
 from assets import res
 from deploy.update_unified import detect_form
 from utils.docs import MarkdownConverter
-from GUI.uic.qfluent.components.cust import CustomInfoBar
+from GUI.core import notify
 from GUI.uic.qfluent.components.in_window_dialog import InWindowModalLayer
 
 
@@ -44,7 +44,10 @@ class UpdaterMessageBox(InWindowModalLayer):
     def validate(self):
         pu_thread = self.gui.ensure_conf_dialog().puThread
         if detect_form() == "":
-            CustomInfoBar.show_custom("", res.Updater.git_update_desc, self.gui.showArea, _type="INFORMATION")
+            notify.show(
+                "info", title="", content=res.Updater.git_update_desc, parent=self.gui.showArea,
+                icon=InfoBarIcon.INFORMATION, position=InfoBarPosition.BOTTOM, duration=-1,
+            )
             if pu_thread is not None:
                 pu_thread.stop()
             return True

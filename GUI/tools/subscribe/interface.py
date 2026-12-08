@@ -19,7 +19,6 @@ from qfluentwidgets import (
     CheckBox,
     ComboBox,
     FluentIcon as FIF,
-    InfoBar,
     InfoBarPosition,
     LineEdit,
     PrimaryPushButton,
@@ -29,6 +28,7 @@ from qfluentwidgets import (
     VBoxLayout,
 )
 
+from GUI.core import notify
 from GUI.manager.async_task import AsyncTaskManager, TaskConfig
 from utils import conf
 from utils.config.qc import cgs_cfg
@@ -189,7 +189,7 @@ class SubscribeInterface(QWidget):
             self.store.save(self.config)
             self.config = self.store.load()
         self.refresh_library()
-        InfoBar.success(title="", content=f"已添加 {added} 项本地收藏，跳过 {skipped} 个重复/不支持项",
+        notify.show("success", title="", content=f"已添加 {added} 项本地收藏，跳过 {skipped} 个重复/不支持项",
             orient=Qt.Horizontal, position=InfoBarPosition.BOTTOM, duration=2500, parent=self)
 
     def refresh_library(self) -> None:
@@ -587,7 +587,8 @@ class SubscribeInterface(QWidget):
             targets = [self._selected_card_key]
         if not targets:
             self.last_run_label.setText("提示：请先选择或 Ctrl+多选要批量编辑的订阅书目")
-            InfoBar.warning(
+            notify.show(
+                "warning",
                 title="", content="请先选择要批量编辑的订阅书目",
                 orient=Qt.Horizontal, position=InfoBarPosition.TOP, duration=3000, parent=self,
             )
@@ -769,7 +770,7 @@ class SubscribeInterface(QWidget):
             self.side_panel._sync_card_conf_panel(None)
         board.remove_card(key)
         board.show_empty_after_delete(self.library_count_label)
-        InfoBar.success(title="", content=f"已删除订阅 · {title}", orient=Qt.Horizontal,
+        notify.show("success", title="", content=f"已删除订阅 · {title}", orient=Qt.Horizontal,
             position=InfoBarPosition.BOTTOM, duration=2200, parent=self)
 
     def _run_ui_action(self, action) -> None:
@@ -781,12 +782,12 @@ class SubscribeInterface(QWidget):
             self._show_error(str(exc))
 
     def _show_error(self, message: str) -> None:
-        InfoBar.error(title="", content=message, orient=Qt.Horizontal, position=InfoBarPosition.BOTTOM, duration=5000, parent=self)
+        notify.show("error", title="", content=message, orient=Qt.Horizontal, position=InfoBarPosition.BOTTOM, duration=5000, parent=self)
 
     def _import_preview_books_from_button(self) -> None:
         def action() -> None:
             self.import_preview_books()
-            InfoBar.info(title="", content="已切回预览，勾选后点击「加入订阅」",
+            notify.show("info", title="", content="已切回预览，勾选后点击「加入订阅」",
                 orient=Qt.Horizontal, position=InfoBarPosition.BOTTOM, duration=2500, parent=self)
 
         self._run_ui_action(action)

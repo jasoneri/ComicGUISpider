@@ -10,12 +10,13 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QSizePolicy, QWidget, Q
 from qfluentwidgets import (
     VBoxLayout, PrimaryPushButton, PushButton, PrimaryToolButton,
     SmoothScrollArea,TeachingTip,TeachingTipTailPosition,
-    FluentIcon as FIF, InfoBar, InfoBarIcon, InfoBarPosition,
+    FluentIcon as FIF, InfoBarIcon, InfoBarPosition,
     LineEdit, SearchLineEdit, TransparentToggleToolButton, TransparentToolButton, ImageLabel,
     ToolTipFilter, ToolTipPosition, BodyLabel, CompactSpinBox, SplitPushButton,
     RoundMenu, Action
 )
 
+from GUI.core import notify
 from variables import CGS_DOC
 from assets import res as ori_res
 from utils import conf
@@ -229,9 +230,10 @@ class AgsFromFileLayout(QHBoxLayout):
                 return content_obj.extracted
             self.view.set_select(make_search_tasks_func=make_search_tasks_from_file)
         except Exception as e:
-            InfoBar.error(
+            notify.show(
+                "error",
                 title='', content=f"{ags_res.load_fail}: {str(e)}",
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
+                orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
                 duration=-1, parent=self.view
             )
 

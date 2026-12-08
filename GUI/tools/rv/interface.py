@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import (
     Action,
     FluentIcon as FIF,
-    InfoBar,
     InfoBarPosition,
     PrimaryPushButton, PrimaryToolButton, PrimarySplitToolButton,
     RoundMenu,
@@ -33,6 +32,7 @@ from qfluentwidgets import (
 
 from qfluentwidgets.components.widgets.line_edit import CompleterMenu
 
+from GUI.core import notify
 from GUI.uic.qfluent import MonkeyPatch
 from GUI.uic.qfluent.components.cust import FilterEdit
 from utils.zh_conv import zh_match
@@ -211,9 +211,10 @@ class RvShowMaxTable(QWidget):
     def delete_selected_record(self) -> bool:
         selection_model = self.tableView.selectionModel()
         if not selection_model.hasSelection():
-            InfoBar.warning(
+            notify.show(
+                "warning",
                 title='', content='请先选择要删除的记录',
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM_LEFT,
+                orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_LEFT,
                 duration=5000, parent=self.rvInterface
             )
             return False
@@ -248,16 +249,18 @@ class RvShowMaxTable(QWidget):
     def send_selected_record(self, point: str | None = None):
         selection_model = self.tableView.selectionModel()
         if not selection_model.hasSelection():
-            InfoBar.warning(
+            notify.show(
+                "warning",
                 title='', content='请先选择行',
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM_RIGHT,
+                orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
                 duration=5000, parent=self.rvInterface.table_fv
             )
             return
         elif self.gui.chooseBox.currentIndex() == 0:
-            InfoBar.warning(
+            notify.show(
+                "warning",
                 title='', content='请先选择搜索源',
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM_RIGHT,
+                orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
                 duration=5000, parent=self.rvInterface.table_fv
             )
             return
@@ -278,16 +281,16 @@ class RvShowMaxTable(QWidget):
         def do():
             self.gui.searchinput.setText(book_name)
             if missing_anchor:
-                InfoBar.warning(title='', content=f'「{book_name}」不存在{missing_anchor}，已退回按漫画名搜索',
-                    orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
+                notify.show("warning", title='', content=f'「{book_name}」不存在{missing_anchor}，已退回按漫画名搜索',
+                    orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
                     duration=3000, parent=self.gui.showArea)
                 return
             cont = '已发至输入框，自行调整再点击搜索'
             if self.gui.rv_tools.ero != 1:
                 # TODO: self.gui.mpreviewBtn.click()
                 cont = f'''「{book_name}」已发至输入框可自行调整'''
-            InfoBar.info(title='', content=cont,
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
+            notify.show("info", title='', content=cont,
+                orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
                 duration=2000, parent=self.gui.showArea)
         QTimer.singleShot(10, do)
         # 发去搜索后收起工作区窗口。
@@ -317,17 +320,19 @@ class RvShowMaxTable(QWidget):
         # 两种 book 键）——剥前缀 + strip 后交 rv 首页搜索态，不做直连 book 路由。
         url = self._rv_web_url()
         if url is None:
-            InfoBar.warning(
+            notify.show(
+                "warning",
                 title='', content='请先在 qc.json 配置 Search.RvWebUrl（rv web 基址）',
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM_RIGHT,
+                orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
                 duration=5000, parent=self.rvInterface.table_fv
             )
             return
         selection_model = self.tableView.selectionModel()
         if not selection_model.hasSelection():
-            InfoBar.warning(
+            notify.show(
+                "warning",
                 title='', content='请先选择行',
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM_RIGHT,
+                orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_RIGHT,
                 duration=5000, parent=self.rvInterface.table_fv
             )
             return
@@ -337,8 +342,8 @@ class RvShowMaxTable(QWidget):
         cleaned = re.sub(r'^\((C\d+)\)\s*', '', raw_name.strip())
         self.rvInterface.last_rv_web_query = cleaned
         QDesktopServices.openUrl(QUrl(rv_web_search_url(cleaned)))
-        InfoBar.info(title='', content=f'已打开 rv web 搜索「{cleaned}」',
-            orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
+        notify.show("info", title='', content=f'已打开 rv web 搜索「{cleaned}」',
+            orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
             duration=2000, parent=self.rvInterface.table_fv)
 
     def _set_filter_context_menu(self):
@@ -438,7 +443,7 @@ class RvInterface(QWidget):
         from utils.config.rule import CgsRuleMgr
         from assets import res as _res
         if not CgsRuleMgr.exists(conf.sv_path):
-            InfoBar.warning(title='', content=_res.GUI.Tools.rv_notCgsRule,
+            notify.show("warning", title='', content=_res.GUI.Tools.rv_notCgsRule,
                 position=InfoBarPosition.TOP_RIGHT, duration=4000, parent=self)
         self.gui.rv_mgr.start_scan(show_progress=True, parent_widget=self, pos=self.infobar_pos)
 
@@ -463,7 +468,7 @@ class RvInterface(QWidget):
 
     def _on_show_index_failed(self, message):
         # 读库失败必须可见：日志在 RVManager 落，这里给页面级提示，不静默留空表。
-        InfoBar.error(title='', content='本地阅读记录读取失败，请查看日志',
+        notify.show("error", title='', content='本地阅读记录读取失败，请查看日志',
             position=self.infobar_pos, duration=8000, parent=self)
 
     def _sync_table(self):

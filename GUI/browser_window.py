@@ -10,7 +10,7 @@ from PySide6.QtCore import QCoreApplication, Qt, QUrl, QEvent, QSize, Signal, QL
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
-from qfluentwidgets import CaptionLabel, InfoBar, InfoBarPosition, FluentIcon as FIF, IndeterminateProgressBar, PrimaryPushButton, ToolTipFilter, ToolTipPosition
+from qfluentwidgets import CaptionLabel, InfoBarIcon, InfoBarPosition, FluentIcon as FIF, IndeterminateProgressBar, PrimaryPushButton, ToolTipFilter, ToolTipPosition
 from qframelesswindow import FramelessMainWindow
 from qframelesswindow.webengine import FramelessWebEngineView
 from qframelesswindow.utils import startSystemMove
@@ -28,9 +28,10 @@ from GUI.core.browser.profile import create_browser_window_profile
 from GUI.core.browser.subscription import PreviewSubscriptionController
 from GUI.core.browser.types import BrowserChallengeSpec, BrowserEnvironmentConfig
 from GUI.core.browser.window_mode import BrowserDoHProxyRuntime, BrowserWindowModeController
+from GUI.core import notify
 from GUI.core.timer import safe_single_shot
 from GUI.uic.browser import Ui_browser
-from GUI.uic.qfluent import CustomInfoBar, MonkeyPatch as FluentMonkeyPatch
+from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
 from GUI.tools import CopyUnfinished
 from assets import res
 from variables import CGS_DOC
@@ -255,8 +256,10 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
     def showEvent(self, event):
         super(BrowserWindow, self).showEvent(event)
         if not self.window_mode.uses_page_scan and self._should_show_cf_challenge_tip():
-            CustomInfoBar.show_custom('', res.GUI.BrowserWindow_cf_challenge_tip,
-                parent=self, _type="INFORMATION", ib_pos=InfoBarPosition.BOTTOM_LEFT)
+            notify.show(
+                "info", title='', content=res.GUI.BrowserWindow_cf_challenge_tip,
+                parent=self, icon=InfoBarIcon.INFORMATION, position=InfoBarPosition.BOTTOM_LEFT, duration=-1,
+            )
         if self._first_show:
             self._first_show = False
             # Early-open / warmup may have no preview HTML yet. Loading about:blank
@@ -309,9 +312,10 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         def copy_unfinished_tasks():
             _ = CopyUnfinished(self.gui.task_mgr.unfinished_tasks)
             _.to_clip()
-            InfoBar.success(
+            notify.show(
+                "success",
                 title='Copied Tip', content=self.gui.res.copied_tip % _.length,
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP,
+                orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.TOP,
                 duration=2500, parent=self.view
             )
 

@@ -4,9 +4,10 @@ import contextlib
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QCursor, QGuiApplication
 from qfluentwidgets import (
-    Action, RoundMenu, FluentIcon, InfoBar, InfoBarPosition,
+    Action, RoundMenu, FluentIcon, InfoBarPosition,
 )
 from qfluentwidgets.components.widgets.line_edit import CompleterMenu
+from GUI.core import notify
 from GUI.core.timer import safe_single_shot
 from assets import res as ori_res
 from utils import conf, curr_os
@@ -15,7 +16,7 @@ from .components import *
 
 __all__ = [
     'MonkeyPatch',
-    'CustomFlyout', 'CustomInfoBar',
+    'CustomFlyout',
     'CgsIcon',
     'resolve_menu_pos',
     'exec_menu_at_cursor',
@@ -305,11 +306,12 @@ class MonkeyPatch:
                     book_name = str(getattr(book, "name", "") or "").strip()
                     term = str(anchors.get(point, "") or "").strip()
                     if not term or term == "-":
-                        InfoBar.warning(
+                        notify.show(
+                            "warning",
                             title="",
                             content=f"未能从「{book_name}」提取{label}",
                             orient=Qt.Horizontal,
-                            isClosable=True,
+                            is_closable=True,
                             position=InfoBarPosition.TOP,
                             duration=2500,
                             parent=web_view,
@@ -317,22 +319,24 @@ class MonkeyPatch:
                         return
                     site_index = _resolve_context_site_index(gui, book)
                     if site_index <= 0:
-                        InfoBar.warning(
+                        notify.show(
+                            "warning",
                             title="",
                             content="请先选择搜索源",
                             orient=Qt.Horizontal,
-                            isClosable=True,
+                            is_closable=True,
                             position=InfoBarPosition.TOP,
                             duration=2500,
                             parent=web_view,
                         )
                         return
                     MonkeyPatch.add_to_completer(term, site_index, gui)
-                    InfoBar.success(
+                    notify.show(
+                        "success",
                         title="",
                         content=f"已将{label}「{term}」加入搜索预设",
                         orient=Qt.Horizontal,
-                        isClosable=True,
+                        is_closable=True,
                         position=InfoBarPosition.TOP,
                         duration=2500,
                         parent=web_view,

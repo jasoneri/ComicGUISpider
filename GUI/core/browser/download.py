@@ -5,7 +5,9 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtWebEngineCore import QWebEngineDownloadRequest
 from PySide6.QtWidgets import QFileDialog
-from qfluentwidgets import InfoBar, InfoBarPosition
+from qfluentwidgets import InfoBarPosition
+
+from GUI.core import notify
 
 
 class BrowserDownloadController(QObject):
@@ -54,7 +56,7 @@ class BrowserDownloadController(QObject):
         self._track_download(download_item)
         download_item.accept()
         self._show_info(
-            InfoBar.success,
+            "success",
             f"开始下载: {save_path.name}",
             duration=2500,
         )
@@ -76,7 +78,7 @@ class BrowserDownloadController(QObject):
         state = download_item.state()
         if state == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
             self._show_info(
-                InfoBar.success,
+                "success",
                 f"下载完成: {self._resolved_path(download_item)}",
                 duration=4500,
             )
@@ -88,7 +90,7 @@ class BrowserDownloadController(QObject):
         if state == QWebEngineDownloadRequest.DownloadState.DownloadInterrupted:
             reason = str(download_item.interruptReasonString() or "").strip() or "未知原因"
             self._show_info(
-                InfoBar.error,
+                "error",
                 f"下载中断: {reason}",
                 duration=6000,
             )
@@ -122,13 +124,14 @@ class BrowserDownloadController(QObject):
             return str(Path(directory).joinpath(file_name))
         return file_name or directory or "unknown"
 
-    def _show_info(self, factory, content: str, *, duration: int) -> None:
+    def _show_info(self, level: str, content: str, *, duration: int) -> None:
         parent = getattr(self._window, "view", None) or self._window
-        factory(
+        notify.show(
+            level,
             title="",
             content=content,
             orient=Qt.Horizontal,
-            isClosable=True,
+            is_closable=True,
             position=InfoBarPosition.TOP,
             duration=duration,
             parent=parent,

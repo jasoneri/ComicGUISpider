@@ -40,7 +40,6 @@ from qfluentwidgets import (
     CheckBox,
     DropDownToolButton,
     FluentIcon as FIF,
-    InfoBar,
     InfoBarPosition,
     PillPushButton,
     PrimaryPushButton,
@@ -61,6 +60,7 @@ from qfluentwidgets import (
 )
 
 from assets import res
+from GUI.core import notify
 from GUI.core.timer import safe_single_shot
 from utils import conf
 import utils.config as _cfg_mod
@@ -892,9 +892,10 @@ class HitomiInterface(QWidget):
 
     def send(self):
         self.gui.searchinput.setText(self.output_mgr.actual)
-        InfoBar.success(
+        notify.show(
+            "success",
             title='', content=res.GUI.Tools.hitomi_info_sended,
-            orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
+            orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
             duration=4000, parent=self.gui.showArea
         )
         self._save_state()
@@ -904,9 +905,10 @@ class HitomiInterface(QWidget):
         # 复制 output 真值全文：self.output.text() 是 _ElidedLabel 按控件宽度省略后的
         # 显示文本，长 tag 会带省略号，复制出来不可用。
         QApplication.clipboard().setText(self.output_mgr.actual)
-        InfoBar.success(
+        notify.show(
+            "success",
             title='', content=res.GUI.Tools.hitomi_info_copied,
-            orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM_LEFT,
+            orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_LEFT,
             duration=4000, parent=self
         )
 
@@ -918,9 +920,10 @@ class HitomiInterface(QWidget):
         hitomi_completer.insert(0, self.output_mgr.actual)
         conf.completer[Spider.HITOMI] = hitomi_completer
         conf.update()
-        InfoBar.success(
+        notify.show(
+            "success",
             title='', content=res.GUI.Tools.hitomi_info_sved,
-            orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM_LEFT,
+            orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM_LEFT,
             duration=4000, parent=self
         )
 

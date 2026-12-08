@@ -20,7 +20,6 @@ from qfluentwidgets import (
     CaptionLabel,
     EditableComboBox,
     FluentIcon as FIF,
-    InfoBar,
     InfoBarPosition,
     LineEdit,
     ListWidget,
@@ -37,6 +36,7 @@ from qfluentwidgets import (
     TransparentToggleToolButton,
 )
 
+from GUI.core import notify
 from GUI.uic.qfluent.components.flyout_kit import CustomTeachingTip
 from GUI.uic.qfluent.components.icons import CgsIcon
 from GUI.uic.qfluent.components.site_toggle_grid import SiteToggleGrid
@@ -662,7 +662,8 @@ class SubscribeSidePanel(QFrame):
             self._reload_site_proxy_grid()
             self._sync_card_conf_panel(self._host._selected_card_key)
             self._host._refresh_status_bar()
-            InfoBar.success(
+            notify.show(
+                "success",
                 title="",
                 content=f"已保存 · {self._host.store.customname}",
                 orient=Qt.Horizontal,
@@ -996,7 +997,8 @@ class SubscribeSidePanel(QFrame):
             path.unlink(missing_ok=True)
         # Fall back to default after delete.
         self._load_customname(DEFAULT_CUSTOMNAME)
-        InfoBar.info(
+        notify.show(
+            "info",
             title="",
             content=f"已删除档案 {name}，已切回 default",
             orient=Qt.Horizontal,
@@ -1023,7 +1025,8 @@ class SubscribeSidePanel(QFrame):
         if not bid:
             return
         if any(str(item.bid).strip() == bid for item in self._host.config.follows):
-            InfoBar.info(
+            notify.show(
+                "info",
                 title="",
                 content="该 bid 已在列表中",
                 orient=Qt.Horizontal,
@@ -1175,7 +1178,8 @@ class SubscribeSidePanel(QFrame):
         )
 
     def _on_share_card_published(self, result) -> None:
-        InfoBar.success(
+        notify.show(
+            "success",
             title="",
             content=f"分享链已发布 {result.discord_message_id}",
             orient=Qt.Horizontal,

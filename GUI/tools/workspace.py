@@ -9,10 +9,11 @@ from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QFrame, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 )
-from qfluentwidgets import InfoBar, InfoBarPosition, Pivot, ScrollArea, TransparentToolButton
+from qfluentwidgets import InfoBarPosition, Pivot, ScrollArea, TransparentToolButton
 from qframelesswindow import FramelessWindow
 from qframelesswindow.utils import startSystemMove
 
+from GUI.core import notify
 from GUI.core.anim import PopupAnimator
 from GUI.core.theme import CustTheme, theme_mgr
 from GUI.core.theme.qss_template import render_templated_qss_section
@@ -305,7 +306,8 @@ class ToolWorkspaceWindow(FramelessWindow):
                 page = self.as_interface
             case "htInterface":
                 if not self.ensure_hitomi_page():
-                    InfoBar.warning(
+                    notify.show(
+                        "warning",
                         title="", content=f"未找到 hitomi 数据库 ({HITOMI_DB_PATH})",
                         position=InfoBarPosition.TOP, duration=3000, parent=self)
                     return
@@ -456,7 +458,7 @@ class ToolWorkspaceWindow(FramelessWindow):
     def closeEvent(self, event) -> None:
         self.dismiss_tour(restore_page=False)
         if self.has_active_work():
-            InfoBar.warning(title="", content="请先等待当前任务完成", position=InfoBarPosition.TOP, duration=3000, parent=self)
+            notify.show("warning", title="", content="请先等待当前任务完成", position=InfoBarPosition.TOP, duration=3000, parent=self)
             event.ignore()
             return
         if not self._closing:
