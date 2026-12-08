@@ -29,17 +29,23 @@ class NhentaiTagCatalog:
         self.db_path = None
         self.by_type = {tag_type: {} for tag_type in self._tag_types}
         self.valid_ids_by_type = {tag_type: set() for tag_type in self._tag_types}
+        self.tags_by_id: dict[int, tuple[str, str]] = {}
 
     def load(self, db_path: str | Path | None = None, *, default_db_path: str | Path, excluded_language_names: set[str]) -> dict[str, int]:
         resolved_db_path = Path(db_path) if db_path is not None else Path(default_db_path)
         if not resolved_db_path.exists():
             raise NhentaiParseError(f"nhentai tag db not found: {resolved_db_path}")
         with closing(sqlite3.connect(resolved_db_path)) as conn:
-            rows = conn.execute("SELECT id, name, type FROM tags WHERE type IN ('language', 'category', 'artist')").fetchall()
+            rows = conn.execute("SELECT id, name, type FROM tags").fetchall()
         catalog = {tag_type: {} for tag_type in self._tag_types}
+        tags_by_id: dict[int, tuple[str, str]] = {}
         for tag_id, name, tag_type in rows:
-            if tag_type in catalog:
-                catalog[tag_type][int(tag_id)] = str(name)
+            tid = int(tag_id)
+            tname = str(name)
+            ttype = str(tag_type or "")
+            tags_by_id[tid] = (ttype, tname)
+            if ttype in catalog:
+                catalog[ttype][tid] = tname
         valid_ids_by_type = {
             tag_type: {
                 tag_id for tag_id, tag_name in mapping.items()
@@ -49,6 +55,7 @@ class NhentaiTagCatalog:
         }
         self.by_type = catalog
         self.valid_ids_by_type = valid_ids_by_type
+        self.tags_by_id = tags_by_id
         self.db_path = resolved_db_path
         self.loaded = True
         return {tag_type: len(mapping) for tag_type, mapping in catalog.items()}
@@ -172,6 +179,40 @@ class NhentaiParser(_NhentaiContract):
         return None
 
     @classmethod
+    def _ensure_catalog_loaded(cls) -> None:
+        if not cls.catalog.loaded and cls.tag_db_path.is_file():
+            cls.catalog.load(default_db_path=cls.tag_db_path, excluded_language_names=cls._language_excluded_names)
+
+    @classmethod
+    def _preview_tags_from_ids(cls, tag_ids: list[int], *, limit: int = 12) -> list[str]:
+        if not tag_ids:
+            return []
+        cls._ensure_catalog_loaded()
+        tags_by_id = getattr(cls.catalog, "tags_by_id", None) or {}
+        tags: list[str] = []
+        seen: set[str] = set()
+        for raw_id in tag_ids:
+            tid = int(raw_id)
+            entry = tags_by_id.get(tid)
+            if entry is not None:
+                ttype, tname = entry
+            else:
+                ttype, tname = "", ""
+                for candidate_type, mapping in cls.catalog.by_type.items():
+                    if tid in mapping:
+                        ttype, tname = candidate_type, mapping[tid]
+                        break
+            if not tname or ttype in {"language", "category", "artist"}:
+                continue
+            label = f"{ttype}:{tname}" if ttype in {"female", "male", "parody", "character", "group"} else tname
+            if label not in seen:
+                seen.add(label)
+                tags.append(label)
+                if len(tags) >= limit:
+                    break
+        return tags
+
+    @classmethod
     def parse_search_item(cls, target: dict):
         if not isinstance(target, dict):
             raise NhentaiParseError("nhentai 搜索条目不是对象")
@@ -180,6 +221,7 @@ class NhentaiParser(_NhentaiContract):
         tag_ids = target.get("tag_ids") or []
         if not isinstance(tag_ids, list):
             raise NhentaiParseError("nhentai search item tag_ids is not list")
+        cls._ensure_catalog_loaded()
         english_title = target.get("english_title")
         japanese_title = target.get("japanese_title")
         thumbnail = target.get("thumbnail")
@@ -188,7 +230,9 @@ class NhentaiParser(_NhentaiContract):
             english_title=english_title, japanese_title=japanese_title, preview_url=cls.gallery_url_template % gallery_id,
             url=cls.gallery_api_url_template % gallery_id, pages=int(cls._required(target, "num_pages")),
             img_preview=cls.build_thumbnail_url(thumbnail), lang=cls._tag_name_from_ids(tag_ids, "language"),
+            artist=cls._tag_name_from_ids(tag_ids, "artist"),
             btype=cls._tag_name_from_ids(tag_ids, "category"),
+            tags=cls._preview_tags_from_ids(tag_ids),
         )
 
     @classmethod
@@ -236,7 +280,7 @@ class NhentaiParser(_NhentaiContract):
             tag_id = tag.get("id")
             if tag_type in tag_ids_by_type and tag_id:
                 tag_ids_by_type[tag_type].append(tag_id)
-        return NhentaiBookInfo(
+        book = NhentaiBookInfo(
             id=gallery_id, media_id=media_id,
             name=cls._select_title(english_title=english_title, japanese_title=japanese_title, pretty_title=pretty_title),
             english_title=english_title, japanese_title=japanese_title, pretty_title=pretty_title,
@@ -247,6 +291,8 @@ class NhentaiParser(_NhentaiContract):
             btype=cls._tag_name_from_ids(tag_ids_by_type["category"], "category"),
             tags=[tag.get("name") for tag in tags if tag.get("type") != "language" and tag.get("name")], pics=pics,
         )
+        book._preserve_api_url = True
+        return book
 
     @classmethod
     def apply_detail(cls, book: NhentaiBookInfo, detail: NhentaiBookInfo):

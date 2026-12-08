@@ -26,18 +26,89 @@ class _HitomiContract:
     }
     book_hea = headers
     galleries_per_page = 100
-    uuid_regex = re.compile(r"(\d+)\.(html|js)$")
+    uuid_regex = re.compile(r"(\d+)\.(html|js)(?:[?#].*)?$")
+    book_url_regex = r"^https://hitomi\.la/(?:[a-z0-9_-]+/(?:[^/?#]*-)?\d+|\d+)\.html(?:[?#].*)?$"
     img_domain = r"w1.gold-usergeneratedcontent.net"  # unsure its source or it's stable
 
 
 class HitomiParser(_HitomiContract):
-    def __init__(self, owner):
+    def __init__(self, owner=None):
         self.owner = owner
 
     @classmethod
     def parse_galleries(cls, data_str):
-        json_str = re.search(r"var galleryinfo = (\{.*\}$)", data_str).group(1)
+        json_str = re.search(r"var galleryinfo = (\{.*?\});?\s*$", data_str, re.S).group(1)
         return json.loads(json_str)
+
+    @staticmethod
+    def extract_tags(datum: dict, *, limit: int = 12) -> list[str]:
+        raw_tags = datum.get("tags") or []
+        if not isinstance(raw_tags, list):
+            return []
+        tags: list[str] = []
+        seen: set[str] = set()
+        for entry in raw_tags:
+            if isinstance(entry, dict):
+                name = str(entry.get("tag") or "").strip()
+                if not name:
+                    continue
+                is_female = str(entry.get("female") or "").strip().lower() in {"1", "true"}
+                is_male = str(entry.get("male") or "").strip().lower() in {"1", "true"}
+                label = f"female:{name}" if is_female else (f"male:{name}" if is_male else name)
+            elif isinstance(entry, str):
+                label = entry.strip()
+            else:
+                continue
+            if label and label not in seen:
+                seen.add(label)
+                tags.append(label)
+                if len(tags) >= limit:
+                    break
+        return tags
+
+    @staticmethod
+    def extract_artist(datum: dict) -> str | None:
+        raw_artists = datum.get("artists") or []
+        if not isinstance(raw_artists, list):
+            return None
+        names = [
+            str(entry.get("artist") or "").strip()
+            for entry in raw_artists
+            if isinstance(entry, dict) and str(entry.get("artist") or "").strip()
+        ]
+        return ", ".join(names) if names else None
+
+    @classmethod
+    def parse_book(cls, target_text, *, gg_instance=None, index_url: str | None = None):
+        datum = cls.parse_galleries(target_text)
+        gallery_id = str(datum["id"])
+        pics = datum["files"]
+        title = datum["title"]
+        btype = datum.get("type") or "galleries"
+        img_preview = None
+        if pics and gg_instance is not None:
+            first_pic = pics[0]
+            img_hash = first_pic["hash"]
+            gg_s = gg_instance.s(img_hash)
+            img_type = "avif" if first_pic.get("hasavif") else "webp"
+            decryptor = HitomiUtils.Decrypt(gg_instance)
+            img_path = decryptor.real_full_path_from_hash(img_hash, img_type)
+            subdomain = decryptor.subdomain_from_url("tn", img_type, gg_s)
+            img_preview = f"https://{subdomain}.{cls.domain2}/{img_path}.{img_type}"
+        base = (index_url or cls.index).rstrip("/")
+        return HitomiBookInfo(
+            id=gallery_id,
+            name=title.split(" | ")[-1] if " | " in title else title,
+            preview_url=f"{base}/{btype}/{gallery_id}.html",
+            url=f"{base}/{btype}/{gallery_id}.html",
+            pages=len(pics),
+            pics=pics,
+            btype=btype,
+            img_preview=img_preview,
+            lang=datum.get("language_localname", ""),
+            artist=cls.extract_artist(datum),
+            tags=cls.extract_tags(datum),
+        )
 
     def parse_search_item(self, target_text):
         datum = self.parse_galleries(target_text)
@@ -45,7 +116,7 @@ class HitomiParser(_HitomiContract):
         pics = datum["files"]
         first_pic = pics[0]
         title = datum["title"]
-        img_preview = self.owner.get_img_url(first_pic["hash"], 0, preview=True)
+        img_preview = self.owner.get_img_url(first_pic["hash"], 0, preview=True) if self.owner is not None else None
         return HitomiBookInfo(
             id=gallery_id,
             name=title.split(" | ")[-1] if " | " in title else title,
@@ -55,6 +126,8 @@ class HitomiParser(_HitomiContract):
             btype=datum["type"],
             img_preview=img_preview,
             lang=datum["language_localname"],
+            artist=self.extract_artist(datum),
+            tags=self.extract_tags(datum),
         )
 
 
@@ -137,6 +210,8 @@ class HitomiReqer(_HitomiContract, Req):
                     btype=datum["type"],
                     img_preview=f"https://{subdomain}.{self.domain2}/{img_path}.{img_type}",
                     lang=datum.get("language_localname", ""),
+                    artist=owner.parser.extract_artist(datum),
+                    tags=owner.parser.extract_tags(datum),
                 )
                 book.idx = idx
                 books.append(book)

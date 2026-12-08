@@ -421,6 +421,18 @@ class AggrSearchView(QWidget):
                 matched.append(text)
         return matched
 
+    def trigger_external_search(self, keyword: str, *, auto_run: bool = True) -> list:
+        """Populate an external keyword (e.g. preview tag middle/Ctrl click) and start aggregated search."""
+        clean = str(keyword or "").strip()
+        if not clean:
+            return []
+        self.last_external_keyword = clean
+        self.set_select(make_search_tasks_func=lambda _text, _kw=clean: [_kw])
+        selected = self.get_select()
+        if auto_run and selected and getattr(self.gui, "ags_mgr", None) is not None:
+            self.run()
+        return selected
+
     def run(self):
         selected_items = self.get_select()
         print(selected_items)

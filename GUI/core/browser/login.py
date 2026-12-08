@@ -125,12 +125,14 @@ class BrowserLoginController(QObject):
             window_title="登录",
             ensure_tooltip="保存 Cookies 并关闭浏览器",
         )
+        self._window.set_login_banner_visible(True)
         self.apply_context_menu()
 
     def exit(self) -> None:
         """Clear browser capture only. Host session is released by shutdown/finish_session."""
         self._unwire_capture()
         self._disconnect_pending_save_listener()
+        self._window.set_login_banner_visible(False)
         self._provider_name = ""
         self._provider_domains = ()
         self._required_cookies = ()

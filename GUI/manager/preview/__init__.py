@@ -1,5 +1,6 @@
 import contextlib
 import json
+from pathlib import Path
 import time
 
 from PySide6.QtWebChannel import QWebChannel
@@ -10,11 +11,13 @@ from GUI.types import GUIFlowStage, PreviewRequestState, SearchLifecycleState
 from GUI.thread.preview import PreviewWorker
 from GUI.manager.preview.loading import PreviewLoadingController, PreviewLoadingReason
 from GUI.manager.preview.follow import FollowController
+from GUI.manager.preview.local_state import resolve_local_book_dir
 from GUI.manager.preview.manga import MangaPreviewFeature
 from GUI.manager.preview.ero import EroPreviewFeature
 from GUI.manager.preview.fix import FixPreviewFeature
+from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
 from assets import res as ori_res
-from utils import select
+from utils import curr_os, select
 from utils.website import GuiSiteRuntime
 from variables import SPIDERS, Spider
 
@@ -26,6 +29,8 @@ class PreviewMgr:
         self.gui_site_runtime: GuiSiteRuntime | None = None  # CGS001 choose-box preview flow
         self.books_cache = {}
         self.downloaded_book_ids = set()
+        self.update_deltas: dict[str, dict] = {}
+        self.context_book_meta: dict[str, dict] = {}
         self._worker = None  # CGS001 create_worker()
         self._generation = 0
         self._session_id = 0
@@ -62,6 +67,10 @@ class PreviewMgr:
         return self._worker
 
     @property
+    def channel(self):
+        return self._page_channel
+
+    @property
     def _active(self):
         if self.is_manga:
             return self._manga
@@ -81,6 +90,8 @@ class PreviewMgr:
         self.gui_site_runtime = None
         self._active_keyword = ""
         self.downloaded_book_ids.clear()
+        self.update_deltas.clear()
+        self.context_book_meta.clear()
         self.reset_preview_page()
         self.follow.reset()
         self._manga.shutdown()
@@ -101,6 +112,8 @@ class PreviewMgr:
         self._target_page = None
         self.books_cache.clear()
         self.downloaded_book_ids.clear()
+        self.update_deltas.clear()
+        self.context_book_meta.clear()
         self.reset_preview_page()
         self.follow.reset()
         self._manga.reset()
@@ -138,8 +151,113 @@ class PreviewMgr:
         page = browser.view.page()
         self._ensure_web_channel(page, bridge)
         self._bind_page_interactive(browser)
-        browser.subscription.configure_entry(is_manga_like=bool(self.is_manga or self.is_fix))
+        browser.subscription.configure_entry(is_manga_like=bool(self.is_manga))
+        browser.dedup_status.sync()
         return browser
+
+    def _lookup_book(self, book_key: str):
+        key = str(book_key)
+        ags_mgr = getattr(self.gui, "ags_mgr", None)
+        ags_infos = getattr(ags_mgr, "infos", None) if ags_mgr is not None else None
+        if getattr(ags_mgr, "is_triggered", False) is True and isinstance(ags_infos, dict) and key in ags_infos:
+            return ags_infos[key], True
+        book = self.books_cache.get(key)
+        if book is not None:
+            return book, False
+        if isinstance(ags_infos, dict) and key in ags_infos:
+            return ags_infos[key], True
+        return None, False
+
+    def handle_tag_search(self, tag: str, *, aggregate: bool = False) -> bool:
+        """Left-click fills current-site search input; middle/Ctrl-click jumps to AggrSearchView on Spider.aggr() sites."""
+        keyword = str(tag or "").strip()
+        if not keyword:
+            return False
+        in_ags = getattr(getattr(self.gui, "ags_mgr", None), "is_triggered", False) is True
+        if not aggregate or (self.site_index not in Spider.aggr() and not in_ags):
+            search_input = getattr(self.gui, "searchinput", None)
+            if search_input is not None:
+                search_input.setText(keyword)
+            return True
+        ensure_ws = getattr(self.gui, "ensure_toolWorkspaceWindow", None)
+        if not callable(ensure_ws):
+            return False
+        workspace = ensure_ws(initial_tab="asInterface")
+        page = workspace.show_page("asInterface")
+        if page is not None and hasattr(page, "trigger_external_search"):
+            page.trigger_external_search(keyword)
+            return True
+        return False
+
+    def open_book_local_folder(self, book_key: str) -> str | None:
+        book, from_ags = self._lookup_book(book_key)
+        if book is None:
+            return None
+        sv_path = None
+        if from_ags:
+            raw_sv = getattr(getattr(self.gui, "ags_mgr", None), "sv_path", None)
+            if isinstance(raw_sv, (str, Path)):
+                sv_path = Path(raw_sv)
+        folder = resolve_local_book_dir(book, sv_path=sv_path)
+        if folder is None or not folder.exists():
+            return None
+        target = folder.parent if folder.is_file() else folder
+        curr_os.open_folder(target)
+        return str(target)
+
+    def add_book_preset(self, book_key: str, term: str = "") -> str | None:
+        book, _from_ags = self._lookup_book(book_key)
+        target_site = int(self.site_index or 0)
+        if target_site <= 0 and book is not None:
+            source = str(getattr(book, "source", "") or "").strip()
+            target_site = next((int(idx) for idx, name in SPIDERS.items() if name == source), 0)
+        if target_site <= 0:
+            return None
+        candidate = str(term or "").strip()
+        if not candidate:
+            if book is None:
+                return None
+            artist = str(getattr(book, "artist", "") or "").strip()
+            if artist and artist != "-":
+                candidate = artist.split(",")[0].strip()
+            if not candidate:
+                raw_tags = getattr(book, "tags", None) or ()
+                for t_item in raw_tags:
+                    cleaned_tag = str(t_item or "").strip()
+                    if cleaned_tag:
+                        candidate = cleaned_tag
+                        break
+            if not candidate:
+                candidate = str(getattr(book, "name", "") or "").strip()
+        if not candidate or candidate == "-":
+            return None
+        FluentMonkeyPatch.add_to_completer(candidate, target_site, self.gui)
+        return candidate
+
+    def request_update_book(self, book_key: str, mode: str = "overwrite") -> bool:
+        """Submit revised/updated book either overwriting all pages or fetching only new pages."""
+        key = str(book_key)
+        book, _from_ags = self._lookup_book(key)
+        if book is None:
+            return False
+        book._allow_update_redownload = True
+        info = self.update_deltas.get(key) or {}
+        recorded = int(info.get("recordedPages") or 0)
+        remote = int(info.get("remotePages") or 0)
+        if mode == "append_missing" and remote > recorded > 0:
+            book.download_pages = tuple(range(recorded + 1, remote + 1))
+            book.page_name_count = remote
+        else:
+            if hasattr(book, "download_pages"):
+                book.download_pages = None
+        if self.is_fix and getattr(book, "pages", None) is None:
+            self._fix._submit_direct_books([book])
+            return True
+        sel_mgr = getattr(self.gui, "sel_mgr", None)
+        if sel_mgr is not None:
+            sel_mgr.submit_decision("BOOK", [book], flow_stage=getattr(self.gui, "flow_stage", None))
+            return True
+        return False
 
     def publish_share_books(self, books):
         first = books[0]
@@ -229,7 +347,10 @@ class PreviewMgr:
             return
         if target_page < 1 or target_page == self._current_page:
             return
-        self.on_before_page_turn()
+        if not self.on_before_page_turn():
+            # Bulk-confirm declined: stay on the current page, keep the
+            # selection untouched, never start paging/loading/enqueue.
+            return
         self.gui.update_search_ui(request=PreviewRequestState.Running)
         self._target_page = target_page
         self.begin_preview_session()
@@ -250,11 +371,11 @@ class PreviewMgr:
             "BOOK", selected_books, flow_stage=self.gui.flow_stage
         )
 
-    def on_before_page_turn(self):
+    def on_before_page_turn(self) -> bool:
         if self.is_manga or self.is_fix:
-            self._active.submit_page_selections()
-        else:
-            self.submit_browser_selection()
+            return bool(self._active.submit_page_selections())
+        self.submit_browser_selection()
+        return True
 
     def _on_empty_search_done(self):
         self.loading.end_all()

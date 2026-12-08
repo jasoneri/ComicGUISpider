@@ -172,10 +172,13 @@
     return controller;
   }
 
+  let sharedQWebChannelScriptPromise = null;
+  let sharedQWebChannelPromise = null;
+  let sharedQWebChannelTransport = null;
+
   function createQtBridgeClient({ objectName = 'bridge' } = {}) {
     let bridge = null;
     let bridgeInitPromise = null;
-    let qwebchannelPromise = null;
 
     function isAvailable() {
       return Boolean(window.qt && window.qt.webChannelTransport);
@@ -188,8 +191,8 @@
       if (typeof window.QWebChannel === 'function') {
         return true;
       }
-      if (!qwebchannelPromise) {
-        qwebchannelPromise = new Promise((resolve) => {
+      if (!sharedQWebChannelScriptPromise) {
+        sharedQWebChannelScriptPromise = new Promise((resolve) => {
           const script = document.createElement('script');
           script.src = 'qrc:///qtwebchannel/qwebchannel.js';
           script.onload = () => resolve(typeof window.QWebChannel === 'function');
@@ -197,7 +200,28 @@
           document.head.appendChild(script);
         });
       }
-      return qwebchannelPromise;
+      return sharedQWebChannelScriptPromise;
+    }
+
+    async function getSharedChannel() {
+      const transport = window.qt && window.qt.webChannelTransport;
+      if (!transport) {
+        return null;
+      }
+      if (sharedQWebChannelPromise && sharedQWebChannelTransport === transport) {
+        return sharedQWebChannelPromise;
+      }
+      const loaded = await ensureQWebChannel();
+      if (!loaded || typeof window.QWebChannel !== 'function') {
+        return null;
+      }
+      sharedQWebChannelTransport = transport;
+      sharedQWebChannelPromise = new Promise((resolve) => {
+        new window.QWebChannel(transport, (channel) => {
+          resolve(channel);
+        });
+      });
+      return sharedQWebChannelPromise;
     }
 
     async function init() {
@@ -209,16 +233,12 @@
       }
       if (!bridgeInitPromise) {
         bridgeInitPromise = (async () => {
-          const loaded = await ensureQWebChannel();
-          if (!loaded || typeof window.QWebChannel !== 'function') {
+          const channel = await getSharedChannel();
+          if (!channel || !channel.objects) {
             return null;
           }
-          return new Promise((resolve) => {
-            new window.QWebChannel(window.qt.webChannelTransport, (channel) => {
-              bridge = channel.objects[objectName] || null;
-              resolve(bridge);
-            });
-          });
+          bridge = channel.objects[objectName] || null;
+          return bridge;
         })();
       }
       return bridgeInitPromise;
@@ -248,12 +268,178 @@
     };
   }
 
+  function findCardByBookKey(bookKey) {
+    const key = String(bookKey);
+    const byAttr = document.querySelector(`.normal-book-card[data-book-key="${key.replace(/"/g, '\\"')}"]`);
+    if (byAttr) {
+      return byAttr.closest('.singal-task, article') || byAttr;
+    }
+    const checkbox = document.getElementById(key);
+    if (checkbox) {
+      return checkbox.closest('.preview-card, .singal-task, article') || checkbox.parentElement;
+    }
+    return null;
+  }
+
+  const sharedBridgeClient = createQtBridgeClient();
+
+  function triggerTagSearch(tag, aggregate) {
+    const clean = String(tag || '').trim();
+    if (!clean) {
+      return;
+    }
+    document.dispatchEvent(new CustomEvent('preview:tag-click', { detail: { tag: clean, aggregate: Boolean(aggregate) } }));
+    const method = aggregate ? 'searchTagAggregate' : 'searchTag';
+    void sharedBridgeClient.waitFor(method).then((bridge) => {
+      if (bridge && typeof bridge[method] === 'function') {
+        bridge[method](clean);
+      }
+    });
+  }
+
+  function applyLocalAssets(items) {
+    if (!Array.isArray(items)) {
+      return;
+    }
+    items.forEach((item) => {
+      if (!item || item.bookKey === undefined) {
+        return;
+      }
+      const card = findCardByBookKey(item.bookKey);
+      if (!card) {
+        return;
+      }
+      const img = card.querySelector('img');
+      if (img && item.localCoverUrl) {
+        img.dataset.localCover = item.localCoverUrl;
+        const applyFallback = () => {
+          if (img.dataset.localCoverApplied === 'true') {
+            return;
+          }
+          img.dataset.localCoverApplied = 'true';
+          img.src = item.localCoverUrl;
+        };
+        img.addEventListener('error', applyFallback, { once: true });
+        const rawSrc = (img.getAttribute('src') || '').trim();
+        if (!rawSrc || rawSrc.endsWith('/placeholder.svg') || img.src.endsWith('/placeholder.svg') || (img.complete && img.naturalWidth === 0)) {
+          applyFallback();
+        }
+      }
+    });
+  }
+
+  function applyBookUpdates(updates) {
+    if (!Array.isArray(updates)) {
+      return;
+    }
+    updates.forEach((entry) => {
+      if (!entry || entry.bookKey === undefined || !(Number(entry.delta) > 0)) {
+        return;
+      }
+      const card = findCardByBookKey(entry.bookKey);
+      if (!card) {
+        return;
+      }
+      const host = card.querySelector('.preview-title, .book-card-body') || card;
+      host.querySelectorAll('.preview-badge-update-wrap').forEach((node) => node.remove());
+      const wrap = document.createElement('div');
+      wrap.className = 'preview-badge-update-wrap';
+      wrap.innerHTML = `<span class="preview-badge-update">可更新 (+${escapeHtml(entry.delta)} 页)</span>`
+        + `<button type="button" class="preview-update-action-btn" data-update-book="${escapeHtml(entry.bookKey)}" data-update-mode="append_missing">仅补新增页</button>`
+        + `<button type="button" class="preview-update-action-btn" data-update-book="${escapeHtml(entry.bookKey)}" data-update-mode="overwrite">覆盖重下</button>`;
+      host.appendChild(wrap);
+    });
+  }
+
+  function applyDownloadedActions() {}
+
+  function bindGlobalPreviewInteractions() {
+    const reportContextCard = (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const card = target ? target.closest('.preview-card, .normal-book-card, [data-book-key]') : null;
+      const key = card
+        ? (card.getAttribute('data-book-key')
+          || (card.querySelector('input.preview-checkbox-input[id]') || {}).id
+          || (card.querySelector('[data-book-key]') && card.querySelector('[data-book-key]').getAttribute('data-book-key'))
+          || '')
+        : '';
+      window.__cgsContextBookKey = key;
+      void sharedBridgeClient.waitFor('setContextBook').then((bridge) => {
+        if (bridge && typeof bridge.setContextBook === 'function') {
+          bridge.setContextBook(String(key || ''));
+        }
+      });
+    };
+    document.addEventListener('mousedown', (event) => {
+      if (event.button === 2) {
+        reportContextCard(event);
+      }
+    }, true);
+    document.addEventListener('contextmenu', reportContextCard, true);
+
+    document.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) {
+        return;
+      }
+      const tagEl = target.closest('[data-preview-tag]');
+      if (tagEl) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        triggerTagSearch(tagEl.dataset.previewTag || tagEl.textContent, event.ctrlKey || event.metaKey);
+        return;
+      }
+      const folderBtn = target.closest('[data-open-local-folder]');
+      if (folderBtn) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const key = folderBtn.dataset.openLocalFolder;
+        void sharedBridgeClient.waitFor('openLocalFolder').then((bridge) => {
+          if (bridge && typeof bridge.openLocalFolder === 'function') {
+            bridge.openLocalFolder(key);
+          }
+        });
+        return;
+      }
+      const updateBtn = target.closest('[data-update-book]');
+      if (updateBtn) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const key = updateBtn.dataset.updateBook;
+        const mode = updateBtn.dataset.updateMode || 'overwrite';
+        void sharedBridgeClient.waitFor('requestUpdateBook').then((bridge) => {
+          if (bridge && typeof bridge.requestUpdateBook === 'function') {
+            bridge.requestUpdateBook(key, mode);
+          }
+        });
+      }
+    });
+
+    document.addEventListener('auxclick', (event) => {
+      if (event.button !== 1) {
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      const tagEl = target ? target.closest('[data-preview-tag]') : null;
+      if (!tagEl) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      triggerTagSearch(tagEl.dataset.previewTag || tagEl.textContent, true);
+    });
+  }
+
   window.reflowPreviewBadges = reflowPreviewBadges;
   window.previewUi = {
     escapeHtml,
     createDialogController,
     createToastController,
     createQtBridgeClient,
+    triggerTagSearch,
+    applyLocalAssets,
+    applyBookUpdates,
+    applyDownloadedActions,
   };
   window.scanChecked = function() {
     if (window.previewRuntime && typeof window.previewRuntime.scanChecked === 'function') {
@@ -322,8 +508,21 @@
     };
   })();
 
+  window.previewCommandBus.register('preview.cards.local_assets', ({ items }) => {
+    applyLocalAssets(items);
+  });
+  window.previewCommandBus.register('preview.books.updates', ({ updates }) => {
+    applyBookUpdates(updates);
+  });
+  window.previewCommandBus.register('preview.books.downloaded_actions', ({ items }) => {
+    applyDownloadedActions(items);
+  });
+  bindGlobalPreviewInteractions();
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', reflowPreviewBadges, { once: true });
+    document.addEventListener('DOMContentLoaded', () => {
+      reflowPreviewBadges();
+    }, { once: true });
   } else {
     reflowPreviewBadges();
   }

@@ -7,7 +7,12 @@ from assets import res as ori_res
 from utils import bs_theme, conf, temp_p
 from utils.preview import TF, El, format_path
 from utils.subscription.library import LocalLibraryStore
+from GUI.manager.preview.bulk_confirm import (
+    BULK_EPISODE_CONFIRM_THRESHOLD,
+    confirm_bulk_episode_submit,
+)
 from GUI.manager.preview.loading import PreviewLoadingReason
+from GUI.manager.preview.local_state import LocalAssetsRunnable
 
 
 class MangaPreviewBridge(QObject):
@@ -22,6 +27,32 @@ class MangaPreviewBridge(QObject):
     @Slot(str)
     def toggleFavorite(self, bookKey):
         self.mgr.toggle_favorite(bookKey)
+
+    @Slot(str)
+    def searchTag(self, tag):
+        self.mgr.mgr.handle_tag_search(tag, aggregate=False)
+
+    @Slot(str)
+    def searchTagAggregate(self, tag):
+        self.mgr.mgr.handle_tag_search(tag, aggregate=True)
+
+    @Slot(str)
+    def openLocalFolder(self, bookKey):
+        self.mgr.mgr.open_book_local_folder(bookKey)
+
+    @Slot(str, str)
+    def requestUpdateBook(self, bookKey, mode):
+        self.mgr.mgr.request_update_book(bookKey, mode)
+
+    @Slot(str, str)
+    def addBookPreset(self, bookKey, term=""):
+        self.mgr.mgr.add_book_preset(bookKey, term)
+
+    @Slot(str)
+    def setContextBook(self, bookKey=""):
+        browser = getattr(self.mgr.gui, "BrowserWindow", None)
+        if browser is not None:
+            browser._context_book_key = str(bookKey or "").strip()
 
 
 class _ScanSignals(QObject):
@@ -51,7 +82,7 @@ class _ScanRunnable(QRunnable):
 
 
 class _BookMd5DedupSignals(QObject):
-    done = Signal(int, object)
+    done = Signal(int, object, object)
 
 
 class _BookMd5DedupRunnable(QRunnable):
@@ -69,7 +100,26 @@ class _BookMd5DedupRunnable(QRunnable):
             for book in downloaded_items
             if getattr(book, "idx", None) not in (None, "")
         )
-        self.signals.done.emit(self._sid, book_keys)
+        update_deltas = {}
+        checker = getattr(self._download_state, "check_newer_version", None)
+        if callable(checker):
+            md5_deltas = checker(self._books) or {}
+            for book in self._books:
+                if not hasattr(book, "id_and_md5"):
+                    continue
+                _, book_md5 = book.id_and_md5()
+                delta = md5_deltas.get(book_md5)
+                if delta and getattr(book, "idx", None) not in (None, ""):
+                    try:
+                        remote_pages = int(str(getattr(book, "pages", 0) or 0).strip())
+                    except (TypeError, ValueError):
+                        remote_pages = 0
+                    update_deltas[str(book.idx)] = {
+                        "delta": int(delta),
+                        "remotePages": remote_pages,
+                        "recordedPages": max(0, remote_pages - int(delta)),
+                    }
+        self.signals.done.emit(self._sid, book_keys, update_deltas)
 
 
 class MangaPreviewFeature:
@@ -93,6 +143,7 @@ class MangaPreviewFeature:
         self._inflight_books = set()
         self._inflight_pages = {}
         self._dl_scan_runnables = {}
+        self._local_assets_runnable = None
         self.bridge = MangaPreviewBridge(self)
         self._library = LocalLibraryStore()
         self._fav_completer_exists = False
@@ -106,6 +157,8 @@ class MangaPreviewFeature:
         self._inflight_books.clear()
         self._inflight_pages.clear()
         self._dl_scan_runnables.clear()
+        self._local_assets_runnable = None
+        self._clear_context_book_meta()
 
     def check_lc_completer(self):
         self._check_lc_completer_exists()
@@ -114,6 +167,7 @@ class MangaPreviewFeature:
         self.mgr.begin_preview_session()
         self._inflight_books.clear()
         self.mgr.books_cache = {str(book.idx): book for book in books}
+        self._clear_context_book_meta()
         self.mgr.downloaded_book_ids.clear()
         self.episodes_cache.clear()
         self.gui.clean_temp_file()
@@ -219,8 +273,43 @@ class MangaPreviewFeature:
 
     def _on_page_ready(self, session_id):
         self._sync_page_favorites(session_id)
+        self._start_local_assets_scan(session_id)
         if self.mgr.books_cache and session_id not in self._dl_scan_runnables:
             self._start_dl_scan(session_id)
+
+    def _clear_context_book_meta(self) -> None:
+        self.mgr.context_book_meta = {}
+        browser = getattr(self.gui, "BrowserWindow", None)
+        if browser is not None:
+            browser._context_book_meta = {}
+
+    def _start_local_assets_scan(self, session_id: int) -> None:
+        if not self.mgr.books_cache:
+            return
+        self._clear_context_book_meta()
+        runnable = LocalAssetsRunnable(session_id, self.mgr.books_cache)
+        runnable.signals.context_ready.connect(self._on_context_meta_done)
+        runnable.signals.done.connect(self._on_local_assets_done)
+        self._local_assets_runnable = runnable
+        QThreadPool.globalInstance().start(runnable)
+
+    def _on_context_meta_done(self, session_id: int, context_meta: dict) -> None:
+        if session_id != self.mgr._session_id:
+            return
+        self.mgr.context_book_meta = dict(context_meta or {})
+        browser = getattr(self.gui, "BrowserWindow", None)
+        if browser is not None:
+            browser._context_book_meta = self.mgr.context_book_meta
+
+    def _on_local_assets_done(self, session_id: int, local_items: list) -> None:
+        if session_id != self.mgr._session_id:
+            return
+        self._local_assets_runnable = None
+        if local_items:
+            self.mgr.send_command("preview.cards.local_assets", {"items": local_items}, session_id=session_id)
+            downloaded = [{"bookKey": str(item["bookKey"])} for item in local_items if item.get("hasLocal")]
+            if downloaded:
+                self.mgr.send_command("preview.books.downloaded_actions", {"items": downloaded}, session_id=session_id)
 
     def _sync_page_favorites(self, session_id):
         if self.mgr.books_cache:
@@ -472,15 +561,27 @@ class MangaPreviewFeature:
         if batch_items:
             self.mgr.worker.enqueue("pages_batch", batch_items)
 
-    def _submit_payload(self, payload: dict):
+    def _submit_payload(self, payload: dict, *, confirmed: bool = False) -> bool:
+        if not self._confirm_bulk_payload(payload, confirmed=confirmed):
+            return False
         self._submit_selected_episodes(self._parse_selected_episodes(payload))
+        return True
 
-    def submit_page_selections(self):
-        self._submit_payload(self._current_submit_payload())
+    def _confirm_bulk_payload(self, payload: dict, *, confirmed: bool) -> bool:
+        count = len(payload["episode_ids"])
+        if count <= BULK_EPISODE_CONFIRM_THRESHOLD or confirmed:
+            return True
+        return confirm_bulk_episode_submit(self.gui.BrowserWindow, count)
+
+    def submit_page_selections(self) -> bool:
+        return self._submit_payload(self._current_submit_payload())
 
     def _handle_submit_request(self):
+        payload = self._current_submit_payload()
+        if not self._confirm_bulk_payload(payload, confirmed=False):
+            return
         self.mgr.loading.begin(PreviewLoadingReason.SUBMIT)
-        self._submit_payload(self._current_submit_payload())
+        self._submit_payload(payload, confirmed=True)
         if not self._inflight_pages:
             self._stop_submit_loading()
 

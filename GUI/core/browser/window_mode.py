@@ -106,6 +106,13 @@ class BrowserWindowModeController:
         self._ensure_callback = callback or self._browser.gui.next
         self._ensure_result_kind = result_kind
 
+    def on_ensure_clicked(self) -> None:
+        """ensureBtn click router: login mode saves cookies, otherwise runs the preview ensure."""
+        if self._browser.login_controller.is_active:
+            self._browser.login_controller.collect_and_save()
+            return
+        self._browser.ensure(self._ensure_callback)
+
     def set_close_handler(self, callback=None) -> None:
         self._close_handler = callback
 
@@ -121,6 +128,9 @@ class BrowserWindowModeController:
         self._browser.copyBtn.show()
         self._browser.ensureBtn.setToolTip(ensure_tooltip)
         self._browser.setWindowTitle(window_title)
+        self._browser.subscription.set_preview_mode(True)
+        self._browser.dedup_status.set_preview_mode(True)
+        self._browser.set_login_banner_visible(False)
 
     def enter_plain_page_mode(self, *, window_title: str = "", ensure_tooltip: str = "") -> None:
         """普通网页模式（登录页等）：page_ready 仅需 domReady，不要求 preview runtime。
@@ -138,6 +148,9 @@ class BrowserWindowModeController:
             self._browser.ensureBtn.setToolTip(ensure_tooltip)
         if window_title:
             self._browser.setWindowTitle(window_title)
+        self._browser.subscription.set_preview_mode(False)
+        self._browser.dedup_status.set_preview_mode(False)
+        self._browser.set_login_banner_visible(False)
 
     def enter_challenge_mode(
         self,
@@ -159,6 +172,9 @@ class BrowserWindowModeController:
             self._browser.setWindowTitle(spec.window_title)
         self._browser.ensureBtn.setToolTip("继续请求")
         self._browser.copyBtn.hide()
+        self._browser.subscription.set_preview_mode(False)
+        self._browser.dedup_status.set_preview_mode(False)
+        self._browser.set_login_banner_visible(False)
         if spec.window_size is not None:
             self._browser.resize(spec.window_size)
         if spec.request_capture is not None:

@@ -15,6 +15,36 @@
     createQtBridgeClient,
   } = previewUi;
 
+  // episode_number.js (loaded before this file) provides parseSectionNum /
+  // computeEpisodeGaps. Missing the dependency here is a wiring bug — fail fast.
+  const episodeNumberApi = window.previewUi.episodeNumber;
+  if (!episodeNumberApi || typeof episodeNumberApi.computeEpisodeGaps !== 'function') {
+    throw new Error('previewUi.episodeNumber is not ready (widget/episode_number.js must load first)');
+  }
+
+  // Build gap-hint HTML rows keyed by the array index of the member item the
+  // hint precedes. Hint text is hardcoded (PRD Q3: no locale pipe on the JS side).
+  // Multiple runs can share an insertBeforeIndex (design 2.3: 每段生成一条提示),
+  // so hints accumulate per index and are joined — a Map would silently drop
+  // all but the last run at the same index.
+  function computeEpisodeGapHints(episodes) {
+    const hintsByIndex = new Map();
+    for (const gap of episodeNumberApi.computeEpisodeGaps(episodes)) {
+      const html = `<div class="episode-gap-hint">${escapeHtml(episodeNumberApi.formatGapHint(gap.missingRuns))}</div>`;
+      const existing = hintsByIndex.get(gap.insertBeforeIndex);
+      if (existing === undefined) {
+        hintsByIndex.set(gap.insertBeforeIndex, [html]);
+      } else {
+        existing.push(html);
+      }
+    }
+    const hints = [];
+    for (const [index, htmls] of hintsByIndex) {
+      hints.push({ insertBeforeIndex: index, html: htmls.join('') });
+    }
+    return hints;
+  }
+
   function requireElement(id) {
     const element = document.getElementById(id);
     if (!(element instanceof HTMLElement)) {
@@ -47,6 +77,7 @@
       if (!(this.modalBodyEl instanceof HTMLElement)) {
         throw new Error('preview template is missing .preview-dialog__body');
       }
+      this.rangeAnchorId = null;
     }
 
     registerCommandHandlers() {
@@ -245,8 +276,42 @@
       }
       event.preventDefault();
       event.stopPropagation();
+      if (event.shiftKey && this.applyShiftRange(checkboxId, checkbox)) {
+        return;
+      }
       checkbox.checked = !checkbox.checked;
       checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+      this.rangeAnchorId = checkboxId;
+    }
+
+    // Shift+click (design 2.1): apply the anchor's checked state to every
+    // currently visible checkbox between anchor and clicked item (both ends
+    // included). Direct `checked` writes — same semantics as toggle-all and
+    // first/last-N; one explicit updateCount() since no change event fires.
+    // Anchor missing/not visible falls back to normal toggle (caller handles).
+    applyShiftRange(clickedId, clickedCheckbox) {
+      const anchorId = this.rangeAnchorId;
+      if (!anchorId || anchorId === clickedId) {
+        return false;
+      }
+      const anchor = document.getElementById(anchorId);
+      if (!(anchor instanceof HTMLInputElement)) {
+        return false;
+      }
+      const visibleCheckboxes = Array.from(
+        this.listEl.querySelectorAll('[data-episode-item]:not([hidden]) input[type="checkbox"]'),
+      );
+      const anchorIndex = visibleCheckboxes.indexOf(anchor);
+      const clickedIndex = visibleCheckboxes.indexOf(clickedCheckbox);
+      if (anchorIndex === -1 || clickedIndex === -1) {
+        return false;
+      }
+      const [start, end] = anchorIndex <= clickedIndex ? [anchorIndex, clickedIndex] : [clickedIndex, anchorIndex];
+      for (let index = start; index <= end; index += 1) {
+        visibleCheckboxes[index].checked = anchor.checked;
+      }
+      this.updateCount();
+      return true;
     }
 
     onEpisodeListChange(event) {
@@ -354,7 +419,7 @@
         ? `<div class="preview-book-meta__desc-col">${descriptionBlock}${aliasesHtml}</div>`
         : '';
       const tagsColHtml = tags.length
-        ? `<div class="preview-book-meta__tags-col"><div class="preview-book-meta__tags">${tags.map((tag) => `<span class="preview-book-meta__tag">${escapeHtml(String(tag))}</span>`).join('')}</div></div>`
+        ? `<div class="preview-book-meta__tags-col"><div class="preview-book-meta__tags">${tags.map((tag) => `<span class="preview-book-meta__tag" data-preview-tag="${escapeHtml(String(tag))}" role="button" tabindex="0">${escapeHtml(String(tag))}</span>`).join('')}</div></div>`
         : '';
       let mainHtml = '';
       if (descColHtml && tagsColHtml) {
@@ -383,7 +448,7 @@
     onCardClick(event) {
       const target = event.target instanceof Element ? event.target : null;
       const card = target ? target.closest('.normal-book-card[data-book-key]') : null;
-      if (!card || target.closest('a')) {
+      if (!card || target.closest('a, [data-preview-tag], [data-open-local-folder], [data-update-book]')) {
         return;
       }
       const bookKey = card.dataset.bookKey;
@@ -401,7 +466,9 @@
     }
 
     getEpisodeCheckboxes() {
-      return this.listEl.querySelectorAll('input[type="checkbox"]');
+      return Array.from(this.listEl.querySelectorAll('input[type="checkbox"]')).filter(
+        (el) => !el.hidden && !el.closest('[hidden]')
+      );
     }
 
     setLoadingState(loading) {
@@ -556,9 +623,17 @@
         this.filterInput.disabled = false;
       }
 
+      this.rangeAnchorId = null;
+      const gapHints = computeEpisodeGapHints(episodes);
+      const hintsByIndex = new Map(gapHints.map((hint) => [hint.insertBeforeIndex, hint.html]));
+
       let html = '<div class="episodes-grid">';
       const descriptors = [];
       for (let index = 0; index < episodes.length; index += 1) {
+        const hintHtml = hintsByIndex.get(index);
+        if (hintHtml) {
+          html += hintHtml;
+        }
         const episode = episodes[index];
         const episodeIndex = Number.isFinite(Number(episode.idx)) ? Number(episode.idx) : index + 1;
         const rawName = String(episode.name || `Episode ${episodeIndex}`);

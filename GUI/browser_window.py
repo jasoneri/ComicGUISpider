@@ -9,7 +9,8 @@ from PySide6 import QtNetwork
 from PySide6.QtCore import QCoreApplication, Qt, QUrl, QEvent, QSize, Signal, QLoggingCategory
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
-from qfluentwidgets import InfoBar, InfoBarPosition, FluentIcon as FIF, IndeterminateProgressBar, ToolTipFilter, ToolTipPosition
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
+from qfluentwidgets import CaptionLabel, InfoBar, InfoBarPosition, FluentIcon as FIF, IndeterminateProgressBar, PrimaryPushButton, ToolTipFilter, ToolTipPosition
 from qframelesswindow import FramelessMainWindow
 from qframelesswindow.webengine import FramelessWebEngineView
 from qframelesswindow.utils import startSystemMove
@@ -20,6 +21,7 @@ from GUI.core.browser.runtime import (
 )
 from GUI.core.browser.download import BrowserDownloadController
 from GUI.core.browser.environment import build_browser_environment
+from GUI.core.browser.dedup_status import DedupStatusEntry
 from GUI.core.browser.login import BrowserLoginController
 from GUI.core.browser.page_runtime import BrowserPageRuntime
 from GUI.core.browser.profile import create_browser_window_profile
@@ -181,6 +183,9 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self.setupUi(self)
         self.zoom_mgr = ZoomManager(self)
         self.subscription = PreviewSubscriptionController(self)
+        self.dedup_status = DedupStatusEntry(self)
+        self._context_book_key = ""
+        self._context_book_meta: dict[str, dict] = {}
         # 兜底清理：不走 closeEvent 的直接析构与进程退出期（先于共享 profile 销毁 page）。
         web_page = self._web_page
         dev_tools_holder = self._dev_tools_holder
@@ -226,9 +231,30 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         if self.dev_tools is dev_tools:
             self.dev_tools = None
 
+    def _should_show_cf_challenge_tip(self) -> bool:
+        if not self.login_controller.is_active:
+            return True
+        page_title = str(self.view.title() or "")
+        combined = f"{self.windowTitle()} {page_title}".casefold()
+        cf_markers = (
+            "just a moment",
+            "cloudflare",
+            "attention required",
+            "verify you are human",
+            "安全验证",
+            "请稍候",
+            "真人验证",
+        )
+        return any(marker in combined for marker in cf_markers)
+
+    def set_login_banner_visible(self, visible: bool) -> None:
+        is_vis = bool(visible)
+        self.loginSaveBannerBar.setVisible(is_vis)
+        self.loginSaveBannerBtn.setVisible(is_vis)
+
     def showEvent(self, event):
         super(BrowserWindow, self).showEvent(event)
-        if not self.window_mode.uses_page_scan:
+        if not self.window_mode.uses_page_scan and self._should_show_cf_challenge_tip():
             CustomInfoBar.show_custom('', res.GUI.BrowserWindow_cf_challenge_tip,
                 parent=self, _type="INFORMATION", ib_pos=InfoBarPosition.BOTTOM_LEFT)
         if self._first_show:
@@ -240,6 +266,13 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
                 self.load_home()
                 if self.window_mode.uses_page_scan:
                     safe_single_shot(260, self._maybe_auto_start_tour)
+        self.dedup_status.sync()
+
+    def changeEvent(self, event):
+        super(BrowserWindow, self).changeEvent(event)
+        # 设置窗保存去重开关后回到预览窗：此刻重新同步状态位，无需等下一次预览发布。
+        if event.type() == QEvent.Type.WindowActivate:
+            self.dedup_status.sync()
 
     def setupUi(self, _window):
         super(BrowserWindow, self).setupUi(_window)
@@ -267,7 +300,7 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self.backBtn.clicked.connect(self.view.back)
         self.forwardBtn.clicked.connect(self.view.forward)
         self.refreshBtn.clicked.connect(self.reload_current_view)
-        self.ensureBtn.clicked.connect(lambda: self.ensure(self.window_mode.ensure_callback))
+        self.ensureBtn.clicked.connect(self.window_mode.on_ensure_clicked)
         self.closeBtn.clicked.connect(self.close)
         
         self._dev_tools_shortcut = QShortcut(QKeySequence(Qt.Key.Key_F12), self)
@@ -285,8 +318,43 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self.copyBtn.clicked.connect(copy_unfinished_tasks)
         self.addressEdit.setPlaceholderText("输入链接后回车")
         self.addressEdit.custSignal.connect(self._handle_address_submit)
-        self.horizontalLayout.addWidget(self.view)
-        self.view.urlChanged.connect(lambda _url: self.addressEdit.setText(_url.toString()))
+        self.webContentHost = QWidget(self)
+        self.webContentLayout = QVBoxLayout(self.webContentHost)
+        self.webContentLayout.setContentsMargins(0, 0, 0, 0)
+        self.webContentLayout.setSpacing(4)
+        self.loginSaveBannerBar = QFrame(self.webContentHost)
+        self.loginSaveBannerBar.setObjectName("loginSaveBannerBar")
+        self.loginSaveBannerBar.setStyleSheet(
+            "QFrame#loginSaveBannerBar {"
+            "background: rgba(128, 128, 128, 0.08);"
+            "border: 1px solid rgba(128, 128, 128, 0.22);"
+            "border-radius: 8px;"
+            "}"
+        )
+        banner_lay = QHBoxLayout(self.loginSaveBannerBar)
+        banner_lay.setContentsMargins(12, 6, 12, 6)
+        banner_lay.setSpacing(10)
+        banner_lay.addWidget(CaptionLabel("完成网页登录后，点击右侧保存当前站点 Cookies", self.loginSaveBannerBar))
+        banner_lay.addStretch(1)
+        self.loginSaveBannerBtn = PrimaryPushButton(FIF.SAVE, "保存 Cookies", self.loginSaveBannerBar)
+        self.loginSaveBannerBtn.setObjectName("loginSaveBannerBtn")
+        self.loginSaveBannerBtn.setFixedWidth(176)
+        self.loginSaveBannerBtn.hide()
+        self.loginSaveBannerBtn.clicked.connect(self.ensureBtn.click)
+        banner_lay.addWidget(self.loginSaveBannerBtn)
+        self.loginSaveBannerBar.hide()
+        self.webContentLayout.addWidget(self.loginSaveBannerBar)
+        self.webContentLayout.addWidget(self.view, 1)
+        self.horizontalLayout.addWidget(self.webContentHost)
+
+        def _sync_address_bar(url):
+            self.addressEdit.setText(url.toString())
+            self.addressEdit.setCursorPosition(0)
+
+        self.view.urlChanged.connect(_sync_address_bar)
+        self.addressEdit.textChanged.connect(
+            lambda _text: self.addressEdit.setCursorPosition(0) if not self.addressEdit.hasFocus() else None
+        )
         for button in (
             self.topHintBox, self.homeBtn, self.backBtn, self.forwardBtn, self.refreshBtn, self.copyBtn, self.ensureBtn,
         ):
