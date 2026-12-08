@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import sqlite3
 from collections.abc import Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -27,6 +28,7 @@ from loguru import logger as lg
 
 from utils import conf
 from utils.chore import set_author_ahead
+from utils.sql import _clear_readonly_attr, _is_readonly_error, _readonly_diagnostic
 
 _WAL_UNAVAILABLE_BASE_CODES = frozenset({
     getattr(sqlite3, "SQLITE_CANTOPEN", 14),
@@ -41,6 +43,19 @@ def _is_wal_unavailable_error(exc: sqlite3.OperationalError) -> bool:
         return (int(code) & 0xFF) in _WAL_UNAVAILABLE_BASE_CODES
     msg = str(exc).lower()
     return "unable to open database file" in msg or "disk i/o error" in msg
+
+
+def _sqlite_ro_uri(db_path: Path, *, immutable: bool = False) -> str:
+    suffix = "?mode=ro&immutable=1" if immutable else "?mode=ro"
+    return f"{db_path.resolve().as_uri()}{suffix}"
+
+
+def _has_uncheckpointed_wal(db_path: Path) -> bool:
+    wal_path = db_path.parent / f"{db_path.name}-wal"
+    try:
+        return wal_path.exists() and wal_path.stat().st_size > 0
+    except OSError:
+        return True
 
 
 def _enable_wal_mode(cursor: sqlite3.Cursor, db_path: Path) -> str:
@@ -196,29 +211,45 @@ class WebdavHistoryStore:
             return self._conn
         self.close()
         os.makedirs(str(path.parent), exist_ok=True)
-        conn = sqlite3.connect(str(path), check_same_thread=False, timeout=30.0)
-        cursor = None
-        try:
-            cursor = conn.cursor()
-            cursor.execute("PRAGMA busy_timeout=5000")
-            _enable_wal_mode(cursor, path)
-            cursor.execute("PRAGMA synchronous=NORMAL")
-            cursor.execute(_BATCHES_DDL)
-            cursor.execute(_UPLOADS_DDL)
-            cursor.execute(_MATCH_INDEX_DDL)
-            cursor.execute(_BATCH_INDEX_DDL)
-            conn.commit()
-            # 打开时把上次遗留的 running 判 aborted：崩溃/强杀不谎报完成数。
-            self._sweep(conn)
-        except BaseException:
+        for attempt in range(2):
+            conn = sqlite3.connect(str(path), check_same_thread=False, timeout=30.0)
+            cursor = None
             try:
-                if cursor is not None:
-                    cursor.close()
-            finally:
-                conn.close()
-            raise
-        self._conn, self._db_path = conn, path
-        return conn
+                cursor = conn.cursor()
+                cursor.execute("PRAGMA busy_timeout=5000")
+                _enable_wal_mode(cursor, path)
+                cursor.execute("PRAGMA synchronous=NORMAL")
+                cursor.execute(_BATCHES_DDL)
+                cursor.execute(_UPLOADS_DDL)
+                cursor.execute(_MATCH_INDEX_DDL)
+                cursor.execute(_BATCH_INDEX_DDL)
+                conn.commit()
+                cursor.close()
+                cursor = None
+                # 打开时把上次遗留的 running 判 aborted：崩溃/强杀不谎报完成数。
+                self._sweep(conn)
+            except sqlite3.OperationalError as exc:
+                try:
+                    if cursor is not None:
+                        cursor.close()
+                finally:
+                    conn.close()
+                if _is_readonly_error(exc):
+                    if attempt == 0 and _clear_readonly_attr(path):
+                        lg.warning(f"cleared stale read-only attribute on {path}; reopening writable")
+                        continue
+                    raise _readonly_diagnostic(path, exc) from exc
+                raise
+            except BaseException:
+                try:
+                    if cursor is not None:
+                        cursor.close()
+                finally:
+                    conn.close()
+                raise
+            self._conn, self._db_path = conn, path
+            return conn
+        raise sqlite3.OperationalError(f"failed to open writable database: {path}")
 
     @staticmethod
     def _sweep(conn: sqlite3.Connection) -> None:
@@ -277,46 +308,108 @@ class WebdavHistoryStore:
                 found[(book, ep or "")] = uid
         return [found.get((set_author_ahead(row["book"]), row["ep"] or "")) for row in rows]
 
+    @staticmethod
+    def _has_tables(conn: sqlite3.Connection, *names: str) -> bool:
+        placeholders = ",".join("?" * len(names))
+        rows = conn.execute(
+            f"SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ({placeholders})",
+            names,
+        ).fetchall()
+        return len(rows) == len(names)
+
+    @contextmanager
+    def _read_connection(self, *required_tables: str):
+        """Pure-read connection provider: reuses cached RW conn when current, else opens strict mode=ro."""
+        path = self.db_path
+        if self._conn is not None and self._db_path == path:
+            yield self._conn
+            return
+        if not path.exists():
+            yield None
+            return
+        conn = sqlite3.connect(_sqlite_ro_uri(path, immutable=False), uri=True, timeout=30.0)
+        try:
+            conn.execute("PRAGMA busy_timeout=5000")
+            conn.execute("PRAGMA query_only=ON")
+            conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+        except sqlite3.OperationalError as exc:
+            conn.close()
+            if not _is_wal_unavailable_error(exc) or _has_uncheckpointed_wal(path):
+                raise
+            lg.warning(
+                f"sqlite read-only WAL/SHM unavailable for {path} ({exc}); "
+                "reopening cleanly checkpointed DB with immutable=1"
+            )
+            conn = sqlite3.connect(_sqlite_ro_uri(path, immutable=True), uri=True, timeout=30.0)
+            try:
+                conn.execute("PRAGMA query_only=ON")
+                conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+            except BaseException:
+                conn.close()
+                raise
+        except BaseException:
+            conn.close()
+            raise
+        try:
+            if required_tables and not self._has_tables(conn, *required_tables):
+                yield None
+            else:
+                yield conn
+        finally:
+            conn.close()
+
     def latest_uploads(self, mode: str, keys: Iterable[tuple[str, str]]) -> dict[tuple[str, str], UploadRecord]:
         """每键 (relative_path, mode) 取 batch_id 最大的落地记录；限定 mode + state='done'。
 
         后一次的落地覆盖先前的（单表取最大，无 Union、无 superseded 生命周期）。
         """
-        conn = self._connect()
         paths = sorted({relative_path for relative_path, key_mode in keys if key_mode == mode})
         records: dict[tuple[str, str], UploadRecord] = {}
-        for chunk in _chunks(paths, _IN_CHUNK):
-            placeholders = ",".join("?" * len(chunk))
-            for row in conn.execute(_LATEST_UPLOADS.format(placeholders=placeholders), (mode, *chunk)):
-                record = UploadRecord(*row)
-                current = records.get((record.relative_path, record.mode))
-                if current is None or record.batch_id > current.batch_id:
-                    records[(record.relative_path, record.mode)] = record
+        if not paths:
+            return records
+        with self._read_connection("webdav_batches", "webdav_uploads") as conn:
+            if conn is None:
+                return records
+            for chunk in _chunks(paths, _IN_CHUNK):
+                placeholders = ",".join("?" * len(chunk))
+                for row in conn.execute(_LATEST_UPLOADS.format(placeholders=placeholders), (mode, *chunk)):
+                    record = UploadRecord(*row)
+                    current = records.get((record.relative_path, record.mode))
+                    if current is None or record.batch_id > current.batch_id:
+                        records[(record.relative_path, record.mode)] = record
         return records
 
     def latest_done_batch(self) -> BatchHeader | None:
         """最新 done 批次头（启动反馈只消费它）；没有 ⇒ None。"""
-        row = self._connect().execute(
-            f"SELECT {_BATCH_HEADER_COLUMNS} FROM webdav_batches WHERE state = 'done' ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        return BatchHeader(*row) if row else None
+        with self._read_connection("webdav_batches") as conn:
+            if conn is None:
+                return None
+            row = conn.execute(
+                f"SELECT {_BATCH_HEADER_COLUMNS} FROM webdav_batches WHERE state = 'done' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            return BatchHeader(*row) if row else None
 
     def recent_batches(self, limit: int = 50) -> list[BatchHeader]:
         """最近 limit 个批次（倒序）；flyout 限长展示，不展开失败条目。"""
-        rows = self._connect().execute(
-            f"SELECT {_BATCH_HEADER_COLUMNS} FROM webdav_batches ORDER BY id DESC LIMIT ?", (limit,)
-        ).fetchall()
-        return [BatchHeader(*row) for row in rows]
+        with self._read_connection("webdav_batches") as conn:
+            if conn is None:
+                return []
+            rows = conn.execute(
+                f"SELECT {_BATCH_HEADER_COLUMNS} FROM webdav_batches ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [BatchHeader(*row) for row in rows]
 
     def batches_with_items(self, limit: int = 50) -> list[BatchView]:
         """最近 limit 个批次（倒序）+ 各批条目行：两次查询，排序与定位全在 SQL 侧。
 
         Python 只按 batch_id 归组，不做逐批往返；读取侧不截断（限长是视图保护）。
         """
-        conn = self._connect()
-        headers = [BatchHeader(*row) for row in conn.execute(
-            f"SELECT {_BATCH_HEADER_COLUMNS} FROM webdav_batches ORDER BY id DESC LIMIT ?", (limit,))]
-        grouped: dict[int, list[UploadRecord]] = {}
-        for row in conn.execute(_BATCH_ITEMS, (limit,)):
-            grouped.setdefault(row[0], []).append(UploadRecord(*row))
-        return [BatchView(header, tuple(grouped.get(header.id, ()))) for header in headers]
+        with self._read_connection("webdav_batches", "webdav_uploads") as conn:
+            if conn is None:
+                return []
+            headers = [BatchHeader(*row) for row in conn.execute(
+                f"SELECT {_BATCH_HEADER_COLUMNS} FROM webdav_batches ORDER BY id DESC LIMIT ?", (limit,))]
+            grouped: dict[int, list[UploadRecord]] = {}
+            for row in conn.execute(_BATCH_ITEMS, (limit,)):
+                grouped.setdefault(row[0], []).append(UploadRecord(*row))
+            return [BatchView(header, tuple(grouped.get(header.id, ()))) for header in headers]

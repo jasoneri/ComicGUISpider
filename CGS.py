@@ -175,13 +175,39 @@ class ServerForegroundClaim:
         notify_server_foreground("/foreground/leave", endpoint=endpoint)
 
 
+def _warn_if_low_integrity(logger=None, *, conf_dir_path=None) -> str | None:
+    from utils.sql import WIN_MEDIUM_INTEGRITY_RID, get_windows_integrity_level
+
+    level = get_windows_integrity_level()
+    if level is None or level >= WIN_MEDIUM_INTEGRITY_RID:
+        return None
+    resolved_conf_dir = conf_dir_path
+    if resolved_conf_dir is None:
+        from utils import conf_dir as default_conf_dir
+
+        resolved_conf_dir = default_conf_dir
+    msg = (
+        f"[CGS Warning] Process running at Windows Low Integrity (IL=0x{level:04x}); "
+        f"launcher={sys.executable}, conf_dir={resolved_conf_dir}. "
+        "The launcher likely inherited Mandatory Label\\Low Mandatory Level from a sandboxed "
+        "workspace, causing QStandardPaths AppData\\LocalLow config redirection and "
+        "SQLITE_READONLY failures on Medium-integrity external folders. "
+        "Launch from a Medium-integrity Python or reset integrity level via "
+        "`icacls <dir_or_exe> /setintegritylevel M`."
+    )
+    if logger is not None:
+        logger.error(msg)
+    EXCEPTION_ROUTER._write_stderr(msg + "\n")
+    return msg
+
+
 def _run_gui_app(SpiderGUI) -> bool:
     from GUI.core.exception_feedback import (
         GuiExceptionCoordinator,
         GuiExceptionFeedbackDispatcher,
         SpiderGuiExceptionPresenter,
     )
-    from utils import conf
+    from utils import conf, conf_dir
     from utils.i18n import install_qt_translators, t
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
@@ -193,6 +219,7 @@ def _run_gui_app(SpiderGUI) -> bool:
     app.setStyle("Fusion")
     app.setPalette(app.style().standardPalette())
     ui = SpiderGUI()
+    _warn_if_low_integrity(ui.log, conf_dir_path=conf_dir)
     feedback_dispatcher = GuiExceptionFeedbackDispatcher(app)
     exception_coordinator = GuiExceptionCoordinator(
         logger=ui.log,

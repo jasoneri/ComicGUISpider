@@ -340,7 +340,7 @@ Click Rescan at top-right if changed externally</translation>
 4) effect by ascii2d as shown</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="621"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="625"/>
         <source>1、打开下方的日志文件，查阅看有没开发者定义了的错误提示，或者是重试能解决的网络问题如 ReadTimeout</source>
         <translation>1. Check log file for developer-defined errors or retryable network issues</translation>
     </message>
@@ -355,12 +355,12 @@ Click Rescan at top-right if changed externally</translation>
         <translation>2. If encountering issues, check the &lt;a href='https://cgs.101114105.xyz/en/faq/'&gt;📖FAQ/Extra Notes&lt;/a&gt; document before seeking help.</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="622"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="626"/>
         <source>2、第1步非网络问题的话，重启(retry)程序 &gt; 更改配置 &gt; 日志等级设为`DEBUG` &gt; 重复引发出错的步骤</source>
         <translation>2. For non-network issues: Restart &gt; Adjust config &gt; Set log level to DEBUG &gt; Reproduce error</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="623"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="627"/>
         <source>3、第2步得出的日志同一种错误一直重复的话，请到群反映或提issue</source>
         <translation>3. If same error persists, submit issue</translation>
     </message>
@@ -371,7 +371,7 @@ Click Rescan at top-right if changed externally</translation>
         <translation>&lt;a href="%s"&gt;Release page&lt;/a&gt; domains %s inaccessible&lt;br&gt;Refer to &lt;a href="https://cgs.101114105.xyz/en/faq/extra"&gt;📒Extra Notes&lt;/a&gt; for [%s] resolution</translation>
     </message>
     <message>
-        <location filename="../../utils/website/core/__init__.py" line="743"/>
+        <location filename="../../utils/website/core/__init__.py" line="745"/>
         <source>&lt;a href="%s"&gt;发布页&lt;/a&gt;访问失效，&lt;br&gt;参考&lt;a href="https://cgs.101114105.xyz/faq/extra"&gt;📒域名相关&lt;/a&gt;处理[%s]</source>
         <translation>&lt;a href="%s"&gt;Release page&lt;/a&gt; inaccessible&lt;br&gt;Refer to &lt;a href="https://cgs.101114105.xyz/en/faq/extra"&gt;📒Extra Notes&lt;/a&gt; for [%s] resolution</translation>
     </message>
@@ -551,22 +551,22 @@ Including fields:
         <translation>wnacg CN source may be slow/unstable. Common network errors [Errno 11001 10054 10060]/`ReadTimeout`:&lt;br&gt;Restart usually resolves. If persistent after multiple attempts, contact group/submit issue.</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="610"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="614"/>
         <source>~~~…(￣┰￣*)………后台异常退出，最后捕捉的异常信息为&lt;br&gt;%s</source>
         <translation>~~~…(￣┰￣*)………Backend exited with error:&lt;br&gt;%s</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="626"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="630"/>
         <source>~~~…(￣┰￣*)………后台挂了，排错操作指引如下</source>
         <translation>~~~…(￣┰￣*)………Backend process crashed - troubleshooting:</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="615"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="619"/>
         <source>~~~…(￣┰￣*)………后台正常退出没有产生图片任务，请自行检查输入</source>
         <translation>~~~…(￣┰￣*)………Backend exited normally without image tasks - check inputs</translation>
     </message>
     <message>
-        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="601"/>
+        <location filename="../../ComicSpider/spiders/basecomicspider.py" line="605"/>
         <source>~~~后台已下载[%s]张图片 ヾ(￣▽￣ )~~</source>
         <translation>~~~Backend downloaded [%s] images ヾ(￣▽￣ )~~</translation>
     </message>
@@ -1072,7 +1072,7 @@ Including fields:
         <translation>Just now</translation>
     </message>
     <message>
-        <location filename="../../CGS.py" line="209"/>
+        <location filename="../../CGS.py" line="236"/>
         <location filename="../../GUI/gui.py" line="1308"/>
         <source>刚才操作导致 GUI 发生异常, 详细查阅 GUI 日志</source>
         <translation>Last operation caused GUI exception - check GUI logs for details</translation>

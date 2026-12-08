@@ -223,25 +223,34 @@ def analyzeSeries(books, min_freq=2, prior=None):
 
 # 系列词表缓存：analyzeSeries 挖掘结果落盘，跨会话复用并持续积累（自进化）。
 _series_vocab_file = conf.sv_path.joinpath("web_handle/rv_vocab.json")
+_import_time_series_vocab_file = _series_vocab_file
 
 
-def mineSeries(books, min_freq=2) -> dict:
+def _resolve_series_vocab_file(sv_path: pathlib.Path | None = None) -> pathlib.Path:
+    if _series_vocab_file != _import_time_series_vocab_file:
+        return pathlib.Path(_series_vocab_file)
+    root = pathlib.Path(sv_path) if sv_path is not None else pathlib.Path(conf.sv_path)
+    return root.joinpath("web_handle/rv_vocab.json")
+
+
+def mineSeries(books, min_freq=2, *, sv_path: pathlib.Path | None = None) -> dict:
     """analyzeSeries + 词表缓存合并落盘，返回 {原名: 系列名或 None}。
 
     缓存损坏/缺失按无缓存处理（词表是可再生的派生数据）。
     """
     import json
+    vocab_file = _resolve_series_vocab_file(sv_path)
     cached = {}
-    if _series_vocab_file.exists():
+    if vocab_file.exists():
         # 缓存是可再生的派生数据，损坏按无缓存处理（下次挖掘重写）。
         try:
-            cached = json.loads(_series_vocab_file.read_text(encoding='utf-8'))
+            cached = json.loads(vocab_file.read_text(encoding='utf-8'))
         except json.JSONDecodeError:
             cached = {}
     series_map, known = analyzeSeries(books, min_freq=min_freq, prior=cached)
     if known != cached:
-        _series_vocab_file.parent.mkdir(parents=True, exist_ok=True)
-        _series_vocab_file.write_text(
+        vocab_file.parent.mkdir(parents=True, exist_ok=True)
+        vocab_file.write_text(
             json.dumps(known, ensure_ascii=False, sort_keys=True), encoding='utf-8')
     return series_map
 
@@ -599,8 +608,11 @@ class Handler:
                     strip_uuid(self.strategy.get_episode_name(entry)), None)
 
     def _list_entries(self, root: pathlib.Path) -> list[DirEntryInfo]:
-        with os.scandir(root) as entries:
-            return [DirEntryInfo(entry.name, entry.is_dir(), entry.is_file()) for entry in entries]
+        try:
+            with os.scandir(root) as entries:
+                return [DirEntryInfo(entry.name, entry.is_dir(), entry.is_file()) for entry in entries]
+        except FileNotFoundError:
+            return []
 
     def read_library(self) -> list:
         """episodes 表的纯 sqlite 书库读取（R-4）：零文件系统访问。
@@ -681,7 +693,7 @@ class Handler:
             context=context,
             books=books,
             artist_map={book.name: book.artist for book in books.values() if book.artist},
-            series_map=mineSeries(list(books.keys())) if books else {},
+            series_map=mineSeries(list(books.keys()), sv_path=context.root) if books else {},
             meta_map=meta_index,
         )
 

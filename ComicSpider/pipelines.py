@@ -250,7 +250,7 @@ class ComicPipeline(ImagesPipeline):
         taskid = item.get('uuid_md5')
         page = self.page_naming(taskid, item.get('page'), info)
         spider = self.spiderinfo.spider
-        basepath: pathlib.Path = spider.settings.get('SV_PATH')
+        basepath = pathlib.Path(spider.settings.get('SV_PATH') or conf.sv_path)
         path = self.file_folder(basepath, section, spider, title, item)
         fin = str(guard_file_path(path, page))
         return fin
@@ -278,6 +278,7 @@ class ComicPipeline(ImagesPipeline):
                 else guard_folder_path(basepath, *sub_segments, title)
             )
         
+        basepath = pathlib.Path(basepath)
         os.makedirs(path, exist_ok=True)
         # init .cgsRule
         CgsRuleMgr.create(basepath, conf.downloaded_handle)
@@ -827,10 +828,12 @@ class CurlComicPipeline(ComicPipeline):
         if proxy_policy == "proxy":
             if not conf.proxies:
                 raise RuntimeError(f"{type(self).__name__} requires conf.proxies when proxy mode is enabled")
-            return f"http://{conf.proxies[0]}"
+            first_proxy = str(conf.proxies[0]).strip()
+            return first_proxy if "://" in first_proxy else f"http://{first_proxy}"
         if proxy_policy == "follow_conf":
             if conf.proxies:
-                return f"http://{conf.proxies[0]}"
+                first_proxy = str(conf.proxies[0]).strip()
+                return first_proxy if "://" in first_proxy else f"http://{first_proxy}"
             return None
         raise ValueError(
             f"{type(self).__name__} unsupported curl_image_proxy_policy={proxy_policy!r}; "

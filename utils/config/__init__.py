@@ -4,6 +4,7 @@ import os
 import pickle
 import pathlib as p
 import typing as t
+from collections.abc import Mapping
 from dataclasses import dataclass, asdict, field
 
 import yaml
@@ -38,6 +39,16 @@ WEBDAV_DEFAULT_CONF = {
     "concurrency": 4,
     "use_proxy": False,
 }
+
+
+def _materialize_yaml_value(value):
+    if isinstance(value, Mapping):
+        return {k: _materialize_yaml_value(v) for k, v in value.items()}
+    if isinstance(value, tuple):
+        return [_materialize_yaml_value(v) for v in value]
+    if isinstance(value, list):
+        return [_materialize_yaml_value(v) for v in value]
+    return value
 
 
 def yaml_update(_f, dic):
@@ -223,26 +234,55 @@ class Conf(BaseConf):
             os.replace(self.file, corrupt_bak)
             atomic_write_text(self.file, sample_text)
             yml_config = yaml.safe_load(sample_text) or {}
+        # Initialize dataclass default_factory fields explicitly because Conf.__init__ bypasses dataclass.__init__.
+        self.proxies = []
+        self.custom_map = {}
+        self.completer = {}
+
         yml_config['lang'] = yml_config.get('lang', get_language())
         for k, v in yml_config.items():
             # 跳过cookie相关字段，由ConfCookie处理
-            if k != "cookies":
-                setattr(self, k, v or getattr(self, k, None))
+            if k == "cookies":
+                continue
+            if k == "proxies":
+                setattr(self, k, list(v) if isinstance(v, (list, tuple)) else [])
+            elif k in ("custom_map", "completer"):
+                setattr(self, k, _materialize_yaml_value(v) if isinstance(v, Mapping) else {})
+            elif v is None or (isinstance(v, str) and not v.strip() and k in ("sv_path", "lang", "log_level", "downloaded_handle", "clip_db")):
+                setattr(self, k, getattr(self, k, None))
+            else:
+                setattr(self, k, v)
         if self.pypi_source == 0 and self.lang == "zh_CN":
             setattr(self, "pypi_source", yml_config.get("pypi_source", 1))
+        if not str(getattr(self, "sv_path", "") or "").strip():
+            self.sv_path = curr_os.default_sv_path
         for _ in ("sv_path", "clip_db", "rv_script", "bg_path", "ags_file"):
             setattr(self, _, p.Path(getattr(self, _)))
-        self.completer = getattr(self, 'completer', DEFAULT_COMPLETER)
+        if not self.completer:
+            self.completer = _materialize_yaml_value(DEFAULT_COMPLETER)
+        elif isinstance(self.completer, Mapping) and not isinstance(self.completer, dict):
+            self.completer = _materialize_yaml_value(self.completer)
         self.cookies = ConfCookie()
 
     def update(self, **kwargs):
         def path_like_handle(_p):
             return str(_p) if isinstance(_p, p.Path) else _p
         for k, v in kwargs.items():
-            setattr(self, k, p.Path(v) if k in ("sv_path","rv_script","bg_path", "ags_file") else v)
+            if k == "sv_path":
+                raw_sv = str(v or "").strip()
+                setattr(self, k, p.Path(raw_sv) if raw_sv else p.Path(curr_os.default_sv_path))
+            elif k in ("rv_script", "bg_path", "ags_file"):
+                setattr(self, k, p.Path(v))
+            elif k in ("completer", "custom_map") and isinstance(v, Mapping):
+                setattr(self, k, _materialize_yaml_value(v))
+            else:
+                setattr(self, k, v)
         props = asdict(self)
         for _ in ("sv_path", "clip_db", "rv_script", "bg_path", "ags_file"):
             props[_] = path_like_handle(props[_])
+        for _ in ("completer", "custom_map"):
+            if isinstance(props.get(_), Mapping):
+                props[_] = _materialize_yaml_value(props[_])
         self.chain_rv()
         yaml_update(self.file, props)
 

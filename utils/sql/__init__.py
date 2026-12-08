@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import stat
+import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +23,109 @@ _WAL_UNAVAILABLE_BASE_CODES = frozenset({
     getattr(sqlite3, "SQLITE_IOERR", 10),
     getattr(sqlite3, "SQLITE_PROTOCOL", 15),
 })
+_READONLY_BASE_CODE = getattr(sqlite3, "SQLITE_READONLY", 8)
+WIN_MEDIUM_INTEGRITY_RID = 0x2000
+
+
+def get_windows_integrity_level() -> int | None:
+    """Return current process Windows Mandatory Integrity Level RID (e.g. 0x1000 Low, 0x2000 Medium)."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    TOKEN_QUERY = 0x0008
+    TOKEN_INTEGRITY_LEVEL = 25
+    ERROR_INSUFFICIENT_BUFFER = 122
+
+    class SID_AND_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [
+            ("Sid", ctypes.c_void_p),
+            ("Attributes", wintypes.DWORD),
+        ]
+
+    class TOKEN_MANDATORY_LABEL(ctypes.Structure):
+        _fields_ = [
+            ("Label", SID_AND_ATTRIBUTES),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+
+    kernel32.GetCurrentProcess.argtypes = []
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    advapi32.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi32.OpenProcessToken.restype = wintypes.BOOL
+    advapi32.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi32.GetTokenInformation.restype = wintypes.BOOL
+    advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+    advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+    advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    advapi32.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
+
+    token = wintypes.HANDLE()
+    try:
+        if not advapi32.OpenProcessToken(
+            kernel32.GetCurrentProcess(),
+            TOKEN_QUERY,
+            ctypes.byref(token),
+        ):
+            return None
+        needed = wintypes.DWORD(0)
+        ok = advapi32.GetTokenInformation(
+            token,
+            TOKEN_INTEGRITY_LEVEL,
+            None,
+            0,
+            ctypes.byref(needed),
+        )
+        if not ok and ctypes.get_last_error() != ERROR_INSUFFICIENT_BUFFER:
+            return None
+        if needed.value == 0:
+            return None
+        buf = ctypes.create_string_buffer(needed.value)
+        if not advapi32.GetTokenInformation(
+            token,
+            TOKEN_INTEGRITY_LEVEL,
+            buf,
+            needed.value,
+            ctypes.byref(needed),
+        ):
+            return None
+        tml = ctypes.cast(buf, ctypes.POINTER(TOKEN_MANDATORY_LABEL)).contents
+        sid = tml.Label.Sid
+        if not sid:
+            return None
+        count_ptr = advapi32.GetSidSubAuthorityCount(sid)
+        if not count_ptr or count_ptr.contents.value == 0:
+            return None
+        rid_ptr = advapi32.GetSidSubAuthority(sid, count_ptr.contents.value - 1)
+        if not rid_ptr:
+            return None
+        return int(rid_ptr.contents.value)
+    except (OSError, ValueError, AttributeError, ctypes.ArgumentError):
+        return None
+    finally:
+        if token.value:
+            kernel32.CloseHandle(token)
+
+
+def is_windows_low_integrity() -> bool:
+    level = get_windows_integrity_level()
+    return level is not None and level < WIN_MEDIUM_INTEGRITY_RID
 
 
 def _is_wal_unavailable_error(exc: sqlite3.OperationalError) -> bool:
@@ -29,6 +134,70 @@ def _is_wal_unavailable_error(exc: sqlite3.OperationalError) -> bool:
         return (int(code) & 0xFF) in _WAL_UNAVAILABLE_BASE_CODES
     msg = str(exc).lower()
     return "unable to open database file" in msg or "disk i/o error" in msg
+
+
+def _is_readonly_error(exc: sqlite3.OperationalError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code is not None:
+        return (int(code) & 0xFF) == _READONLY_BASE_CODE
+    return "readonly" in str(exc).lower()
+
+
+def _clear_readonly_attr(db_path: Path) -> bool:
+    """Clear stale read-only file attribute on db/wal/shm when parent dir is writable."""
+    if not os.access(str(db_path.parent), os.W_OK):
+        return False
+    cleared = False
+    for target in (
+        db_path,
+        db_path.parent / f"{db_path.name}-wal",
+        db_path.parent / f"{db_path.name}-shm",
+    ):
+        try:
+            if not target.exists():
+                continue
+            mode = target.stat().st_mode
+            if not (mode & stat.S_IWRITE):
+                os.chmod(target, mode | stat.S_IWRITE)
+                cleared = True
+        except OSError as exc:
+            lg.warning(f"failed clearing read-only attribute on {target}: {exc}")
+    return cleared
+
+
+def _probe_writable(conn: sqlite3.Connection, cursor: sqlite3.Cursor, table_name: str) -> None:
+    """Verify connection is genuinely writable (SQLite silently downgrades RW opens to RO on Windows)."""
+    try:
+        cursor.execute(f"DELETE FROM `{table_name}` WHERE 0")
+    finally:
+        if conn.in_transaction:
+            conn.rollback()
+
+
+def _readonly_diagnostic(db_path: Path, exc: sqlite3.OperationalError) -> sqlite3.OperationalError:
+    error_name = getattr(exc, "sqlite_errorname", None)
+    error_tag = f" [{error_name}]" if error_name else ""
+    level = get_windows_integrity_level()
+    if level is not None and level < WIN_MEDIUM_INTEGRITY_RID:
+        msg = (
+            f"attempt to write a readonly database{error_tag}: {db_path} "
+            f"(process is running at Windows Low Integrity (0x{level:04x}) and cannot write "
+            f"Medium-integrity path; launcher {sys.executable} likely inherited "
+            f"Mandatory Label\\Low Mandatory Level from a sandboxed workspace; "
+            f"launch from a Medium-integrity Python or reset integrity level via "
+            f"`icacls <dir_or_exe> /setintegritylevel M`)"
+        )
+    else:
+        msg = (
+            f"attempt to write a readonly database{error_tag}: {db_path} "
+            f"(check write permissions on {db_path.parent})"
+        )
+    err = sqlite3.OperationalError(msg)
+    if hasattr(exc, "sqlite_errorcode"):
+        err.sqlite_errorcode = exc.sqlite_errorcode
+    if hasattr(exc, "sqlite_errorname"):
+        err.sqlite_errorname = exc.sqlite_errorname
+    return err
 
 
 def _enable_wal_mode(cursor: sqlite3.Cursor, db_path: Path) -> str:
@@ -83,42 +252,57 @@ def _open_entry(entry: dict) -> None:
     db_path: Path = entry["db"]
     table: str = entry["table"]
     os.makedirs(str(db_path.parent), exist_ok=True)
-    conn = sqlite3.connect(str(db_path), check_same_thread=False, timeout=30.0)
-    cursor = None
-    try:
-        cursor = conn.cursor()
-        cursor.execute("PRAGMA busy_timeout=5000")
-        _enable_wal_mode(cursor, db_path)
-        cursor.execute("PRAGMA synchronous=NORMAL")
-        cursor.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-            (table,),
-        )
-        if cursor.fetchone() is None:
-            cursor.execute(
-                f"""CREATE TABLE IF NOT EXISTS `{table}` (
-                    `id` INTEGER PRIMARY KEY AUTOINCREMENT,
-                    `identity_md5` TEXT NOT NULL UNIQUE,
-                    `pages_count` INTEGER NOT NULL DEFAULT 0
-                );"""
-            )
-            conn.commit()
-        else:
-            cursor.execute(f"PRAGMA table_info(`{table}`)")
-            cols = {row[1] for row in cursor.fetchall()}
-            if "pages_count" not in cols:
-                cursor.execute(f"ALTER TABLE `{table}` ADD COLUMN `pages_count` INTEGER NOT NULL DEFAULT 0")
-                conn.commit()
-        entry["data_version"] = _read_data_version(cursor)
-    except BaseException:
+    for attempt in range(2):
+        conn = sqlite3.connect(str(db_path), check_same_thread=False, timeout=30.0)
+        cursor = None
         try:
-            if cursor is not None:
-                cursor.close()
-        finally:
-            conn.close()
-        raise
-    entry["conn"] = conn
-    entry["cursor"] = cursor
+            cursor = conn.cursor()
+            cursor.execute("PRAGMA busy_timeout=5000")
+            _enable_wal_mode(cursor, db_path)
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+                (table,),
+            )
+            if cursor.fetchone() is None:
+                cursor.execute(
+                    f"""CREATE TABLE IF NOT EXISTS `{table}` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+                        `identity_md5` TEXT NOT NULL UNIQUE,
+                        `pages_count` INTEGER NOT NULL DEFAULT 0
+                    );"""
+                )
+                conn.commit()
+            else:
+                cursor.execute(f"PRAGMA table_info(`{table}`)")
+                cols = {row[1] for row in cursor.fetchall()}
+                if "pages_count" not in cols:
+                    cursor.execute(f"ALTER TABLE `{table}` ADD COLUMN `pages_count` INTEGER NOT NULL DEFAULT 0")
+                    conn.commit()
+            _probe_writable(conn, cursor, table)
+            entry["data_version"] = _read_data_version(cursor)
+        except sqlite3.OperationalError as exc:
+            try:
+                if cursor is not None:
+                    cursor.close()
+            finally:
+                conn.close()
+            if _is_readonly_error(exc):
+                if attempt == 0 and _clear_readonly_attr(db_path):
+                    lg.warning(f"cleared stale read-only attribute on {db_path}; reopening writable")
+                    continue
+                raise _readonly_diagnostic(db_path, exc) from exc
+            raise
+        except BaseException:
+            try:
+                if cursor is not None:
+                    cursor.close()
+            finally:
+                conn.close()
+            raise
+        entry["conn"] = conn
+        entry["cursor"] = cursor
+        return
 
 
 def _read_data_version(cursor) -> int:
@@ -256,7 +440,7 @@ class SqlrV:
     init_flag = False
 
     def __init__(self, ero=0, *, read_only: bool = False, db_path: Path | str | None = None):
-        self.db = Path(db_path) if db_path is not None else conf.sv_path.joinpath("rV.db")
+        self.db = Path(db_path) if db_path is not None else Path(conf.sv_path).joinpath("rV.db")
         self.read_only = bool(read_only)
         self.init_flag = not self.db.exists()
         self.written_meta = set()
@@ -303,18 +487,29 @@ class SqlrV:
             self._enter_read_only(db_path)
             return self
         os.makedirs(str(db_path.parent), exist_ok=True)
-        self.init_flag = not db_path.exists()
-        self.conn = sqlite3.connect(str(db_path), timeout=30.0)
-        try:
-            self.cursor = self.conn.cursor()
-            self.cursor.execute("PRAGMA busy_timeout=5000")
-            _enable_wal_mode(self.cursor, db_path)
-            if self.init_flag or not self.table_exists():
-                self.create()
-            self._migrate()
-        except BaseException:
-            self.close()
-            raise
+        for attempt in range(2):
+            self.init_flag = not db_path.exists()
+            self.conn = sqlite3.connect(str(db_path), timeout=30.0)
+            try:
+                self.cursor = self.conn.cursor()
+                self.cursor.execute("PRAGMA busy_timeout=5000")
+                _enable_wal_mode(self.cursor, db_path)
+                if self.init_flag or not self.table_exists():
+                    self.create()
+                self._migrate()
+                _probe_writable(self.conn, self.cursor, self.meta_tb)
+            except sqlite3.OperationalError as exc:
+                self.close()
+                if _is_readonly_error(exc):
+                    if attempt == 0 and _clear_readonly_attr(db_path):
+                        lg.warning(f"cleared stale read-only attribute on {db_path}; reopening writable")
+                        continue
+                    raise _readonly_diagnostic(db_path, exc) from exc
+                raise
+            except BaseException:
+                self.close()
+                raise
+            return self
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
@@ -387,8 +582,13 @@ class SqlrV:
             self.cursor.execute(f"ALTER TABLE `{self.eps_tb}` ADD COLUMN `relative_path` TEXT")
             self.conn.commit()
 
+    def _require_writable(self) -> None:
+        if self.read_only:
+            raise sqlite3.OperationalError(f"SqlrV is read-only and cannot write: {self.db}")
+
     def write_meta(self, **sql_kw):
         """严格对应 self.meta_tb 表字段名的参数"""
+        self._require_writable()
         book_name = sql_kw.get('book')
         if not book_name:
             raise ValueError("book_name is required")
@@ -396,7 +596,9 @@ class SqlrV:
         book_md5 = md5(book_name)
         if book_md5 in self.written_meta:
             return
-        tags_str = ','.join(sql_kw.get('tags') or []) or None
+        raw_tags = sql_kw.get('tags') or []
+        tags_str = ','.join(str(tag) for tag in raw_tags) if not isinstance(raw_tags, str) else raw_tags
+        tags_str = tags_str or None
         
         sql = f'''INSERT OR REPLACE INTO {self.meta_tb}
                   (md5, book, artist, source, preview_url, public_date, tags, pages, btype, ero)
@@ -409,6 +611,7 @@ class SqlrV:
         self.written_meta.add(book_md5)
 
     def write_episode(self, book: str, ep: str = None, exist: int = 1, relative_path: str = None):
+        self._require_writable()
         sql = f'''INSERT INTO {self.eps_tb} (book, ep, exist, rv_handle, ero, relative_path)
                   VALUES (?, ?, ?, ?, ?, ?)
                   ON CONFLICT(book, ep) DO UPDATE SET
@@ -424,6 +627,7 @@ class SqlrV:
 
         relative_path 可省（下载侧写库不持有该值）；省略时保留库里已有值。
         """
+        self._require_writable()
         normalized_episodes = [
             (row[0], row[1] or '', row[2], row[3], row[4], row[5] if len(row) > 5 else None)
             for row in episodes
@@ -492,11 +696,13 @@ class SqlrV:
         return self.cursor.fetchall()
 
     def delete_episodes(self, book: str):
+        self._require_writable()
         sql = f'''DELETE FROM {self.eps_tb} WHERE book = ?;'''
         self.cursor.execute(sql, (book,))
         self.conn.commit()
 
     def reset_exist(self):
+        self._require_writable()
         if self.ero is not None:
             sql = f'''UPDATE {self.eps_tb} SET exist = 0 WHERE ero = ?;'''
             self.cursor.execute(sql, (self.ero,))

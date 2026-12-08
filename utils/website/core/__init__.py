@@ -37,7 +37,9 @@ def build_proxy_transport(proxy_policy, proxies, is_async=True, **transport_kw):
     retries = transport_kw.pop("retries", 0)
     if proxy_policy == "direct" or not proxies:
         return cls(retries=retries, **transport_kw), False
-    return cls(proxy=f"http://{proxies[0]}", retries=retries + 1, **transport_kw), False
+    first_proxy = str(proxies[0]).strip()
+    proxy_url = first_proxy if "://" in first_proxy else f"http://{first_proxy}"
+    return cls(proxy=proxy_url, retries=retries + 1, **transport_kw), False
 
 class Cache:
     def __init__(self, cache_f):
@@ -762,11 +764,15 @@ class DomainUtils(Utils):
         def _():
             try:
                 asyncio.get_running_loop()
-                import concurrent.futures
-                with concurrent.futures.ThreadPoolExecutor() as executor:
-                    return executor.submit(cls._get_domain_thread).result()
             except RuntimeError:
-                return cls._get_domain_thread()
+                has_running_loop = False
+            else:
+                has_running_loop = True
+            if has_running_loop:
+                import concurrent.futures
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                    return executor.submit(cls._get_domain_thread).result()
+            return cls._get_domain_thread()
 
         cached = cls.peek_cached_domain()
         if cached:
@@ -792,7 +798,12 @@ class DomainUtils(Utils):
                     raise ConnectionError(f"无法获取 {cls.name} domain，方法均失效了，需要查看")
             return domain
 
-        return asyncio.run(_resolve())
+        coro = _resolve()
+        try:
+            return asyncio.run(coro)
+        except BaseException:
+            coro.close()
+            raise
 
     @classmethod
     async def test_aviable_domain(cls, domain):

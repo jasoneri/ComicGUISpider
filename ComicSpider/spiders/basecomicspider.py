@@ -462,17 +462,21 @@ class BaseComicSpider(scrapy.Spider):
 
         spider.record_sql = SqlRecorder()
         spider.rv_sql = SqlrV(1 if spider.name in spider.settings.get('SPECIAL') else 0).connect()
-        spider.provider_descriptor = resolve_provider_descriptor_by_spider(spider.name)
-        spider.spider_site_runtime = create_spider_site_runtime(spider.name, conf_state=conf)
-        spider.mr = MetaRecorder(conf)
+        try:
+            spider.provider_descriptor = resolve_provider_descriptor_by_spider(spider.name)
+            spider.spider_site_runtime = create_spider_site_runtime(spider.name, conf_state=conf)
+            spider.mr = MetaRecorder(conf)
 
-        if job:
-            spider.current_job = job
-            spider._job_id = job.job_id
-            spider._bind_runtime_context(job)
-            spider.job_context = create_job_context(job, spider.record_sql, spider.rv_sql, spider.mr)
-            spider.tasks = spider.job_context.tasks
-            spider.tasks_path = spider.job_context.tasks_path
+            if job:
+                spider.current_job = job
+                spider._job_id = job.job_id
+                spider._bind_runtime_context(job)
+                spider.job_context = create_job_context(job, spider.record_sql, spider.rv_sql, spider.mr)
+                spider.tasks = spider.job_context.tasks
+                spider.tasks_path = spider.job_context.tasks_path
+        except BaseException:
+            spider.rv_sql.close()
+            raise
 
         return spider
 
