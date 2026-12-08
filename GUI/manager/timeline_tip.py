@@ -1,17 +1,15 @@
 from __future__ import annotations
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 
 import httpx
 from PySide6.QtCore import QEvent, QObject, QRect, QUrl
 from PySide6.QtGui import QGuiApplication
-from qfluentwidgets import InfoBarPosition, ToolButton, TransparentPushButton
+from qfluentwidgets import InfoBarIcon, InfoBarPosition, ToolButton, TransparentPushButton
 
 from GUI.core.anim import PopupAnimator
-from GUI.uic.qfluent.components import CustomInfoBar
+from GUI.core import notify
 from GUI.uic.qfluent.components.icons import CgsIcon
 from utils import conf_dir, get_httpx_verify
 from variables import CGS_TIMELINE_API
@@ -154,18 +152,22 @@ class TimelineTipManager:
             link_button.clicked.connect(lambda: self.open_timeline(timeline_tip.link_url))
             link_button.clicked.connect(lambda: self.mark_read(timeline_tip.event_id))
             widgets.append(link_button)
-        # 「查看」语义恒定，图标足以表意（CGS009：icon-only 不叠 tip）
+        # 「查看」语义恒定，图标足以表意（icon-only 不叠 tip）
         view_button = ToolButton(CgsIcon.NOTICE_TIMELINE)
         widgets.append(view_button)
-        info_bar = CustomInfoBar.show_custom(
+        info_bar = notify.show(
+            "info",
             title="",
             content=timeline_tip.tip,
             parent=self.gui.showArea,
-            _type="INFORMATION",
-            ib_pos=InfoBarPosition.TOP_RIGHT,
+            position=InfoBarPosition.TOP_RIGHT,
             duration=-1,
             widgets=widgets,
+            icon=InfoBarIcon.INFORMATION,
         )
+        if info_bar is None:
+            # 静默模式下出口不构建弹层：无条可挂交互与已读回调，下次触发重评。
+            return
         _InfoBarClickToClose(info_bar, self.gui)
         view_button.clicked.connect(lambda: self.open_timeline(timeline_tip.timeline_url))
         view_button.clicked.connect(lambda: self.mark_read(timeline_tip.event_id))

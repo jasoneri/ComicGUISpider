@@ -2,7 +2,9 @@ from urllib.parse import urlsplit
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QCompleter, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, FluentIcon as FIF, InfoBar, InfoBarPosition, LineEdit, PasswordLineEdit, PrimaryToolButton, PushButton, TransparentToggleToolButton
+from qfluentwidgets import BodyLabel, FluentIcon as FIF, InfoBarPosition, LineEdit, PasswordLineEdit, PrimaryToolButton, PushButton, TransparentToggleToolButton
+
+from GUI.core import notify
 
 from utils.config.qc import cgs_cfg
 from GUI.uic.qfluent.components import BusyRingHost
@@ -124,11 +126,11 @@ class WebdavSettings(QWidget):
         try:
             config = self.validated_draft()
         except ValueError as exc:
-            InfoBar.error(title='', content=str(exc), position=InfoBarPosition.TOP, duration=5000, parent=self.window())
+            notify.show("error", title='', content=str(exc), position=InfoBarPosition.TOP, duration=5000, parent=self.window())
             return
         self.saved_config = cgs_cfg.webdav.set(config)
         self._refresh_endpoint_history()
-        InfoBar.success(title='', content="配置已保存", position=InfoBarPosition.TOP, duration=2500, parent=self.window())
+        notify.show("success", title='', content="配置已保存", position=InfoBarPosition.TOP, duration=2500, parent=self.window())
         self.saved.emit()
         self.changed.emit()
 

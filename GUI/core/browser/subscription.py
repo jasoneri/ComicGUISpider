@@ -1,5 +1,7 @@
 from PySide6.QtCore import Qt
-from qfluentwidgets import InfoBar, InfoBarPosition, ToggleToolButton, ToolButton
+from qfluentwidgets import InfoBarPosition, ToggleToolButton, ToolButton
+
+from GUI.core import notify
 
 from GUI.uic.qfluent.components.icons import CgsIcon
 
@@ -65,11 +67,10 @@ class PreviewSubscriptionController:
             # 登录 / 挑战模式：页面不是预览，进入选择模式会禁用确认按钮（登录保存 / 继续请求）。
             return
         if not self._preview_is_manga_like():
-            InfoBar.info(
+            notify.show(
+                "info",
                 title="",
                 content="该站点暂不支持订阅",
-                orient=Qt.Horizontal,
-                isClosable=True,
                 position=InfoBarPosition.TOP,
                 duration=2500,
                 parent=self._browser.view,
@@ -107,12 +108,11 @@ class PreviewSubscriptionController:
 
     def send_checked_books(self) -> None:
         if not self._browser.page_runtime.page_ready:
-            # CGS010: page_ready is JS-contract ready, not cover/loadFinished.
-            InfoBar.info(
+            # page_ready is JS-contract ready, not cover/loadFinished.
+            notify.show(
+                "info",
                 title="",
                 content="预览脚本尚未就绪，请稍后再试",
-                orient=Qt.Horizontal,
-                isClosable=True,
                 position=InfoBarPosition.TOP,
                 duration=2200,
                 parent=self._browser.view,
@@ -120,11 +120,10 @@ class PreviewSubscriptionController:
             return
 
         def show_script_error(_exception):
-            InfoBar.error(
+            notify.show(
+                "error",
                 title="",
                 content="页面脚本返回异常，请刷新预览后重试",
-                orient=Qt.Horizontal,
-                isClosable=True,
                 position=InfoBarPosition.TOP,
                 duration=3500,
                 parent=self._browser.view,
@@ -144,11 +143,10 @@ class PreviewSubscriptionController:
         selected_books = [books_cache[book_id] for book_id in checked_keys if book_id in books_cache]
         if not selected_books:
             message = "请先勾选要订阅的书" if not checked_keys else "选中的预览数据已过期，请刷新预览后重新勾选"
-            InfoBar.info(
+            notify.show(
+                "info",
                 title="",
                 content=message,
-                orient=Qt.Horizontal,
-                isClosable=True,
                 position=InfoBarPosition.TOP,
                 duration=2200,
                 parent=self._browser.view,

@@ -1,12 +1,14 @@
 import json
 import pathlib
 
+from qfluentwidgets import InfoBarIcon, InfoBarPosition
+
 from assets import res
 from variables import CGS_DOC
 from utils import conf
 from utils.processed_class import ClipSqlHandler
+from GUI.core import notify
 from GUI.thread import ClipTasksThread
-from GUI.uic.qfluent import CustomInfoBar
 
 """处理所有剪贴板任务数据"""
 
@@ -61,16 +63,12 @@ class ClipGUIManager:
 
     def read_clip(self):
         # TODO[2](2026-03-02): 与搜索流程区分处理
-        #     InfoBar.warning(
-        #         title='Clip start error', content=res.GUI.Clip.process_warning,
-        #         orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
-        #         duration=3500, parent=self.gui.textBrowser
-        #     )
         if not pathlib.Path(conf.clip_db).exists():
-            CustomInfoBar.show(
-                title='Clip-db not found', content=res.GUI.Clip.db_not_found_guide,
+            notify.show(
+                "error", title='Clip-db not found', content=res.GUI.Clip.db_not_found_guide,
                 parent=self.gui.showArea,
-                url=f"{CGS_DOC}/config/#剪贴板db-clip-db", url_name="Guide"
+                url=f"{CGS_DOC}/config/#剪贴板db-clip-db", url_name="Guide", icon=InfoBarIcon.ERROR,
+                position=InfoBarPosition.BOTTOM, duration=-1
             )
         else:
             gui_site_runtime = self.gui.gui_site_runtime

@@ -9,13 +9,13 @@ from functools import partial
 import yaml
 from PySide6 import QtCore, QtWidgets
 from PySide6.QtWidgets import QSizePolicy, QFileDialog, QCompleter
-from PySide6.QtCore import Qt, QRect, QStringListModel
+from PySide6.QtCore import QRect, QStringListModel
 from qframelesswindow import FramelessDialog
 from qfluentwidgets import (
     Action, FluentIcon as FIF, PushButton, PrimaryPushButton, PrimarySplitPushButton,
     TransparentPushButton, TransparentToolButton, PushSettingCard, InfoBarPosition,
-    TransparentToggleToolButton, InfoBar, ComboBox, ToolButton, TeachingTipTailPosition,
-    PrimaryToolButton, RoundMenu,
+    TransparentToggleToolButton, InfoBarIcon, ComboBox, TeachingTipTailPosition,
+    PrimaryToolButton, RoundMenu, TogglePushButton, qconfig,
 )
 import uncurl
 
@@ -27,21 +27,36 @@ from GUI.thread import ProjUpdateThread
 from GUI.uic.conf_dia import Ui_Dialog as Ui_ConfDialog
 from GUI.manager import Updater
 from GUI.core.anim import PopupAnimator
+from GUI.core import notify
 from GUI.core.timer import safe_single_shot
 from GUI.uic.qfluent.components import DoHButtonController
 from GUI.uic.qfluent.components.icons import CgsIcon
 from GUI.core.theme import theme_mgr
 from utils.config.qc import cgs_cfg
 from GUI.uic.qfluent.components import (
-    SupportView, CustomFlyout, CustomInfoBar, CustomTeachingTip, ExpandSettings, TextEditWithBg
+    SupportView, CustomFlyout, CustomTeachingTip, ExpandSettings, TextEditWithBg
 )
 from GUI.uic.qfluent.components.site_toggle_grid import SiteToggleGrid
+from GUI.uic.qfluent.components.cookie_card import CookieCardWidget, CookieCardFlyoutView
 
 
 class SvPathCard(PushSettingCard):
     def __init__(self, parent=None):
         super().__init__(res.GUI.Uic.sv_path_desc_tip, FIF.DOWNLOAD, res.GUI.Uic.sv_path_desc, "D:/Comic", parent)
         self.conf_dia = parent
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.titleLabel.setMinimumWidth(68)
+        self.contentLabel.setMinimumWidth(68)
+        self.contentLabel.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.hBoxLayout.setContentsMargins(10, 0, 0, 0)
+        for idx in (1, 3, 6):
+            if idx < self.hBoxLayout.count():
+                sp = self.hBoxLayout.itemAt(idx).spacerItem()
+                if sp is not None:
+                    sp.changeSize(10, 0, QSizePolicy.Fixed, QSizePolicy.Minimum)
+        self.hBoxLayout.setStretchFactor(self.vBoxLayout, 1)
+        if self.hBoxLayout.count() > 4:
+            self.hBoxLayout.setStretch(4, 0)
         self.clicked.connect(self._onSelectFolder)
 
     def _onSelectFolder(self):
@@ -52,8 +67,10 @@ class SvPathCard(PushSettingCard):
             cgs_flag = str(wanted_p).startswith(str(cgs_path))
             drive_flag = len(wanted_p.parts) == 1 and wanted_p.drive
             if cgs_flag or drive_flag:
-                CustomInfoBar.show("", res.GUI.Uic.confDia_svPathWarning, self.conf_dia,
-                    f"{CGS_DOC}/config/#配置项-对应-yml-字段", "conf desc", _type="ERROR", position=InfoBarPosition.TOP)
+                notify.show(
+                    "error", title="", content=res.GUI.Uic.confDia_svPathWarning, parent=self.conf_dia,
+                    url=f"{CGS_DOC}/config/#配置项-对应-yml-字段", url_name="conf desc",
+                    position=InfoBarPosition.TOP, duration=-1, icon=InfoBarIcon.ERROR)
                 return
             self.setContent(folder)
 
@@ -90,8 +107,21 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.gui = parent
         self.setupUi(self)
 
+    def _sync_dialog_width(self):
+        if not self._adv_content.expanded_state:
+            target_w = 800
+        else:
+            lay = self.verticalLayout_5
+            hint_w = max(800, lay.sizeHint().width() + 24, lay.minimumSize().width() + 24)
+            target_w = min(self.maximumWidth(), hint_w)
+        if self.width() != target_w:
+            self.resize(target_w, self.height())
+
     def setupUi(self, Dialog):
         super(ConfDialog, self).setupUi(Dialog)
+        Dialog.setMinimumSize(QtCore.QSize(800, 336))
+        Dialog.setMaximumSize(QtCore.QSize(1280, 720))
+        Dialog.resize(800, 336)
         self.titleBar.closeBtn.hide()
         self.retranslateUiAgain(Dialog)
         self.acceptBtn.clicked.connect(self.save_conf)
@@ -100,6 +130,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.insert_btn()
         self._preset()
         self._repaint_textEdit()
+        self._sync_dialog_width()
 
     def retranslateUiAgain(self, Dialog):
         self.langBox = ComboBox(Dialog)
@@ -143,11 +174,13 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             textEditWidget.set_fixed_image(f":/configDialog/{imge}.png")
             setattr(self, imgew, textEditWidget)
             getattr(self, f"horizontalLayout_label_{imge}").insertWidget(1, textEditWidget)
-        self.completerEdit.setMinimumHeight(100)
-        self.cookiesEdit.setMinimumHeight(0)
-        self.custom_mapEdit.setMinimumHeight(0)
-        self.cookiesEdit.setMaximumHeight(98)
-        self.custom_mapEdit.setMaximumHeight(98)
+        self.completerEdit.setMinimumHeight(96)
+        self.cookiesEdit.setFixedHeight(92)
+        self.custom_mapEdit.setFixedHeight(92)
+        self.cookieCard = CookieCardWidget(self, on_import_text=self._apply_imported_cookie_text)
+        self.cookieCard.hide()
+        self.cookiesEdit.textChanged.connect(self._sync_cookie_card)
+        self.cookieFlyoutBtn.clicked.connect(self._open_cookie_flyout)
         tip = QtCore.QCoreApplication.translate("Dialog", F"idx corresponds/序号对应：\n{json.dumps(SPIDERS)}")
         self.completerEdit.setToolTip(tip)
         self.label_completer.setToolTip(tip)
@@ -164,6 +197,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.logPathBtn = TransparentToolButton(CgsIcon.CONFIG_LOG)
         self.logPathBtn.setIconSize(QtCore.QSize(24, 24))
         self.dohBtn = PrimaryPushButton("DoH", self)
+        self.dohBtn.setMinimumWidth(54)
         self.dohBtn.setMaximumSize(QtCore.QSize(80, 16777215))
         self.horizontalLayout_log_level.addWidget(self.logPathBtn)
         self.horizontalLayout_log_level.addWidget(self.dohBtn)
@@ -171,9 +205,24 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
 
     def insert_btn(self):
         self.clipDbBtn = PrimaryPushButton(FIF.FOLDER_ADD, res.GUI.Uic.confDia_labelClipDb)
+        self.clipDbBtn.setMinimumWidth(max(108, self.clipDbBtn.sizeHint().width()))
+        self.clipLayout.setSpacing(8)
         self.clipLayout.insertWidget(0, self.clipDbBtn)
-        
+        self.dledHandleBox.setMinimumWidth(72)
+        self.mixHLayout.setSpacing(4)
+        for i in range(self.mixHLayout.count()):
+            sp = self.mixHLayout.itemAt(i).spacerItem()
+            if sp is not None:
+                sp.changeSize(4, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
+
+        self.bottom_btn_horizontalLayout.setSpacing(6)
+        for i in range(self.bottom_btn_horizontalLayout.count()):
+            sp = self.bottom_btn_horizontalLayout.itemAt(i).spacerItem()
+            if sp is not None:
+                sp.changeSize(4, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
         self.descBtn = PrimarySplitPushButton(FIF.LIBRARY, res.GUI.Uic.confDia_descBtn, self)
+        self.descBtn.setSizePolicy(QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed))
+        self.descBtn.setMaximumHeight(32)
         self.desc_menu = RoundMenu(parent=self)
         self.desc_menu.addAction(Action(
             FIF.HOME,
@@ -197,8 +246,8 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         ))
         self.descBtn.setFlyout(self.desc_menu)
         self.updateBtn = PushButton(FIF.UPDATE, res.GUI.Uic.confDia_updateBtn)
-        self.updateBtn.setSizePolicy(QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding))
-        self.updateBtn.setMaximumSize(QtCore.QSize(110, 16777215))
+        self.updateBtn.setSizePolicy(QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed))
+        self.updateBtn.setMaximumSize(QtCore.QSize(110, 32))
         self.monitorBtn = PushButton(CgsIcon.CONFIG_MONITOR, res.GUI.Uic.confDia_monitorBtn)
         self.supportBtn = TransparentPushButton(FIF.GAME, res.GUI.Uic.confDia_supportBtn)
         self.siteChoiceBtn = TransparentPushButton(FIF.VIEW, res.GUI.Uic.confDia_siteChoiceBtn)
@@ -228,6 +277,16 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.siteStatusHbox.setEnabled(False)
         self.siteStatusLine.hide()
         self.clearSiteStatusBtn.hide()
+
+        is_en = getattr(conf, "lang", "zh_CN") == "en_US"
+        self.compactHeaderBtn = TogglePushButton(
+            FIF.LAYOUT, "Compact Mini Deck" if is_en else "紧凑悬浮舱", self
+        )
+        self.compactHeaderBtn.setObjectName("compactHeaderBtn")
+        self.groupBySiteBtn = TogglePushButton(
+            FIF.APPLICATION, "Group by Site" if is_en else "任务面板按站点分组", self
+        )
+        self.groupBySiteBtn.setObjectName("groupBySiteBtn")
 
         self.advBtn = TransparentPushButton(FIF.MORE, res.GUI.Uic.confDia_show_adv_settings, self)
         self._adv_content = ExpandSettings(self)
@@ -264,9 +323,9 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             if not file:
                 return
             conf.update(clip_db=file)
-            InfoBar.success(
-                title="", content="set db success", duration=3000, parent=self,
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP
+            notify.show(
+                "success", title="", content="set db success", duration=3000, parent=self,
+                position=InfoBarPosition.TOP
             )
         self.clipDbBtn.clicked.connect(set_clipDb)
         self.supportBtn.clicked.connect(lambda: CustomFlyout.make(view=SupportView(self), target=self.supportBtn, parent=self))
@@ -274,9 +333,9 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.serverModeBtn.clicked.connect(lambda: self.gui.request_server_mode_switch(self))
         def _tip_lang_change(idx):
             if self.langBox.itemData(idx) != conf.lang:
-                InfoBar.success(
-                    title="", content=res.GUI.ui_lang_need_reboot,
-                    orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP,
+                notify.show(
+                    "success", title="", content=res.GUI.ui_lang_need_reboot,
+                    position=InfoBarPosition.TOP,
                     duration=5000, parent=self
                 )
         self.langBox.activated.connect(_tip_lang_change)
@@ -286,34 +345,69 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             if self.sv_path_card.contentLabel.text() == str(conf.sv_path) and CgsRuleMgr.exists(conf.sv_path):
                 is_valid, _msg = CgsRuleMgr.validate(conf.sv_path, n_dledHandle)
                 if not is_valid:
-                    InfoBar.error(title="", content=_msg, duration=-1, parent=self,
-                        orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM_LEFT)
+                    notify.show("error", title="", content=_msg, duration=-1, parent=self,
+                        position=InfoBarPosition.BOTTOM_LEFT)
                     self.dledHandleBox.setCurrentText(conf.downloaded_handle)
                     return
-            
+
             match n_dledHandle:
                 case ".cbz":
                     _meta_tip = res.GUI.Uic.confDia_n_dledHandle
                 case _:
                     _meta_tip = ""
             if _meta_tip:
-                InfoBar.success(
-                    title="", content=_meta_tip,
-                    orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP,
+                notify.show(
+                    "success", title="", content=_meta_tip,
+                    position=InfoBarPosition.TOP,
                     duration=5000, parent=self
                 )
         self.dledHandleBox.activated.connect(_tip_meta_change)
         self.cookiesBox.currentTextChanged.connect(self._on_cookie_type_changed)
         def _tip_on(is_checked: bool, tip_content=None):
             if is_checked:
-                InfoBar.success(
-                    title="", content=tip_content,
-                    orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP,
+                notify.show(
+                    "success", title="", content=tip_content,
+                    position=InfoBarPosition.TOP,
                     duration=4000, parent=self
                 )
         self.isDeduplicate.toggled.connect(partial(_tip_on, tip_content=res.GUI.Uic.confDia_tip_deduplicate_on))
         self.addUuid.toggled.connect(partial(_tip_on, tip_content=res.GUI.Uic.confDia_tip_adduuid_on))
         self.kbShowDhb.checkedChanged.connect(partial(_tip_on, tip_content=res.GUI.Uic.confDia_tip_kbshowdhb_on))
+        def _on_compact_header(checked: bool):
+            cgs_cfg.compactHeader.value = bool(checked)
+            cgs_cfg.save()
+            if hasattr(self.gui, "apply_compact_header"):
+                self.gui.apply_compact_header(bool(checked))
+            if checked:
+                msg = (
+                    "Compact mini deck enabled"
+                    if getattr(conf, "lang", "zh_CN") == "en_US"
+                    else "已开启紧凑悬浮舱模式"
+                )
+                notify.show(
+                    "success", title="", content=msg,
+                    position=InfoBarPosition.TOP, duration=3000, parent=self,
+                )
+
+        def _on_group_by_site(checked: bool):
+            cgs_cfg.TaskPanelGroupBySite.value = bool(checked)
+            cgs_cfg.save()
+            task_mgr = getattr(self.gui, "task_mgr", None)
+            if task_mgr is not None and hasattr(task_mgr, "set_grouped"):
+                task_mgr.set_grouped(bool(checked))
+            if checked:
+                msg = (
+                    "Task panel grouped by site"
+                    if getattr(conf, "lang", "zh_CN") == "en_US"
+                    else "已开启任务面板按站点分组"
+                )
+                notify.show(
+                    "success", title="", content=msg,
+                    position=InfoBarPosition.TOP, duration=3000, parent=self,
+                )
+
+        self.compactHeaderBtn.toggled.connect(_on_compact_header)
+        self.groupBySiteBtn.toggled.connect(_on_group_by_site)
         def _on_skip_dev_changed(checked: bool):
             conf.update(skipDev=checked)
             self.gui.update_notifier.refresh_badges()
@@ -328,9 +422,9 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
     def _clear_site_status(self):
         cgs_cfg.preprocess_verdicts.clear()
         self.refresh_site_status_btn()
-        InfoBar.success(
-            title="", content=res.GUI.Uic.confDia_cleared_site_status, duration=3000, parent=self,
-            orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP
+        notify.show(
+            "success", title="", content=res.GUI.Uic.confDia_cleared_site_status, duration=3000, parent=self,
+            position=InfoBarPosition.TOP
         )
 
     def _show_site_choice_tip(self):
@@ -356,11 +450,19 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self._load_cookie_config()
         # 2. CheckBox类配置
         for _ in ('addUuid', 'isDeduplicate', "kbShowDhb", "skipDev"):
-            getattr(self, f"{_}").setChecked(getattr(conf, f"{_}"))
+            w = getattr(self, f"{_}")
+            with QtCore.QSignalBlocker(w):
+                w.setChecked(getattr(conf, f"{_}"))
+        with QtCore.QSignalBlocker(self.compactHeaderBtn):
+            self.compactHeaderBtn.setChecked(bool(cgs_cfg.compactHeader.value))
+        with QtCore.QSignalBlocker(self.groupBySiteBtn):
+            self.groupBySiteBtn.setChecked(bool(cgs_cfg.TaskPanelGroupBySite.value))
+        self._adv_content.sync_postprocess_controls()
         self._sync_dark_theme_button()
         # 3. SpinBox类配置
         for _ in ('clip_read_num', 'concurr_num'):
             getattr(self, f"{_}Edit").setValue(int(getattr(conf, _)))
+        self._sync_dialog_width()
         abs_y = self.gui.y()-self.height()+30
         pos = (self.gui.x(), abs_y if abs_y > 0 else 0)
         target_rect = QRect(*pos, self.width(), self.height())
@@ -443,6 +545,30 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
     def _update_cookie_display(self):
         self.cookiesEdit.setText(self.transfer_to_gui(conf.cookies.show(), is_cookies=True))
         self.cookiesEdit.setPlaceholderText(COOKIES_PLACEHOLDER.get(conf.cookies.current_type, ""))
+        self._sync_cookie_card()
+
+    def _sync_cookie_card(self):
+        site = self.cookiesBox.currentText() or conf.cookies.current_type
+        diag = self.cookieCard.set_raw_text(site, self.cookiesEdit.toPlainText())
+        if diag.status == "ok":
+            self.cookieFlyoutBtn.setText("🟢 已就绪")
+        elif diag.status == "missing":
+            self.cookieFlyoutBtn.setText("🟡 缺字段")
+        else:
+            self.cookieFlyoutBtn.setText("📋 导入")
+
+    def _open_cookie_flyout(self):
+        site = self.cookiesBox.currentText() or conf.cookies.current_type
+        view = CookieCardFlyoutView(
+            site,
+            self.cookiesEdit.toPlainText(),
+            on_import_text=self._apply_imported_cookie_text,
+            parent=self,
+        )
+        CustomFlyout.make(view=view, target=self.cookieFlyoutBtn, parent=self)
+
+    def _apply_imported_cookie_text(self, formatted_text: str):
+        self.cookiesEdit.setText(formatted_text)
 
     def _sync_dark_theme_button(self, _theme=None):
         self.darkTheme.blockSignals(True)
@@ -458,7 +584,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
                 return ""
             if is_cookies:
                 return "{\n" + \
-            "\n".join([f"""'{k}': {v if not isinstance(v, str) else f"'{v}'"},""" for k, v in val.items()]) + "\n}"
+            "\n".join([f"{k!r}: {v!r}," for k, v in val.items()]) + "\n}"
             return "\n".join([f"{k}: {v}" for k, v in val.items()]).replace("'", "")
             # return yaml.dump(val, allow_unicode=True)
         else:
@@ -472,8 +598,8 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         if not is_valid:
             if raise_on_invalid:
                 raise ValueError(f"{_msg}\nconf save fail")
-            InfoBar.error(title="", content=f"{_msg}\n❌conf save fail", duration=-1, parent=self.gui.showArea,
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM)
+            notify.show("error", title="", content=f"{_msg}\n❌conf save fail", duration=-1,
+                parent=self.gui.showArea, position=InfoBarPosition.BOTTOM)
             return False
         
         self.format_cookie()
@@ -506,7 +632,12 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             "clip_read_num": getattr(self, "clip_read_numEdit").value(),
         }
         conf.update(**config)
-        self.gui.rv_mgr.sync_context()
+        qconfig.set(cgs_cfg.postprocessImageFormat, str(self.postprocessImageFormatBox.currentData() or "keep"))
+        qconfig.set(cgs_cfg.postprocessSkipCorrupt, bool(self.postprocessSkipCorruptCheck.isChecked()))
+        qconfig.set(cgs_cfg.comicInfoEnabled, bool(self.comicInfoCheck.isChecked()))
+        cgs_cfg.save()
+        if self.gui is not None and getattr(self.gui, "rv_mgr", None) is not None:
+            self.gui.rv_mgr.sync_context()
         return True
 
     def format_cookie(self):
@@ -519,8 +650,13 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
                     context = uncurl.parse_context(cookies_str)
                     cookie_data = dict(context.cookies)
                 else:
-                    assert isinstance(ast.literal_eval(cookies_str), dict)
-                    cookie_data = ast.literal_eval(cookies_str)
+                    try:
+                        evaluated = ast.literal_eval(cookies_str)
+                        assert isinstance(evaluated, dict)
+                        cookie_data = dict(evaluated)
+                    except (SyntaxError, ValueError, AssertionError):
+                        from utils.cookie_manager import parse_cookies_text
+                        cookie_data = parse_cookies_text(cookies_str)
             except (SyntaxError, ValueError, AssertionError) as e:
                 self.cookiesEdit.setText("")
                 raise SyntaxError(res.GUI.cookies_copy_err)

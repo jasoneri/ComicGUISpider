@@ -5,7 +5,9 @@ from copy import deepcopy
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, QObject, Signal
-from qfluentwidgets import InfoBar, InfoBarPosition
+from qfluentwidgets import InfoBarPosition
+
+from GUI.core import notify
 
 from GUI.manager.async_task import AsyncTaskManager
 from utils import conf
@@ -198,9 +200,8 @@ class Shares(QObject):
 
     def _on_upload_success(self, result: ShareUploadResult):
         self._uploading = False
-        InfoBar.success(
-            title='', content=f"分享上传完成 {result.share_id}",
-            orient=Qt.Horizontal, isClosable=True,
+        notify.show(
+            "success", title='', content=f"分享上传完成 {result.share_id}",
             position=InfoBarPosition.BOTTOM, duration=3000, parent=self.gui,
         )
         self.upload_finished.emit(result)

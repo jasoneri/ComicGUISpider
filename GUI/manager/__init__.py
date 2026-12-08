@@ -1,6 +1,6 @@
 """GUI managers package.
 
-CGS006: keep this module light. Submodules (clip, preview, …) must be imported
+Keep this module light. Submodules (clip, preview, …) must be imported
 from their own paths on the startup critical path — not via eager re-exports.
 """
 from __future__ import annotations
@@ -15,15 +15,15 @@ from pathlib import Path
 from PySide6.QtCore import QCoreApplication
 from packaging.version import InvalidVersion, parse
 from qfluentwidgets import (
-    InfoBarPosition, StateToolTip
+    InfoBarIcon, InfoBarPosition, StateToolTip
 )
 
 from assets import res
 from variables import PYPI_SOURCE, CGS_DOC, VER
 from deploy.update import InstallerAssetUpdater, Proj, UpdateState, updater_logger
 from utils import conf, env, uv_exc, exc_p
+from GUI.core import notify
 from GUI.core.timer import safe_single_shot
-from GUI.uic.qfluent.components import CustomInfoBar
 from GUI.manager.async_task import AsyncTaskManager, TaskConfig
 
 __all__ = [
@@ -227,8 +227,10 @@ class Updater:
                 self._prepared_launcher = None
             self.gui.textBrowser.append(err_tb)
             release_url = ((self.proj.update_info if self.proj else None) or {}).get("html_url") or f"{Proj.url}/releases"
-            CustomInfoBar.show(
-                "", self.res.ver_check_fail, self.gui.showArea, release_url, "access releases", _type="ERROR"
+            notify.show(
+                "error", title="", content=self.res.ver_check_fail, parent=self.gui.showArea,
+                url=release_url, url_name="access releases", icon=InfoBarIcon.ERROR,
+                position=InfoBarPosition.BOTTOM, duration=-1,
             )
             _close_thread()
 
@@ -241,14 +243,18 @@ class Updater:
                 self._dismiss_updating_tip()
                 launcher.cleanup()
                 self._prepared_launcher = None
-                CustomInfoBar.show(
-                    "", self.res.ver_check_fail, self.gui.showArea, release_url, f"<{ver}>", _type="WARNING"
+                notify.show(
+                    "warning", title="", content=self.res.ver_check_fail, parent=self.gui.showArea,
+                    url=release_url, url_name=f"<{ver}>", icon=InfoBarIcon.WARNING,
+                    position=InfoBarPosition.BOTTOM, duration=-1,
                 )
                 _close_thread()
                 return
             self._dismiss_updating_tip(self.res.finish)
-            CustomInfoBar.show(
-                "", self.res.to_update, self.gui.showArea, release_url, f"<{ver}>", _type="SUCCESS"
+            notify.show(
+                "success", title="", content=self.res.to_update, parent=self.gui.showArea,
+                url=release_url, url_name=f"<{ver}>", icon=InfoBarIcon.SUCCESS,
+                position=InfoBarPosition.BOTTOM, duration=-1,
             )
             _close_thread()
             safe_single_shot(4000, lambda: self.to_update(ver))
@@ -260,18 +266,19 @@ class Updater:
                 self.gui.textBrowser.append(recv)
                 err_parent = overlay_host if self.conf_dia.isVisible() else self.gui.showArea
                 err_pos = InfoBarPosition.TOP_LEFT if err_parent is overlay_host else InfoBarPosition.BOTTOM
-                CustomInfoBar.show(
-                    "", self.res.ver_check_fail, err_parent, f"{Proj.url}/releases",
-                    "access releases", _type="ERROR", position=err_pos,
+                notify.show(
+                    "error", title="", content=self.res.ver_check_fail, parent=err_parent,
+                    url=f"{Proj.url}/releases", url_name="access releases", icon=InfoBarIcon.ERROR,
+                    position=err_pos, duration=-1,
                 )
                 _close_thread()
                 return
             self.proj = recv
             if recv.update_flag == "local":
-                CustomInfoBar.show(
-                    "", self.res.ver_local_latest, overlay_host,
-                    f"https://github.com/jasoneri/ComicGUISpider/releases/tag/{recv.local_ver}",
-                    f"updateInfo-<{recv.local_ver}> ", _type="SUCCESS",
+                notify.show(
+                    "success", title="", content=self.res.ver_local_latest, parent=overlay_host,
+                    url=f"https://github.com/jasoneri/ComicGUISpider/releases/tag/{recv.local_ver}",
+                    url_name=f"updateInfo-<{recv.local_ver}> ", icon=InfoBarIcon.SUCCESS,
                     duration=7000, position=InfoBarPosition.TOP_LEFT,
                 )
                 self.gui.update_notifier.on_check_done(recv)
@@ -335,14 +342,18 @@ class Updater:
         except Exception as exc:
             updater_logger.exception(f"Updater handoff failed: {exc}")
             launcher.cleanup()
-            CustomInfoBar.show(
-                "", self.res.ver_check_fail, self.gui.showArea, release_url, "access releases", _type="ERROR"
+            notify.show(
+                "error", title="", content=self.res.ver_check_fail, parent=self.gui.showArea,
+                url=release_url, url_name="access releases", icon=InfoBarIcon.ERROR,
+                position=InfoBarPosition.BOTTOM, duration=-1,
             )
             return
         if not launched:
             launcher.cleanup()
-            CustomInfoBar.show(
-                "", self.res.ver_check_fail, self.gui.showArea, release_url, "access releases", _type="ERROR"
+            notify.show(
+                "error", title="", content=self.res.ver_check_fail, parent=self.gui.showArea,
+                url=release_url, url_name="access releases", icon=InfoBarIcon.ERROR,
+                position=InfoBarPosition.BOTTOM, duration=-1,
             )
             return
         self.gui.update_notifier.on_updated_or_dismissed()

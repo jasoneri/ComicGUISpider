@@ -5,7 +5,9 @@ import sys
 import time
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal, Slot
-from qfluentwidgets import InfoBar, InfoBarPosition
+from qfluentwidgets import InfoBarPosition
+
+from GUI.core import notify
 
 from .runtime import append_browser_debug_event
 
@@ -188,22 +190,20 @@ return JSON.stringify({
         def on_error(exc):
             self._browser.output = []
             if isinstance(exc, PageNotReadyError):
-                # CGS010: this is interactive-ready / JS contract, not cover or loadFinished.
-                InfoBar.info(
+                # this is interactive-ready / JS contract, not cover or loadFinished.
+                notify.show(
+                    "info",
                     title="",
                     content="预览脚本尚未就绪，请稍后再试",
-                    orient=Qt.Horizontal,
-                    isClosable=True,
                     position=InfoBarPosition.TOP,
                     duration=2200,
                     parent=self._browser.view,
                 )
                 return
-            InfoBar.error(
+            notify.show(
+                "error",
                 title="",
                 content="页面脚本返回异常，请刷新预览后重试",
-                orient=Qt.Horizontal,
-                isClosable=True,
                 position=InfoBarPosition.TOP,
                 duration=3500,
                 parent=self._browser.view,
@@ -262,7 +262,7 @@ return JSON.stringify({
         On loadStarted, Qt often still reports the previous/shell URL (about:blank)
         while home_url already points at the preview HTML being navigated to.
         Probing must follow the intended target, not the stale view URL — otherwise
-        ready is deferred until loadFinished (cover-bound on heavy pages). CGS010.
+        ready is deferred until loadFinished (cover-bound on heavy pages).
         """
         current_url = self._browser.view.url().toString()
         if not self._is_shell_only_url(current_url):

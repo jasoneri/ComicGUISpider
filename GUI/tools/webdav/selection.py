@@ -2,8 +2,10 @@ import sqlite3
 from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
+
+from GUI.core import notify
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QTreeWidgetItem, QVBoxLayout, QWidget
-from qfluentwidgets import (FluentIcon as FIF, InfoBar, InfoBarPosition, PushButton, SearchLineEdit, TogglePushButton,
+from qfluentwidgets import (FluentIcon as FIF, InfoBarPosition, PushButton, SearchLineEdit, TogglePushButton,
                             ToolButton, TreeWidget)
 
 from .entries import (MODE_DOUJIN, STATUS_TOOLTIP, UploadState, UploadStatus, map_snapshot)
@@ -131,7 +133,7 @@ class WebdavLibraryTree(QWidget):
         self.tree.verticalScrollBar().setValue(scroll)
         removed = len(previous - self._checked)
         if removed:
-            InfoBar.warning(title='', content=f"已移除 {removed} 项失效选择", position=InfoBarPosition.TOP,
+            notify.show("warning", title='', content=f"已移除 {removed} 项失效选择", position=InfoBarPosition.TOP,
                             duration=4000, parent=self.window() or self)
 
     def _apply_history(self, mode, fs_token=None):
@@ -156,7 +158,7 @@ class WebdavLibraryTree(QWidget):
         except (sqlite3.Error, OSError) as exc:
             # 读库失败必须可见（E-S1）：树内即示 InfoBar.error，信号交宿主落日志；历史按空降级。
             self.history_failed.emit(str(exc))
-            InfoBar.error(title='', content="上传历史读取失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content="上传历史读取失败，请查看日志", position=InfoBarPosition.TOP,
                           duration=8000, parent=self.window() or self)
             self.conflicts_detected.emit(0, 0)
             return

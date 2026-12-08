@@ -1,10 +1,11 @@
 import time
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
-from qfluentwidgets import InfoBar, InfoBarPosition
+from qfluentwidgets import InfoBarPosition
 
 from utils import conf
 from utils.redViewer_tools import ScanContext, ScanSnapshot, ShowIndex
+from GUI.core import notify
 from GUI.thread import RvShowIndexThread, RvThread
 
 
@@ -18,7 +19,7 @@ class RVManager(QObject):
     show_index_failed = Signal(str)
     pos = InfoBarPosition.TOP_RIGHT
 
-    # CGS016: 延后到这段延迟之后才开跑,等首次启动的导入/构建风暴过去。
+    # 延后到这段延迟之后才开跑,等首次启动的导入/构建风暴过去。
     # 扫描与主线程同抢 GIL(QThread 不豁免),重叠会把 setupUi_ 拖出秒级卡顿。
     STARTUP_SCAN_DELAY_MS = 2000
     # 扫描体感上无需打扰用户的时长上限;超过才值得弹一次结果
@@ -183,7 +184,7 @@ class RVManager(QObject):
         if self._stopped or not show_kws.get("force_notify"):
             return
         parent = show_kws.get("parent_widget", self.gui.showArea)
-        InfoBar.info(title='', content=message, position=show_kws['pos'], duration=2000, parent=parent)
+        notify.show("info", title='', content=message, position=show_kws['pos'], duration=2000, parent=parent)
 
     def _on_scan_completed(self, total: int, **show_kws):
         self.gui.bsm = None
@@ -199,8 +200,7 @@ class RVManager(QObject):
 
         self.gui.log.info(f"Scanned: {total} episodes")
         parent = show_kws.get("parent_widget", self.gui.showArea)
-        info_what = InfoBar.success if total else InfoBar.warning
-        info_what(title='', content=f'Scanned: {total} books/episodes', position=show_kws['pos'], duration=3000, parent=parent)
+        notify.show("success" if total else "warning", title='', content=f'Scanned: {total} books/episodes', position=show_kws['pos'], duration=3000, parent=parent)
 
     def stop_scan(self):
         self._stopped = True

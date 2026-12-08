@@ -1,23 +1,24 @@
 from __future__ import annotations
 
 from PySide6 import QtWidgets, QtCore
-from PySide6.QtWidgets import QApplication, QSizePolicy
+from PySide6.QtWidgets import QSizePolicy
 from PySide6.QtCore import Qt, QUrl, Signal, QSize
 from GUI.core.timer import safe_single_shot
 from PySide6.QtGui import QDesktopServices, QPixmap, QImageReader, QImage, QMovie
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QGraphicsView, QGraphicsScene, QCompleter
 
 from qfluentwidgets import (
-    TransparentToolButton, HyperlinkButton, PrimaryPushButton, ToolButton,
+    TransparentToolButton, HyperlinkButton, PrimaryPushButton, PushButton, ToolButton,
     FluentIcon, FluentIconBase, LineEdit, LineEditButton,
     VBoxLayout, FlyoutViewBase,
-    InfoBar, InfoBarIcon, InfoBarPosition, IndeterminateProgressBar, BodyLabel,
+    InfoBarIcon, InfoBarPosition, IndeterminateProgressBar, BodyLabel,
     TeachingTip, ImageLabel, TeachingTipView, PrimaryToolButton, TeachingTipTailPosition, 
-    StrongBodyLabel, SwitchButton, ComboBox
+    StrongBodyLabel, SwitchButton, ComboBox, qconfig
 )
 
 from assets import res
 from GUI.uic.qfluent.components.icons import CgsIcon
+from GUI.core import notify
 from .flyout_kit import CustomTeachingTip
 from GUI.core.anim import ProxyRotationController, ExpandCollapseOrchestrator, ContentTarget
 from utils import conf
@@ -59,13 +60,13 @@ class DoHButtonController:
         try:
             doh_url = cgs_cfg.doh.set_url(raw_value)
         except Exception as exc:
-            InfoBar.error(
-                title="", content=f"DoH 配置保存失败: {exc}", orient=Qt.Horizontal, isClosable=True, 
-                position=InfoBarPosition.BOTTOM, duration=8000, parent=self._parent)
+            notify.show(
+                "error", title="", content=f"DoH 配置保存失败: {exc}", position=InfoBarPosition.BOTTOM,
+                duration=8000, parent=self._parent)
             return
-        InfoBar.success(
-            title="",content="DoH 配置保存成功",orient=Qt.Horizontal,isClosable=True,
-            position=InfoBarPosition.BOTTOM,duration=2500,parent=self._parent)
+        notify.show(
+            "success", title="", content="DoH 配置保存成功", position=InfoBarPosition.BOTTOM,
+            duration=2500, parent=self._parent)
         if callable(self._on_saved):
             self._on_saved(doh_url)
         if self._tip is not None:
@@ -149,34 +150,61 @@ class FlexImageLabel(ImageLabel):
 
 
 class CustomInfoBar:
-    @staticmethod
-    def show(title, content, parent, url, url_name, _type="ERROR", **kw):
-        InfoBar_kw = dict(
-            icon=getattr(InfoBarIcon, _type.upper()),
-            title=title, content=content,
-            orient=Qt.Horizontal, isClosable=True,
-            position=InfoBarPosition.BOTTOM, duration=-1,
-            parent=parent
-        )
-        w = InfoBar(**{**InfoBar_kw, **kw})
-        w.addWidget(HyperlinkButton(FluentIcon.LINK, url, url_name, parent=None))
-        w.show()
+    """Compatibility facade delegating legacy callers to GUI.core.notify."""
 
-    @staticmethod
-    def show_custom(title, content, parent, _type="ERROR", ib_pos=InfoBarPosition.BOTTOM, duration=-1,
-                    widgets=[], **kw):
-        InfoBar_kw = dict(
-            icon=getattr(InfoBarIcon, _type.upper()),
-            title=title, content=content,
-            orient=Qt.Horizontal, isClosable=True,
-            position=ib_pos, duration=duration,
-            parent=parent
+    _TYPE_TO_LEVEL = {
+        "INFORMATION": "info",
+        "SUCCESS": "success",
+        "WARNING": "warning",
+        "ERROR": "error",
+    }
+
+    @classmethod
+    def _resolve_level(cls, _type: str) -> str:
+        return cls._TYPE_TO_LEVEL.get(str(_type or "ERROR").upper(), "error")
+
+    @classmethod
+    def show(cls, title, content, parent, url, url_name, _type="ERROR", **kw):
+        icon = kw.pop("icon", getattr(InfoBarIcon, _type.upper()))
+        position = kw.pop("position", InfoBarPosition.BOTTOM)
+        duration = kw.pop("duration", -1)
+        orient = kw.pop("orient", Qt.Horizontal)
+        is_closable = kw.pop("isClosable", kw.pop("is_closable", True))
+        return notify.show(
+            cls._resolve_level(_type),
+            title=title,
+            content=content,
+            parent=parent,
+            url=url,
+            url_name=url_name,
+            icon=icon,
+            position=position,
+            duration=duration,
+            orient=orient,
+            is_closable=is_closable,
+            **kw,
         )
-        w = InfoBar(**{**InfoBar_kw, **kw})
-        for widget in widgets:
-            w.addWidget(widget)
-        w.show()
-        return w
+
+    @classmethod
+    def show_custom(cls, title, content, parent, _type="ERROR", ib_pos=InfoBarPosition.BOTTOM, duration=-1,
+                    widgets=None, **kw):
+        icon = kw.pop("icon", getattr(InfoBarIcon, _type.upper()))
+        position = kw.pop("position", ib_pos)
+        orient = kw.pop("orient", Qt.Horizontal)
+        is_closable = kw.pop("isClosable", kw.pop("is_closable", True))
+        return notify.show(
+            cls._resolve_level(_type),
+            title=title,
+            content=content,
+            parent=parent,
+            icon=icon,
+            position=position,
+            duration=duration,
+            orient=orient,
+            is_closable=is_closable,
+            widgets=list(widgets) if widgets else None,
+            **kw,
+        )
 
 
 class ExpandSettings(QtWidgets.QWidget):
@@ -186,85 +214,174 @@ class ExpandSettings(QtWidgets.QWidget):
         self.setVisible(False)
         self._driver = None
         self._section_widgets = []
+        self._expanded_state = False
         self.setupUi()
         self.bind()
 
+    @property
+    def expanded_state(self) -> bool:
+        """展开/收起的目标状态（toggle 时同步置位，动画期间稳定可信；
+        advBtn 非 checkable，isChecked 恒 False，不能当状态真值）。"""
+        return self._expanded_state
+
     def setupUi(self):
         self.main_layout = VBoxLayout(self)
+        self.main_layout.setContentsMargins(0, 0, 0, 0)
+        self.main_layout.setSpacing(6)
         self.setLayout(self.main_layout)
-        
+
+        self.cookies_section = QtWidgets.QWidget(self)
         cookiesLayout = QtWidgets.QHBoxLayout()
+        cookiesLayout.setContentsMargins(0, 0, 0, 0)
+        cookiesLayout.setSpacing(8)
         cookiesLayout.setObjectName("cookiesLayout")
-        self.conf_dia.verticalLayout_3 = QtWidgets.QVBoxLayout()
+        self.cookiesLeftHost = QtWidgets.QWidget(self.cookies_section)
+        self.cookiesLeftHost.setFixedWidth(76)
+        self.cookiesLeftHost.setObjectName("cookiesLeftHost")
+        self.conf_dia.cookiesLeftHost = self.cookiesLeftHost
+        self.conf_dia.verticalLayout_3 = QtWidgets.QVBoxLayout(self.cookiesLeftHost)
+        self.conf_dia.verticalLayout_3.setContentsMargins(0, 0, 0, 0)
+        self.conf_dia.verticalLayout_3.setSpacing(3)
         self.conf_dia.verticalLayout_3.setObjectName("verticalLayout_3")
-        self.conf_dia.cookiesLabel = StrongBodyLabel()
+        self.conf_dia.cookiesLabel = StrongBodyLabel(self.cookiesLeftHost)
         self.conf_dia.cookiesLabel.setEnabled(True)
-        self.conf_dia.cookiesLabel.setMinimumSize(QtCore.QSize(60, 0))
-        self.conf_dia.cookiesLabel.setMaximumSize(QtCore.QSize(60, 40))
+        self.conf_dia.cookiesLabel.setMinimumSize(QtCore.QSize(76, 20))
+        self.conf_dia.cookiesLabel.setMaximumSize(QtCore.QSize(76, 20))
         self.conf_dia.cookiesLabel.setAlignment(QtCore.Qt.AlignCenter)
         self.conf_dia.cookiesLabel.setObjectName("cookiesLabel")
         self.conf_dia.cookiesLabel.setText("Cookies")
         self.conf_dia.verticalLayout_3.addWidget(self.conf_dia.cookiesLabel)
-        self.conf_dia.cookiesBox = ComboBox()
+        self.conf_dia.cookiesBox = ComboBox(self.cookiesLeftHost)
+        self.conf_dia.cookiesBox.setFixedWidth(74)
         self.conf_dia.cookiesBox.setObjectName("cookiesBox")
         self.conf_dia.verticalLayout_3.addWidget(self.conf_dia.cookiesBox)
-        spacerItem2 = QtWidgets.QSpacerItem(20, 40, QtWidgets.QSizePolicy.Minimum, QtWidgets.QSizePolicy.Expanding)
-        self.conf_dia.verticalLayout_3.addItem(spacerItem2)
-        cookiesLayout.addLayout(self.conf_dia.verticalLayout_3)
+        self.conf_dia.cookieFlyoutBtn = PushButton("📋 诊断", self.cookiesLeftHost)
+        self.conf_dia.cookieFlyoutBtn.setObjectName("cookieFlyoutBtn")
+        self.conf_dia.cookieFlyoutBtn.setFixedSize(74, 24)
+        self.conf_dia.cookieFlyoutBtn.setStyleSheet("font-size: 11px; padding: 0 4px;")
+        self.conf_dia.verticalLayout_3.addWidget(self.conf_dia.cookieFlyoutBtn)
+        self.conf_dia.verticalLayout_3.addStretch(1)
+        cookiesLayout.addWidget(self.cookiesLeftHost)
         setattr(self.conf_dia, "horizontalLayout_label_cookies", cookiesLayout)
-        # self.conf_dia.cookiesLabel.setText(_translate("Dialog", "Cookies"))
-        
+
+        self.cust_map_section = QtWidgets.QWidget(self)
         custMapLayout = QtWidgets.QHBoxLayout()
+        custMapLayout.setContentsMargins(0, 0, 0, 0)
+        custMapLayout.setSpacing(8)
         custMapLayout.setObjectName("custMapLayout")
-        self.custMapLabelLayout = QtWidgets.QVBoxLayout()
-        self.custMapLabelLayout.setSpacing(0)
-        custMapLabel = StrongBodyLabel(self.conf_dia)
-        custMapLabel.setMinimumSize(QtCore.QSize(40, 0))
-        custMapLabel.setMaximumSize(QtCore.QSize(40, 20))
+        self.custMapLeftHost = QtWidgets.QWidget(self.cust_map_section)
+        self.custMapLeftHost.setFixedWidth(76)
+        self.custMapLeftHost.setObjectName("custMapLeftHost")
+        self.conf_dia.custMapLeftHost = self.custMapLeftHost
+        self.custMapLabelLayout = QtWidgets.QVBoxLayout(self.custMapLeftHost)
+        self.custMapLabelLayout.setContentsMargins(0, 0, 0, 0)
+        self.custMapLabelLayout.setSpacing(4)
+        custMapLabel = StrongBodyLabel(self.custMapLeftHost)
+        custMapLabel.setMinimumSize(QtCore.QSize(76, 20))
+        custMapLabel.setMaximumSize(QtCore.QSize(76, 20))
         custMapLabel.setAlignment(QtCore.Qt.AlignCenter)
         custMapLabel.setObjectName("label_3")
         custMapLabel.setText(QtCore.QCoreApplication.translate("Dialog", res.GUI.Uic.confDia_labelMap))
         self.custMapLabelLayout.addWidget(custMapLabel)
-        self.custMapLabelLayout.addStretch()
-        custMapLayout.addLayout(self.custMapLabelLayout)
+        self.custMapLabelLayout.addStretch(1)
+        custMapLayout.addWidget(self.custMapLeftHost)
         setattr(self.conf_dia, "horizontalLayout_label_custom_map", custMapLayout)
 
         second_row = QtWidgets.QHBoxLayout()
+        second_row.setSpacing(10)
         pypi_label = StrongBodyLabel(res.GUI.Uic.confDia_pypiLabel, self)
-        pypi_label.setMinimumSize(QtCore.QSize(40, 0))
+        pypi_label.setMinimumSize(QtCore.QSize(56, 0))
         lang_label = StrongBodyLabel(res.GUI.Uic.confDia_langLabel, self)
-        lang_label.setMinimumSize(QtCore.QSize(40, 0))
+        lang_label.setMinimumSize(QtCore.QSize(48, 0))
+        self.conf_dia.pypi_label = pypi_label
+        self.conf_dia.lang_label = lang_label
         second_row.addWidget(lang_label)
         second_row.addWidget(self.conf_dia.langBox)
         second_row.addWidget(pypi_label)
         second_row.addWidget(self.conf_dia.pypiSourceBox)
         second_row.addStretch()
-        
-        self.cookies_section = QtWidgets.QWidget(self)
+
         cookies_section_layout = QtWidgets.QVBoxLayout(self.cookies_section)
-        cookies_section_layout.setContentsMargins(10,0,10,0)
-        cookies_section_layout.setSpacing(10)
+        cookies_section_layout.setContentsMargins(0, 0, 0, 0)
+        cookies_section_layout.setSpacing(0)
         cookies_section_layout.addLayout(cookiesLayout)
 
-        self.cust_map_section = QtWidgets.QWidget(self)
         cust_map_section_layout = QtWidgets.QVBoxLayout(self.cust_map_section)
-        cust_map_section_layout.setContentsMargins(10,0,10,0)
-        cust_map_section_layout.setSpacing(10)
+        cust_map_section_layout.setContentsMargins(0, 0, 0, 0)
+        cust_map_section_layout.setSpacing(0)
         cust_map_section_layout.addLayout(custMapLayout)
 
         self.second_row_section = QtWidgets.QWidget(self)
         second_row_section_layout = QtWidgets.QVBoxLayout(self.second_row_section)
-        second_row_section_layout.setContentsMargins(10,0,10,0)
-        second_row_section_layout.setSpacing(10)
+        second_row_section_layout.setContentsMargins(0, 0, 0, 0)
+        second_row_section_layout.setSpacing(0)
         second_row_section_layout.addLayout(second_row)
+
+        postprocess_row = QtWidgets.QHBoxLayout()
+        postprocess_row.setSpacing(10)
+        postprocess_label = StrongBodyLabel("图片压缩转换", self)
+        postprocess_label.setMinimumWidth(98)
+        postprocess_label.setObjectName("postprocessFormatLabel")
+        self.conf_dia.postprocessFormatLabel = postprocess_label
+        self.conf_dia.postprocessImageFormatBox = ComboBox(self)
+        self.conf_dia.postprocessImageFormatBox.setObjectName("postprocessImageFormatBox")
+        for label_text, fmt_key in (("保持原图", "keep"), ("高压缩 WebP", "webp"), ("高压缩 AVIF", "avif")):
+            self.conf_dia.postprocessImageFormatBox.addItem(label_text, userData=fmt_key)
+        self.conf_dia.postprocessSkipCorruptCheck = SwitchButton(self)
+        self.conf_dia.postprocessSkipCorruptCheck.setObjectName("postprocessSkipCorruptCheck")
+        self.conf_dia.postprocessSkipCorruptCheck.setMinimumHeight(0)
+        self.conf_dia.postprocessSkipCorruptCheck.setOnText("坏图跳过并生成缺页清单")
+        self.conf_dia.postprocessSkipCorruptCheck.setOffText("坏图跳过并生成缺页清单")
+        self.conf_dia.comicInfoCheck = SwitchButton(self)
+        self.conf_dia.comicInfoCheck.setObjectName("comicInfoCheck")
+        self.conf_dia.comicInfoCheck.setMinimumHeight(0)
+        self.conf_dia.comicInfoCheck.setOnText("自动生成 ComicInfo.xml")
+        self.conf_dia.comicInfoCheck.setOffText("自动生成 ComicInfo.xml")
+        for sw in (self.conf_dia.postprocessSkipCorruptCheck, self.conf_dia.comicInfoCheck):
+            lbl = getattr(sw, "label", None)
+            if lbl is not None:
+                lbl.setMinimumWidth(lbl.fontMetrics().horizontalAdvance(lbl.text()) + 8)
+            sw.adjustSize()
+        postprocess_row.addWidget(postprocess_label)
+        postprocess_row.addWidget(self.conf_dia.postprocessImageFormatBox)
+        postprocess_row.addStretch()
+        postprocess_row.addWidget(self.conf_dia.postprocessSkipCorruptCheck)
+        postprocess_row.addWidget(self.conf_dia.comicInfoCheck)
+
+        self.postprocess_section = QtWidgets.QWidget(self)
+        postprocess_section_layout = QtWidgets.QVBoxLayout(self.postprocess_section)
+        postprocess_section_layout.setContentsMargins(0, 0, 0, 0)
+        postprocess_section_layout.setSpacing(0)
+        postprocess_section_layout.addLayout(postprocess_row)
+
+        self.ux_prefs_section = QtWidgets.QWidget(self)
+        ux_prefs_section_layout = QtWidgets.QVBoxLayout(self.ux_prefs_section)
+        ux_prefs_section_layout.setContentsMargins(0, 0, 0, 0)
+        ux_prefs_section_layout.setSpacing(0)
+        is_en = getattr(conf, "lang", "zh_CN") == "en_US"
+        ux_prefs_label = StrongBodyLabel("Interactive" if is_en else "交互偏好", self)
+        ux_prefs_label.setMinimumWidth(98)
+        ux_prefs_label.setObjectName("uxPrefsLabel")
+        ux_prefs_row = QtWidgets.QHBoxLayout()
+        ux_prefs_row.setContentsMargins(0, 0, 0, 0)
+        ux_prefs_row.setSpacing(10)
+        ux_prefs_row.addWidget(ux_prefs_label)
+        ux_prefs_row.addWidget(self.conf_dia.compactHeaderBtn)
+        ux_prefs_row.addWidget(self.conf_dia.groupBySiteBtn)
+        ux_prefs_row.addStretch(1)
+        ux_prefs_section_layout.addLayout(ux_prefs_row)
 
         self.main_layout.addWidget(self.cookies_section)
         self.main_layout.addWidget(self.cust_map_section)
         self.main_layout.addWidget(self.second_row_section)
+        self.main_layout.addWidget(self.postprocess_section)
+        self.main_layout.addWidget(self.ux_prefs_section)
         self._section_widgets = [
             self.cookies_section,
             self.cust_map_section,
             self.second_row_section,
+            self.postprocess_section,
+            self.ux_prefs_section,
         ]
 
         self.conf_dia.skipDev = SwitchButton(self)
@@ -275,6 +392,11 @@ class ExpandSettings(QtWidgets.QWidget):
         self.conf_dia.kbShowDhb.setMinimumHeight(0)
         self.conf_dia.kbShowDhb.setOnText(res.GUI.Uic.confDia_kbShowDhb)
         self.conf_dia.kbShowDhb.setOffText(res.GUI.Uic.confDia_kbShowDhb)
+        for sw in (self.conf_dia.skipDev, self.conf_dia.kbShowDhb):
+            lbl = getattr(sw, "label", None)
+            if lbl is not None:
+                lbl.setMinimumWidth(lbl.fontMetrics().horizontalAdvance(lbl.text()) + 8)
+            sw.adjustSize()
         second_row.addWidget(self.conf_dia.skipDev)
         second_row.addWidget(self.conf_dia.kbShowDhb)
 
@@ -291,6 +413,14 @@ class ExpandSettings(QtWidgets.QWidget):
                     duration_weight=98.0,
                 ),
                 ContentTarget(widget=self.second_row_section,
+                    measure_height=self._section_target_height,
+                    duration_weight=32.0,
+                ),
+                ContentTarget(widget=self.postprocess_section,
+                    measure_height=self._section_target_height,
+                    duration_weight=32.0,
+                ),
+                ContentTarget(widget=self.ux_prefs_section,
                     measure_height=self._section_target_height,
                     duration_weight=32.0,
                 ),
@@ -311,8 +441,8 @@ class ExpandSettings(QtWidgets.QWidget):
         def _toggle_adv(_=None):
             if self._driver.is_transitioning:
                 return
-            want_expand = not self.isVisible()
-            self.conf_dia.advBtn.setChecked(want_expand)
+            want_expand = not self._expanded_state
+            self._expanded_state = want_expand
             self.conf_dia.advBtn.setText(hide_text if want_expand else show_text)
 
             if want_expand:
@@ -337,9 +467,37 @@ class ExpandSettings(QtWidgets.QWidget):
                 self._driver.collapse()
 
         self.conf_dia.advBtn.clicked.connect(_toggle_adv)
+        self.sync_postprocess_controls()
+        self.conf_dia.postprocessImageFormatBox.currentIndexChanged.connect(self._on_postprocess_format_changed)
+        self.conf_dia.postprocessSkipCorruptCheck.checkedChanged.connect(self._on_postprocess_skip_corrupt_toggled)
+        self.conf_dia.comicInfoCheck.checkedChanged.connect(self._on_comic_info_toggled)
+
+    def sync_postprocess_controls(self):
+        fmt_box = self.conf_dia.postprocessImageFormatBox
+        fmt_val = str(cgs_cfg.postprocessImageFormat.value or "keep")
+        idx = fmt_box.findData(fmt_val)
+        with QtCore.QSignalBlocker(fmt_box):
+            fmt_box.setCurrentIndex(idx if idx >= 0 else 0)
+        with QtCore.QSignalBlocker(self.conf_dia.postprocessSkipCorruptCheck):
+            self.conf_dia.postprocessSkipCorruptCheck.setChecked(bool(cgs_cfg.postprocessSkipCorrupt.value))
+        with QtCore.QSignalBlocker(self.conf_dia.comicInfoCheck):
+            self.conf_dia.comicInfoCheck.setChecked(bool(cgs_cfg.comicInfoEnabled.value))
+
+    def _on_postprocess_format_changed(self, _idx: int = 0):
+        val = str(self.conf_dia.postprocessImageFormatBox.currentData() or "keep")
+        qconfig.set(cgs_cfg.postprocessImageFormat, val)
+        cgs_cfg.save()
+
+    def _on_postprocess_skip_corrupt_toggled(self, checked: bool):
+        qconfig.set(cgs_cfg.postprocessSkipCorrupt, bool(checked))
+        cgs_cfg.save()
+
+    def _on_comic_info_toggled(self, checked: bool):
+        qconfig.set(cgs_cfg.comicInfoEnabled, bool(checked))
+        cgs_cfg.save()
 
     def _before_expand(self):
-        self.conf_dia.completerEdit.setMaximumHeight(100)
+        self.conf_dia.completerEdit.setMaximumHeight(96)
 
     def _after_collapse(self):
         self.conf_dia.completerEdit.setMaximumHeight(1000)
@@ -350,8 +508,9 @@ class ExpandSettings(QtWidgets.QWidget):
         return max(0, int(section_widget.sizeHint().height()))
 
     def _window_target_height(self, total_expand_delta):
-        target_height = self.conf_dia.maximumHeight()
-        return min(target_height, self.conf_dia.maximumHeight())
+        n = len(self._section_widgets)
+        spacing_total = max(0, n - 1) * max(0, self.main_layout.spacing()) + 4
+        return min(self.conf_dia.maximumHeight(), 336 + int(total_expand_delta) + spacing_total)
 
 
 class SupportView(FlyoutViewBase):
@@ -361,13 +520,14 @@ class SupportView(FlyoutViewBase):
     def __init__(self, conf_dia=None):
         super(SupportView, self).__init__(conf_dia)
         self.conf_dia = conf_dia
-        self.width = int(conf_dia.width() * 0.8)
+        self._view_width = int(conf_dia.width() * 0.8)
         self.layout = VBoxLayout(self)
         self.titleLayout = QtWidgets.QHBoxLayout()
         self.qqGroupBtn = HyperlinkButton(CgsIcon.QQ, "https://qm.qq.com/q/T2SONVQmiW", "QQ")
         self.discordBtn = PrimaryToolButton(CgsIcon.DISCORD, self)
         self.discordBtn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://discord.gg/BRx5xPpEYe")))
         discordTokenEdit = AcceptEdit(self)
+        self.discordTokenEdit = discordTokenEdit
         discordTokenEdit.setMinimumWidth(320)
         discordTokenEdit.setPlaceholderText("前往 discord 向 bot 获取..")
         discordTokenEdit.setText(str(getattr(conf, "discord_share_user_token", "") or ""))
@@ -385,45 +545,32 @@ class SupportView(FlyoutViewBase):
         self.titleLayout.addWidget(discordTokenEdit)
         self.titleLayout.addItem(spacerItem)
         self.titleLayout.addWidget(self.closeBtn)
-        
+
+        self.contentLabel = BodyLabel(res.GUI.Uic.confDia_support_content)
+
         self.promoteLayout = QtWidgets.QHBoxLayout()
-        self.promoteBtn = HyperlinkButton(FluentIcon.LINK, self.res.confDia_promote_url, self.res.confDia_promote_title)
-        self.promoteLayout.addWidget(self.promoteBtn)
+        self.feedBtn = PrimaryPushButton(FluentIcon.LINK, self.res.confDia_promote_title, self)
+        self.feedBtn.clicked.connect(self._open_feed_page)
+        self.promoteLayout.addWidget(self.feedBtn)
         self.promoteLayout.addItem(QtWidgets.QSpacerItem(10, 10, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum))
-
-        self.contentLabel = BodyLabel(res.GUI.Uic.confDia_support_content) 
-
-        self.affLayout = QtWidgets.QHBoxLayout()
-        self.riesBtn = HyperlinkButton(FluentIcon.EDUCATION, "https://Ries.ai?c=Jzva", "英语插件")
-        self.siliconBtn = HyperlinkButton(FluentIcon.CLOUD, "https://cloud.siliconflow.cn/i/j0SGXRO6", "硅基")
-        self.yuqueBtn = PrimaryPushButton(FluentIcon.QUICK_NOTE, "语雀")
-        def _yuque():
-            copyBtn = TransparentToolButton(FluentIcon.COPY)
-            ib = CustomInfoBar.show_custom(title='', content='点按钮复制邀请码', parent=self.conf_dia, _type="INFORMATION",
-                ib_pos=InfoBarPosition.TOP, widgets=[copyBtn])
-            def _copied():
-                QApplication.clipboard().setText("CZULIQ")
-                InfoBar.success(title='', content='已复制', parent=self.conf_dia, position=InfoBarPosition.TOP, duration=2000)
-                ib.close()
-            copyBtn.clicked.connect(_copied)
-            safe_single_shot(4000, lambda: QDesktopServices.openUrl(QUrl("https://www.yuque.com")))
-        self.yuqueBtn.clicked.connect(_yuque)
-        self.affLayout.addWidget(self.riesBtn)
-        self.affLayout.addWidget(self.siliconBtn)
-        self.affLayout.addWidget(self.yuqueBtn)
-        self.affLayout.addItem(QtWidgets.QSpacerItem(10, 10, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum))
 
         self.layout.addLayout(self.titleLayout)
         self.hLine = QtWidgets.QFrame(self)
         self.hLine.setFrameShape(QtWidgets.QFrame.HLine)
         self.hLine.setFrameShadow(QtWidgets.QFrame.Sunken)
         self.layout.addWidget(self.hLine)
-        self.layout.addLayout(self.promoteLayout)
         self.layout.addWidget(self.contentLabel)
-        self.layout.addLayout(self.affLayout)
-        # self.layout.addLayout(self.picLayout)
-        self.setFixedWidth(self.width)
+        self.layout.addLayout(self.promoteLayout)
+        self.setFixedWidth(self._view_width)
         self.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Preferred)
+
+    def _open_feed_page(self):
+        self.closed.emit()
+        gui = getattr(self.conf_dia, "gui", None)
+        if gui is not None and hasattr(gui, "open_url_by_browser"):
+            gui.open_url_by_browser(self.res.confDia_promote_url)
+        else:
+            QDesktopServices.openUrl(QUrl(self.res.confDia_promote_url))
 
 
 class IndeterminateBarFView(FlyoutViewBase):

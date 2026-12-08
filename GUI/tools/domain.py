@@ -1,9 +1,10 @@
 from PySide6.QtCore import Qt, QTimer
+from GUI.core import notify
 from GUI.core.timer import safe_single_shot
 from PySide6.QtWidgets import QHBoxLayout
 from qfluentwidgets import (
     VBoxLayout, FlyoutViewBase, FlyoutAnimationType,
-    InfoBadge, InfoBar, InfoBarPosition, StateToolTip
+    InfoBadge, InfoBarPosition, StateToolTip
 )
 
 from assets import res as ori_res
@@ -83,16 +84,16 @@ class DomainToolView(FlyoutViewBase):
             t_f = self.gui.gui_site_runtime.domain_cache_path()
             prefix_tip = tools_res.doamin_success_tip % (_domain, t_f)
             sc = 4
-            InfoBar.success(
-                title='', content=f"{prefix_tip}{tools_res.reboot_tip % str(sc)}",
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP,
+            notify.show(
+                "success", title='', content=f"{prefix_tip}{tools_res.reboot_tip % str(sc)}",
+                position=InfoBarPosition.TOP,
                 duration=sc*1000, parent=self.browser
             )
             safe_single_shot(sc*1000, self.gui.reset_search_context)
         else:
-            InfoBar.error(
-                title='', content=tools_res.doamin_error_tip,
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP,
+            notify.show(
+                "error", title='', content=tools_res.doamin_error_tip,
+                position=InfoBarPosition.TOP,
                 duration=7500, parent=self.browser
             )
 
