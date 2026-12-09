@@ -69,6 +69,7 @@ coverage.xml
 *.po
 *.mo
 *.pot
+*.qm
 
 # Django stuff:
 *.log

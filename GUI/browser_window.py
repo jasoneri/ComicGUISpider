@@ -4,11 +4,13 @@ import os
 import sys
 import re
 import json
+import shiboken6
 from PySide6 import QtNetwork
-from PySide6.QtCore import Qt, QUrl, QEvent, QSize, Signal, QLoggingCategory
-from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+from PySide6.QtCore import QCoreApplication, Qt, QUrl, QEvent, QSize, Signal, QLoggingCategory
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QShortcut
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
-from qfluentwidgets import InfoBar, InfoBarPosition, FluentIcon as FIF, IndeterminateProgressBar, ToolTipFilter, ToolTipPosition
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
+from qfluentwidgets import CaptionLabel, InfoBarIcon, InfoBarPosition, FluentIcon as FIF, IndeterminateProgressBar, PrimaryPushButton, ToolTipFilter, ToolTipPosition
 from qframelesswindow import FramelessMainWindow
 from qframelesswindow.webengine import FramelessWebEngineView
 from qframelesswindow.utils import startSystemMove
@@ -19,24 +21,55 @@ from GUI.core.browser.runtime import (
 )
 from GUI.core.browser.download import BrowserDownloadController
 from GUI.core.browser.environment import build_browser_environment
+from GUI.core.browser.dedup_status import DedupStatusEntry
 from GUI.core.browser.login import BrowserLoginController
 from GUI.core.browser.page_runtime import BrowserPageRuntime
 from GUI.core.browser.profile import create_browser_window_profile
 from GUI.core.browser.subscription import PreviewSubscriptionController
 from GUI.core.browser.types import BrowserChallengeSpec, BrowserEnvironmentConfig
 from GUI.core.browser.window_mode import BrowserDoHProxyRuntime, BrowserWindowModeController
+from GUI.core import notify
+from GUI.core.theme import theme_mgr
+from GUI.core.timer import safe_single_shot
 from GUI.uic.browser import Ui_browser
-from GUI.uic.qfluent import CustomInfoBar, MonkeyPatch as FluentMonkeyPatch
+from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
 from GUI.tools import CopyUnfinished
-from assets import res
+from utils.i18n import t
 from variables import CGS_DOC
 
 _SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
+def _close_dev_tools_widget(dev_tools) -> None:
+    if dev_tools is not None and shiboken6.isValid(dev_tools):
+        dev_tools_page = dev_tools.page()
+        if dev_tools_page is not None and shiboken6.isValid(dev_tools_page):
+            dev_tools_page.setInspectedPage(None)
+        dev_tools.close()
+
+
+def _teardown_window_webengine(page, dev_tools_holder: list, *, delete_page: bool = False) -> None:
+    """释放窗口级 WebEngine 引用（拦截器解绑 + 关闭无父 DevTools + 退出期先于共享 profile 销毁 page）。
+
+    模块级函数：`destroyed` 回调闭包捕获引用后直接调用，绝不触碰半销毁的窗口。
+    """
+    dev_tools = dev_tools_holder[0]
+    dev_tools_holder[0] = None
+    _close_dev_tools_widget(dev_tools)
+    if page is not None and shiboken6.isValid(page):
+        page.setUrlRequestInterceptor(None)
+        if delete_page:
+            shiboken6.delete(page)
+
 
 class CustomWebEnginePage(QWebEnginePage):
+    def __init__(self, profile, parent=None, *, interceptor=None):
+        super().__init__(profile, parent)
+        self._interceptor = interceptor
+        if interceptor is not None:
+            self.setUrlRequestInterceptor(interceptor)
+
     def createWindow(self, _type):
-        new_page = CustomWebEnginePage(self.profile(), self.parent())
+        new_page = CustomWebEnginePage(self.profile(), self.parent(), interceptor=self._interceptor)
         new_page.urlChanged.connect(lambda url: self.setUrl(url) if url.isValid() else None)
         return new_page
 
@@ -111,6 +144,9 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self._first_show = True
         self.gui = gui
         self.dev_tools = None
+        self._dev_tools_holder = [None]
+        self._tour_overlay = None
+        self._tour_session = None
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.interceptor = BrowserRequestInterceptor(self)
         self.interceptor.configure_monitor_vote_header(
@@ -118,11 +154,13 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
             page_path="/deploy/monitor", header_name="X-CGS-Flag", header_value="cgs-vote",
         )
         doh_proxy_bootstrap = BrowserDoHProxyRuntime.prepare_before_webengine(webengine_doh_url)
+        self.view = FramelessWebEngineView(self)
         self.profile = create_browser_window_profile(self, persistent=persistent_profile)
         # Qt6 drops downloadRequested unless accepted; station pages (μsPalace etc.) need the save dialog.
         self.download_controller = BrowserDownloadController(self, self.profile)
-        self.view = FramelessWebEngineView(self)
-        self.view.setPage(CustomWebEnginePage(self.profile, self.view))
+        # 拦截器按窗口绑在专属 CustomWebEnginePage 上而非共享 profile 上，多窗口共存互不顶替。
+        self._web_page = CustomWebEnginePage(self.profile, self.view, interceptor=self.interceptor)
+        self.view.setPage(self._web_page)
         self.page_runtime = BrowserPageRuntime(self)
         settings = self.view.settings()
         settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
@@ -137,7 +175,6 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         settings.setAttribute(QWebEngineSettings.WebAttribute.AllowRunningInsecureContent, True)
         # self.profile.setHttpUserAgent(
         #     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.141 Safari/537.36")
-        self.profile.setUrlRequestInterceptor(self.interceptor)
         self.window_mode = BrowserWindowModeController(self, self.interceptor, doh_proxy_bootstrap=doh_proxy_bootstrap)
         self.login_controller = BrowserLoginController(self)
         preview_file = getattr(self.gui, "tf", None)
@@ -148,6 +185,36 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self.setupUi(self)
         self.zoom_mgr = ZoomManager(self)
         self.subscription = PreviewSubscriptionController(self)
+        self.dedup_status = DedupStatusEntry(self)
+        self._context_book_key = ""
+        self._context_book_meta: dict[str, dict] = {}
+        self._apply_web_theme()
+        _theme_cb = self._apply_web_theme
+        theme_mgr.subscribe(_theme_cb)
+        self.destroyed.connect(lambda *_args, cb=_theme_cb: theme_mgr.unsubscribe(cb))
+        # 兜底清理：不走 closeEvent 的直接析构与进程退出期（先于共享 profile 销毁 page）。
+        web_page = self._web_page
+        dev_tools_holder = self._dev_tools_holder
+        self.destroyed.connect(
+            lambda *_args, _page=web_page, _holder=dev_tools_holder:
+                _teardown_window_webengine(_page, _holder, delete_page=True)
+        )
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._on_app_about_to_quit)
+
+    def _apply_web_theme(self, _theme=None) -> None:
+        is_dark = theme_mgr.is_dark
+        if shiboken6.isValid(self._web_page):
+            self._web_page.setBackgroundColor(QColor("#020617") if is_dark else QColor("#f3f7fb"))
+        if not shiboken6.isValid(self.view):
+            return
+        current_url = self.view.url()
+        if current_url.isLocalFile():
+            theme_val = "dark" if is_dark else "light"
+            self.page_runtime.run_js(
+                f"document.documentElement.dataset.previewTheme = {json.dumps(theme_val)};"
+            )
 
     def updateFrameless(self):
         runtime = getattr(self, "page_runtime", None)
@@ -167,16 +234,50 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
 
     def _set_dev_tools(self):
         from PySide6.QtWebEngineWidgets import QWebEngineView
-        self.dev_tools = QWebEngineView()
-        self.dev_tools.setWindowTitle("DevTools")
-        self.dev_tools.page().setInspectedPage(self.view.page())
-        self.dev_tools.show()
+        self._close_dev_tools()
+        dev_tools = QWebEngineView()
+        dev_tools.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        dev_tools.setWindowTitle("DevTools")
+        dev_tools.page().setInspectedPage(self.view.page())
+        self.dev_tools = dev_tools
+        self._dev_tools_holder[0] = dev_tools
+        dev_tools.destroyed.connect(lambda *_args: self._clear_dev_tools_ref(dev_tools))
+        dev_tools.show()
+
+    def _clear_dev_tools_ref(self, dev_tools):
+        if self._dev_tools_holder[0] is dev_tools:
+            self._dev_tools_holder[0] = None
+        if self.dev_tools is dev_tools:
+            self.dev_tools = None
+
+    def _should_show_cf_challenge_tip(self) -> bool:
+        if not self.login_controller.is_active:
+            return True
+        page_title = str(self.view.title() or "")
+        combined = f"{self.windowTitle()} {page_title}".casefold()
+        cf_markers = (
+            "just a moment",
+            "cloudflare",
+            "attention required",
+            "verify you are human",
+            "安全验证",
+            "请稍候",
+            "真人验证",
+        )
+        return any(marker in combined for marker in cf_markers)
+
+    def set_login_banner_visible(self, visible: bool) -> None:
+        is_vis = bool(visible)
+        self.loginSaveBannerBar.setVisible(is_vis)
+        self.loginSaveBannerBtn.setVisible(is_vis)
 
     def showEvent(self, event):
         super(BrowserWindow, self).showEvent(event)
-        if not self.window_mode.uses_page_scan:
-            CustomInfoBar.show_custom('', res.GUI.BrowserWindow_cf_challenge_tip,
-                parent=self, _type="INFORMATION", ib_pos=InfoBarPosition.BOTTOM_LEFT)
+        if not self.window_mode.uses_page_scan and self._should_show_cf_challenge_tip():
+            notify.show(
+                "info", title='', content=t("cf验证需要人工点击，请耐心等待(空白页则刷新)\n之后首页出现会自动退回界面，全程不要主动关闭内置浏览器"),
+                parent=self, icon=InfoBarIcon.INFORMATION, position=InfoBarPosition.BOTTOM_LEFT, duration=-1,
+            )
         if self._first_show:
             self._first_show = False
             # Early-open / warmup may have no preview HTML yet. Loading about:blank
@@ -184,6 +285,21 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
             local_preview = self.home_url.toLocalFile() if self.home_url.isLocalFile() else ""
             if local_preview and os.path.exists(local_preview):
                 self.load_home()
+                if self.window_mode.uses_page_scan:
+                    safe_single_shot(260, self._maybe_auto_start_tour)
+        self.dedup_status.sync()
+
+    def changeEvent(self, event):
+        super(BrowserWindow, self).changeEvent(event)
+        # 设置窗保存去重/标识开关后回到预览窗：此刻重新同步悬浮按钮态，无需等下一次预览发布。
+        if event.type() == QEvent.Type.WindowActivate:
+            self.dedup_status.sync()
+
+    def resizeEvent(self, event):
+        super(BrowserWindow, self).resizeEvent(event)
+        dedup_status = getattr(self, "dedup_status", None)
+        if dedup_status is not None:
+            dedup_status.reposition()
 
     def setupUi(self, _window):
         super(BrowserWindow, self).setupUi(_window)
@@ -211,7 +327,7 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self.backBtn.clicked.connect(self.view.back)
         self.forwardBtn.clicked.connect(self.view.forward)
         self.refreshBtn.clicked.connect(self.reload_current_view)
-        self.ensureBtn.clicked.connect(lambda: self.ensure(self.window_mode.ensure_callback))
+        self.ensureBtn.clicked.connect(self.window_mode.on_ensure_clicked)
         self.closeBtn.clicked.connect(self.close)
         
         self._dev_tools_shortcut = QShortcut(QKeySequence(Qt.Key.Key_F12), self)
@@ -220,17 +336,61 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         def copy_unfinished_tasks():
             _ = CopyUnfinished(self.gui.task_mgr.unfinished_tasks)
             _.to_clip()
-            InfoBar.success(
-                title='Copied Tip', content=self.gui.res.copied_tip % _.length,
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP,
+            notify.show(
+                "success",
+                title='Copied Tip', content=t("后台将复制[%s]条到剪贴板", _.length),
+                orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.TOP,
                 duration=2500, parent=self.view
             )
 
         self.copyBtn.clicked.connect(copy_unfinished_tasks)
-        self.addressEdit.setPlaceholderText("输入链接后回车")
+        self.setWindowTitle(t("内置浏览器"))
+        self.topHintBox.setToolTip(t("窗口置顶"))
+        self.homeBtn.setToolTip(t("回到初始页"))
+        self.backBtn.setToolTip(t("后退"))
+        self.forwardBtn.setToolTip(t("前进"))
+        self.refreshBtn.setToolTip(t("刷新页面"))
+        self.copyBtn.setToolTip(t("复制未完成"))
+        self.ensureBtn.setToolTip(t("下载所选"))
+        self.addressEdit.setPlaceholderText(t("输入链接后回车"))
         self.addressEdit.custSignal.connect(self._handle_address_submit)
-        self.horizontalLayout.addWidget(self.view)
-        self.view.urlChanged.connect(lambda _url: self.addressEdit.setText(_url.toString()))
+        self.webContentHost = QWidget(self)
+        self.webContentLayout = QVBoxLayout(self.webContentHost)
+        self.webContentLayout.setContentsMargins(0, 0, 0, 0)
+        self.webContentLayout.setSpacing(4)
+        self.loginSaveBannerBar = QFrame(self.webContentHost)
+        self.loginSaveBannerBar.setObjectName("loginSaveBannerBar")
+        self.loginSaveBannerBar.setStyleSheet(
+            "QFrame#loginSaveBannerBar {"
+            "background: rgba(128, 128, 128, 0.08);"
+            "border: 1px solid rgba(128, 128, 128, 0.22);"
+            "border-radius: 8px;"
+            "}"
+        )
+        banner_lay = QHBoxLayout(self.loginSaveBannerBar)
+        banner_lay.setContentsMargins(12, 6, 12, 6)
+        banner_lay.setSpacing(10)
+        banner_lay.addWidget(CaptionLabel(t("完成网页登录后，点击右侧保存当前站点 Cookies"), self.loginSaveBannerBar))
+        banner_lay.addStretch(1)
+        self.loginSaveBannerBtn = PrimaryPushButton(FIF.SAVE, t("保存 Cookies"), self.loginSaveBannerBar)
+        self.loginSaveBannerBtn.setObjectName("loginSaveBannerBtn")
+        self.loginSaveBannerBtn.setFixedWidth(176)
+        self.loginSaveBannerBtn.hide()
+        self.loginSaveBannerBtn.clicked.connect(self.ensureBtn.click)
+        banner_lay.addWidget(self.loginSaveBannerBtn)
+        self.loginSaveBannerBar.hide()
+        self.webContentLayout.addWidget(self.loginSaveBannerBar)
+        self.webContentLayout.addWidget(self.view, 1)
+        self.horizontalLayout.addWidget(self.webContentHost)
+
+        def _sync_address_bar(url):
+            self.addressEdit.setText(url.toString())
+            self.addressEdit.setCursorPosition(0)
+
+        self.view.urlChanged.connect(_sync_address_bar)
+        self.addressEdit.textChanged.connect(
+            lambda _text: self.addressEdit.setCursorPosition(0) if not self.addressEdit.hasFocus() else None
+        )
         for button in (
             self.topHintBox, self.homeBtn, self.backBtn, self.forwardBtn, self.refreshBtn, self.copyBtn, self.ensureBtn,
         ):
@@ -297,9 +457,8 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
             FluentMonkeyPatch.rbutton_menu_PulishPage(self)
         else:
             FluentMonkeyPatch.rbutton_menu_WebEngine(self)
+        self._bind_page_interceptor()
         self.view.load(self.home_url)
-        if self._set_referer_nterceptor:
-            self.profile.setUrlRequestInterceptor(self.interceptor)
 
     def reload_current_view(self):
         current_url = self.view.url()
@@ -439,7 +598,79 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
             self.loadingBar.stop()
         self.loadingBar.hide()
 
+    def _bind_page_interceptor(self):
+        """确保本窗口专属 page 持有本窗口 interceptor（不污染共享 profile）。"""
+        if shiboken6.isValid(self._web_page):
+            self._web_page.setUrlRequestInterceptor(self.interceptor)
+
+    def _release_page_interceptor(self):
+        """窗口关闭前摘掉 page 上的 interceptor。"""
+        if shiboken6.isValid(self._web_page):
+            self._web_page.setUrlRequestInterceptor(None)
+
+    def _close_dev_tools(self):
+        dev_tools = self.dev_tools
+        self.dev_tools = None
+        self._dev_tools_holder[0] = None
+        _close_dev_tools_widget(dev_tools)
+
+    def _on_app_about_to_quit(self):
+        _teardown_window_webengine(self._web_page, self._dev_tools_holder, delete_page=True)
+
+    def _ensure_tour_overlay(self):
+        if self._tour_overlay is None:
+            from GUI.uic.qfluent.components.tour import CoachmarkTourOverlay
+            self._tour_overlay = CoachmarkTourOverlay(self)
+        return self._tour_overlay
+
+    def _cleanup_tour_session(self, *, restore_view: bool = True):
+        session = self._tour_session
+        self._tour_session = None
+        if session is not None:
+            session.cleanup(restore_view=restore_view)
+
+    def start_tour(self, *, replay: bool = False, on_finished=None) -> bool:
+        from GUI.manager.tour import (
+            _BrowserTourMockSession,
+            build_browser_tour_steps,
+            mark_browser_tour_seen,
+            should_auto_start_browser_tour,
+        )
+        if not replay and not should_auto_start_browser_tour():
+            return False
+        self._cleanup_tour_session(restore_view=False)
+        session = _BrowserTourMockSession(self)
+        self._tour_session = session
+        overlay = self._ensure_tour_overlay()
+
+        def _done(reason: str) -> None:
+            self._cleanup_tour_session(restore_view=True)
+            mark_browser_tour_seen()
+            if callable(on_finished):
+                on_finished(reason)
+
+        started = overlay.start(
+            build_browser_tour_steps(self, session=session),
+            on_complete=_done,
+        )
+        if not started:
+            self._cleanup_tour_session(restore_view=False)
+        return started
+
+    def dismiss_tour(self, *, restore_view: bool = True) -> None:
+        if self._tour_overlay is not None and self._tour_overlay.is_running:
+            self._tour_overlay.dismiss()
+        self._cleanup_tour_session(restore_view=restore_view)
+
+    def _maybe_auto_start_tour(self):
+        if not shiboken6.isValid(self) or not self.isVisible():
+            return
+        if not self.window_mode.uses_page_scan:
+            return
+        self.start_tour(replay=False)
+
     def closeEvent(self, event):
+        self.dismiss_tour(restore_view=False)
         self.page_runtime.shutdown()
         self.window_mode.shutdown()
         self.download_controller.shutdown()
@@ -449,6 +680,10 @@ class BrowserWindow(FramelessMainWindow, Ui_browser):
         self.window_mode.invoke_close_handler(event)
         if not event.isAccepted():
             return
+        self._release_page_interceptor()
+        self._close_dev_tools()
         if getattr(self.gui, "BrowserWindow", None) is self:
             self.gui.BrowserWindow = None
+        if getattr(self.gui, "_tour_browser_window", None) is self:
+            self.gui._tour_browser_window = None
         super().closeEvent(event)

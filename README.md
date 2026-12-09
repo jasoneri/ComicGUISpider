@@ -6,9 +6,6 @@
   <a href="https://img-cgs.101114105.xyz/file/cgs/1777320602636_normal.webm" target="_blank">
     <img src="https://img-cgs.101114105.xyz/file/cgs/1772889192994_fake-play.png" alt="logo" height="140">
   </a>
-  <a href="https://img-cgs.101114105.xyz/file/cgs/1777322414802_danbooru.webm" target="_blank">
-    <img src="https://img-cgs.101114105.xyz/file/cgs/1777735134939_fake-danbooru.png" alt="logo" height="135">
-  </a>
   <a href="https://img-cgs.101114105.xyz/file/rv/1783171021752_app.webm" target="_blank">
     <img src="https://img-cgs.101114105.xyz/file/rv/1783000491990_app_cover.png" alt="logo" height="160">
   </a>
@@ -16,12 +13,13 @@
     <img src="https://img-cgs.101114105.xyz/file/cgs/1779095744969_cgs-logo.png" alt="logo" height="160">
   </a>
 <br clear="center">
+   &emsp;
   <img src="https://img.shields.io/github/license/jasoneri/ComicGUISpider" alt="tag">
   <img src="https://img.shields.io/badge/Platform-All-blue?color=#4ec820" alt="tag">
   <img src="https://img.shields.io/badge/-%3E3.12-brightgreen.svg?logo=python" alt="tag">
   <a href="https://github.com/jasoneri/ComicGUISpider/releases" target="_blank">
     <img src="https://img.shields.io/github/downloads/jasoneri/ComicGUISpider/total?style=social&logo=github" alt="tag">
-  </a>&nbsp; &emsp;
+  </a>&nbsp; &emsp; 
   <a href="https://cgs.101114105.xyz">🏠主页</a> | 
   <a href="https://cgs.101114105.xyz/deploy/quick-start">🚀快速上手</a> | 
   <a href="https://cgs.101114105.xyz/faq">❓常见问题</a> | 
@@ -36,7 +34,7 @@
 - 多种使用方式，多开同时操作不同网站，各站点特有功能，任务面板等
 - 无感翻页提交，已下载记录等提示
 - 预设，去重，加标识符等各种自定义配置
-- 漫画外其他工具集 scriptWin
+- v2.13.1 起 [ScriptTool](https://cgs.101114105.xyz/script/) 切离为 单独项目 [ACGGR](https://github.com/jasoneri/ACGGR)
 
 **更多移步查阅 [🎸功能文档](https://cgs.101114105.xyz/feat/)**
 
@@ -50,7 +48,7 @@
 | [绅士漫画(wnacg)](https://www.wnacg.com/) | :cn: |
 | [ExHentai](https://exhentai.org/) | 🌏 | 代理 |
 | [Hitomi](https://hitomi.la/) | 🌏 | |
-| Script | 🌏 | [~~Kemono~~ pawchive](https://pawchive.pw)<br>[Danbooru](https://danbooru.donmai.us/) |
+| Script | 🌏 | v2.13.1 起切离为 单独项目 [ACGGR](https://github.com/jasoneri/ACGGR) |
 | [HComic](https://h-comic.com/) | 🌏 | 代理 |
 | [Nhentai](https://nhentai.net/) | 🌏 | 代理 |
 | [jestful](https://jestful.net/) | 🌏 | 表漫/生肉 |
@@ -72,7 +70,7 @@
 
 > [🔗这版改了什么](https://cgs.101114105.xyz/changelog/history) /
  [⛅更新方法](https://cgs.101114105.xyz/deploy/quick-start.html#_4-%E6%9B%B4%E6%96%B0) /
- [📝开发板](https://www.yuque.com/baimusheng/programer/vxlg9kdke2by2t7h?singleDoc)
+ [📝开发板](https://share.101114105.xyz/s/b_w9xK1Q4Z3tfSh7rgApeA/)
 
 ## 🍮食用搭配(阅读器)
 

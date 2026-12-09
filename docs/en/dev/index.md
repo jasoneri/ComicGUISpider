@@ -163,7 +163,7 @@ Complete development in the following six parts:
 2. Pick the correct mixin / structure based on the site capability combination:
    - Each provider file usually contains three classes: `XxxParser` (inherits `Previewer`, handles parsing), `XxxReqer` (inherits `Req`, handles requests and preview flow), `XxxUtils` (inherits `Utils` + `Previewer`, composes `parser` and `reqer_cls`)
    - R18 sites usually center on `EroUtils`
-   - Use `DomainUtils` when dynamic domain is needed
+   - For publish-page dynamic domains, follow the `DomainUtils` pattern in `wnacg` and `jm`
    - Add `Cookies` when cookies are needed
 3. Define at least these static configs in `XxxUtils`:
    - `name` / `domain` / `index`
@@ -180,7 +180,7 @@ Complete development in the following six parts:
    - `parse_publish_()`
    - resource locating / response adaptation helpers
    - site-specific exception types
-7. Expose root causes directly. Avoid silent empty returns or unexplained compatibility patches.
+7. A global exception-handling mechanism already exists; do not add redundant catches, silent empty returns, or unexplained compatibility patches in business code.
 
 **3. Spider part**
 
@@ -199,7 +199,7 @@ Complete development in the following six parts:
    - `domain`
    - `search_url_head`
    - `book_id_url` / `transfer_url` (when required by base class or redirect flow)
-   - `mappings` (when still required by base class)
+   - `mappings` (support at least the literal Chinese spider keys `首页` or `更新` by default)
    - `turn_page_search` / `turn_page_info` (when page mapping is still required by base class)
 5. Implement only missing download fan-out points:
    - `_process_episode()`: regular manga sites consume `Episode.page_urls` and assemble item; raise a clear error when not populated, as a self-check for the provider preview chain
@@ -225,10 +225,11 @@ Complete development in the following six parts:
    - `STATUS_TIP`
    - `COOKIES_SUPPORT` (only when login-state cookies are needed; do not write non-login short-lived tokens)
    - capability sets: `specials()` / `mangas()` / `cn_proxy()` / `aggr()` / `clip()`
-4. Make the `specials()` and `preview_fetch_episodes()` contract explicit:
+4. Any newly added `utils.website.info.XxxBookInfo` type (used by the cgs-share flow by default) must be added to the pickle deserialization allowlist in `utils/share/serializer.py`
+5. Make the `specials()` and `preview_fetch_episodes()` contract explicit:
    - Sites in `specials()` usually do not need CLI `-i2`
    - Non-`specials()` sites must keep the episode selection chain working
-5. Modify `GUI/manager/preprocess.py` only when the site truly needs dedicated preprocessing
+6. Modify `GUI/manager/preprocess.py` only when the site truly needs dedicated preprocessing
 
 **5. Tests and regression**
 
@@ -252,7 +253,7 @@ Complete development in the following six parts:
 - Use `uv` by default
 - Use `unittest` for tests; if automated verification is needed, let the agent create scripts under `test/`
 - Do not add comments unless necessary
-- Expose root causes directly. Do not hide error stacks
+- Do not add redundant catches in business code, and do not hide error tracebacks
 - After coding, use `$style-refactor` for one structural cleanup pass on this round of changes
 - Remind the user that the PR should merge into the latest current `*-dev` branch
 ```

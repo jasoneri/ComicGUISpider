@@ -3,11 +3,12 @@ from urllib.parse import urlparse
 from PySide6.QtCore import Qt, QObject, Signal, Slot, QThread, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWebChannel import QWebChannel
-from qfluentwidgets import InfoBar, InfoBarPosition
+from qfluentwidgets import InfoBarPosition
 
-from assets import res as ori_res
+from utils.i18n import t
 from utils.chore import extract_domains
 from utils.config.qc import cgs_cfg
+from GUI.core import notify
 from GUI.tools.domain import DomainToolView
 
 
@@ -148,18 +149,17 @@ class PublishDomainManager(QObject):
         gui_site_runtime = self.gui.gui_site_runtime
         if gui_site_runtime is None:
             raise RuntimeError("gui_site_runtime unavailable for publish url set")
-        tools_res = ori_res.GUI.Tools
         if not url:
             cgs_cfg.publish.set_url(gui_site_runtime.name, "")
-            InfoBar.success(
-                title='', content="已清除用户发布页地址，回退程序静态默认",
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP, duration=4000, parent=self.gui.BrowserWindow
+            notify.show(
+                "success", title='', content=t("已清除用户发布页地址，回退程序静态默认"),
+                position=InfoBarPosition.TOP, duration=4000, parent=self.gui.BrowserWindow
             )
             return
         if urlparse(url).scheme not in ("http", "https"):
-            InfoBar.error(
-                title='', content=f"{tools_res.doamin_error_tip}\n发布页地址需以 http:// 或 https:// 开头",
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP, duration=7500, parent=self.gui.BrowserWindow
+            notify.show(
+                "error", title='', content=f"{t('域名全无效，请你自行检查，再次声明CGS并不能突破现网络环境去访问')}\n{t('发布页地址需以 http:// 或 https:// 开头')}",
+                position=InfoBarPosition.TOP, duration=7500, parent=self.gui.BrowserWindow
             )
             return
         self._task_id += 1
@@ -186,10 +186,9 @@ class PublishDomainManager(QObject):
         if not raw:
             return
         if urlparse(raw).scheme not in ("http", "https"):
-            tools_res = ori_res.GUI.Tools
-            InfoBar.error(
-                title='', content=f"{tools_res.doamin_error_tip}\n发布页地址需以 http:// 或 https:// 开头",
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP, duration=7500, parent=self.gui.BrowserWindow
+            notify.show(
+                "error", title='', content=f"{t('域名全无效，请你自行检查，再次声明CGS并不能突破现网络环境去访问')}\n{t('发布页地址需以 http:// 或 https:// 开头')}",
+                position=InfoBarPosition.TOP, duration=7500, parent=self.gui.BrowserWindow
             )
             return
         QDesktopServices.openUrl(QUrl(raw))
@@ -205,10 +204,9 @@ class PublishDomainManager(QObject):
             return
         if self._current_view:
             self._current_view.dismiss_loading()
-        tools_res = ori_res.GUI.Tools
-        InfoBar.error(
-            title='', content=f"{tools_res.doamin_error_tip}\n{error}",
-            orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP, duration=7500, parent=self.gui.BrowserWindow
+        notify.show(
+            "error", title='', content=f"{t('域名全无效，请你自行检查，再次声明CGS并不能突破现网络环境去访问')}\n{error}",
+            position=InfoBarPosition.TOP, duration=7500, parent=self.gui.BrowserWindow
         )
 
     def _on_thread_finished(self, task_id):

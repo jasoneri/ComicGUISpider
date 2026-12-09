@@ -79,11 +79,6 @@ hero:
     <td style="text-align: center; vertical-align: middle;" rowspan="3">
       <HomeDemoVideo src="{{URL_IMG}}/file/cgs/1777320602636_normal.webm" title="AGS demo"></HomeDemoVideo>
     </td>
-    <td style="text-align: left;"><strong>🎮Script:<br>
-    <a href="/script/pawchive/">Pawchive</a><br>
-    <a href="/script/danbooru/">Danbooru</a><br>
-    <a href="/script/#_3-cbg-cornerbackground">Cbg</a><br>
-    </strong></td>
   </tr>
   <tr><td style="text-align: left;"><a href="/feat/clip/"><strong>📋读剪贴板</strong></a></td></tr>
   <tr><td style="text-align: left;"><a href="/feat/ags/"><strong>🔎聚合搜索</strong></a></td></tr>
@@ -94,7 +89,7 @@ hero:
 - 多种使用方式，多开同时操作不同网站，各站点特有功能，任务面板等
 - 无感翻页提交，已下载记录等提示
 - 预设，去重，加标识符等各种自定义配置
-- 漫画外其他工具集 scriptWin
+- v2.13.1 起 [ScriptTool](/script/) 切离为 单独项目 [ACGGR](https://github.com/jasoneri/ACGGR)
 
 ## 食用搭配(阅读器)
 

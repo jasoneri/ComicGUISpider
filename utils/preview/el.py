@@ -1,10 +1,10 @@
 import html
 
-from assets import res
 from utils import PresetHtmlEl
+from utils.i18n import t
 
 def favorite_btn_html(idx):
-    favorite_tip = html.escape(res.GUI.card_favorite_toggle, quote=True)
+    favorite_tip = html.escape(t("收藏/取消收藏", context="WebPreview"), quote=True)
     return f'''
                 <label class="card-favorite-btn ui-bookmark" data-book-key="{idx}" role="button" tabindex="0" aria-pressed="false" aria-label="{favorite_tip}" title="{favorite_tip}">
                     <input class="card-favorite-input" type="checkbox" tabindex="-1" aria-hidden="true">
@@ -97,13 +97,13 @@ class MangaEl(ElMinix):
         meta = []
         meta_badges = []
         if artist := getattr(book, "artist", None):
-            meta_badges.append(f"{res.Terms.author}: {artist}")
+            meta_badges.append(f"{t('作者', context='WebPreview')}: {artist}")
         if popular := getattr(book, "popular", None):
-            meta_badges.append(f"{res.Terms.popularity}: {popular}")
+            meta_badges.append(f"{t('热度', context='WebPreview')}: {popular}")
         if last_chapter := getattr(book, "last_chapter_name", None):
-            meta.append(f"{res.Terms.latest}: {last_chapter}")
+            meta.append(f"{t('最新', context='WebPreview')}: {last_chapter}")
         if updated := getattr(book, "datetime_updated", None):
-            meta.append(f"{res.Terms.update}: {updated}")
+            meta.append(f"{t('更新', context='WebPreview')}: {updated}")
         return cls.create(
             getattr(book, "idx", ""),
             getattr(book, "img_preview", None) or "",

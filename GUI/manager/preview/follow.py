@@ -3,14 +3,16 @@ from datetime import datetime, timezone
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QListWidgetItem
 from qfluentwidgets import (
-    InfoBar,
     InfoBarPosition,
     ListWidget,
-    MessageBoxBase,
     PushButton,
     SubtitleLabel,
 )
+from shiboken6 import isValid
 
+from utils.i18n import get_language, t
+from GUI.core import notify
+from GUI.uic.qfluent.components.in_window_dialog import InWindowModalLayer
 from utils.subscription import (
     FEATURE_KIND_ARTIST,
     FEATURE_KIND_TAG,
@@ -21,13 +23,13 @@ from utils.subscription.check_state import BookCheckState, CheckStateStore, reca
 from utils.subscription.library import LocalLibraryStore
 
 
-class FollowFeatureDialog(MessageBoxBase):
+class FollowFeatureDialog(InWindowModalLayer):
 
     def __init__(self, seeds, parent):
         super().__init__(parent)
-        self.title_label = SubtitleLabel("追踪作者 / 标签", self)
+        self.title_label = SubtitleLabel(t("追踪作者 / 标签"), self.widget)
         self.viewLayout.addWidget(self.title_label)
-        self.seed_list = ListWidget(self)
+        self.seed_list = ListWidget(self.widget)
         for site, kind, value in seeds:
             item = QListWidgetItem(f"{kind}: {value}  ({site})")
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
@@ -36,8 +38,8 @@ class FollowFeatureDialog(MessageBoxBase):
             self.seed_list.addItem(item)
         self.viewLayout.addWidget(self.seed_list)
         self.widget.setMinimumWidth(360)
-        self.yesButton.setText("追踪所选")
-        self.cancelButton.setText("取消")
+        self.yesButton.setText(t("追踪所选"))
+        self.cancelButton.setText(t("取消"))
 
     def checked_seeds(self) -> list[tuple[str, str, str]]:
         seeds = []
@@ -57,6 +59,7 @@ class FollowController:
         self.store = store or SubscriptionStore()
         self.check_state_store = check_state_store or CheckStateStore()
         self._pending_first_check = set()
+        self._feature_dialog: FollowFeatureDialog | None = None
 
     def reset(self):
         self._pending_first_check.clear()
@@ -85,8 +88,9 @@ class FollowController:
             return
         behind = max(0, len(episodes) - int(downloaded_count))
         title = str(getattr(book, "name", "") or "")
-        suffix = f"落后 {behind} 章" if behind > 0 else "已是最新"
-        self._show_success(f"已加入本地收藏：{title}，{suffix}")
+        suffix = t("落后 %s 章", behind) if behind > 0 else t("已是最新")
+        sep = "，" if get_language() == "zh_CN" else " · "
+        self._show_success(t("已加入本地收藏：%s", f"{title}{sep}{suffix}"))
         self._seed_check_state(book, found_new=behind > 0)
 
     def on_first_check_failed(self, book_key):
@@ -101,13 +105,13 @@ class FollowController:
         title = str(getattr(book, "name", "") or "")
         seeds = self._single_book_feature_seeds(book)
         if seeds:
-            bar = self._show_success(f"已加入本地收藏：{title}", duration=6000)
+            bar = self._show_success(t("已加入本地收藏：%s", title), duration=6000)
             if bar is not None:
-                enhance_btn = PushButton("追踪作者/标签…", bar)
+                enhance_btn = PushButton(t("追踪作者/标签…"), bar)
                 enhance_btn.clicked.connect(lambda _checked=False, b=book: self.open_feature_dialog(b))
                 bar.addWidget(enhance_btn)
         else:
-            self._show_success(f"已加入本地收藏：{title}")
+            self._show_success(t("已加入本地收藏：%s", title))
 
     def _seed_check_state(self, book, *, found_new):
         site = LocalLibraryStore.book_site(book, site_index=self.mgr.site_index)
@@ -121,11 +125,18 @@ class FollowController:
     def open_feature_dialog(self, book):
         seeds = self._single_book_feature_seeds(book)
         if not seeds:
-            self._show_info("该书没有可追踪的作者/标签")
-            return
+            self._show_info(t("该书没有可追踪的作者/标签"))
+            return None
+        if self._feature_dialog is not None and isValid(self._feature_dialog):
+            self._feature_dialog.reject()
         dialog = FollowFeatureDialog(seeds, self._toast_parent().window())
-        if not dialog.exec():
-            return
+        self._feature_dialog = dialog
+        dialog.accepted.connect(lambda dlg=dialog: self._apply_feature_dialog(dlg))
+        dialog.finished.connect(lambda _code=0, dlg=dialog: self._cleanup_feature_dialog(dlg))
+        dialog.open()
+        return dialog
+
+    def _apply_feature_dialog(self, dialog: FollowFeatureDialog) -> None:
         checked = dialog.checked_seeds()
         if not checked:
             return
@@ -142,7 +153,13 @@ class FollowController:
             added += 1
         if added:
             self.store.save(cfg)
-        self._show_success(f"已追踪 {added} 个作者/标签特征")
+        self._show_success(t("已追踪 %s 个作者/标签特征", added))
+
+    def _cleanup_feature_dialog(self, dialog: FollowFeatureDialog) -> None:
+        if self._feature_dialog is dialog:
+            self._feature_dialog = None
+        if isValid(dialog):
+            dialog.deleteLater()
 
     @staticmethod
     def _single_book_feature_seeds(book) -> list[tuple[str, str, str]]:
@@ -171,13 +188,15 @@ class FollowController:
         return browser.view if browser else self.gui
 
     def _show_success(self, message, *, duration=3500):
-        return InfoBar.success(
-            title="", content=message, orient=Qt.Horizontal, isClosable=True,
+        return notify.show(
+            "success",
+            title="", content=message, orient=Qt.Horizontal, is_closable=True,
             position=InfoBarPosition.TOP, duration=duration, parent=self._toast_parent(),
         )
 
     def _show_info(self, message):
-        return InfoBar.info(
-            title="", content=message, orient=Qt.Horizontal, isClosable=True,
+        return notify.show(
+            "info",
+            title="", content=message, orient=Qt.Horizontal, is_closable=True,
             position=InfoBarPosition.TOP, duration=2500, parent=self._toast_parent(),
         )

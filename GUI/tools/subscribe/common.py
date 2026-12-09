@@ -13,7 +13,6 @@ from variables import Spider
 
 WEEKDAY_IDS = tuple(ALL_WEEKDAYS)  # "1".."7" — Monday..Sunday
 
-# ComfyJobCard / Danbooru DEFAULT metrics — local copy avoids importing danbooru.style at startup.
 CARD_CONTENT_MARGIN = 4
 CARD_COLUMN_WIDTH = 228
 CARD_PREVIEW_WIDTH_PADDING = 20

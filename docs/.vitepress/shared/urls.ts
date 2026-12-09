@@ -124,7 +124,6 @@ export function createDocsUrlConfig(env: DocsUrlEnv) {
       rvFeed: join(ORIGINS.RV, '/contribute/feed'),
       quickStart: join(ORIGINS.MAIN, '/deploy/quick-start'),
       faq: join(ORIGINS.MAIN, '/faq'),
-      featScript: join(ORIGINS.MAIN, '/script'),
       timeline: join(ORIGINS.MAIN, '/timeline/'),
     },
   } as const

@@ -10,19 +10,20 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QSizePolicy, QWidget, Q
 from qfluentwidgets import (
     VBoxLayout, PrimaryPushButton, PushButton, PrimaryToolButton,
     SmoothScrollArea,TeachingTip,TeachingTipTailPosition,
-    FluentIcon as FIF, InfoBar, InfoBarIcon, InfoBarPosition,
-    LineEdit, TransparentToggleToolButton, TransparentToolButton, ImageLabel,
+    FluentIcon as FIF, InfoBarIcon, InfoBarPosition,
+    LineEdit, SearchLineEdit, HorizontalSeparator, TransparentToggleToolButton, TransparentToolButton, ImageLabel,
     ToolTipFilter, ToolTipPosition, BodyLabel, CompactSpinBox, SplitPushButton,
     RoundMenu, Action
 )
 
-from variables import CGS_DOC
-from assets import res as ori_res
+from GUI.core import notify
+from variables import CGS_DOC, cgs_doc_url
 from utils import conf
 from utils.ags import Extractor, parse, SearchKey
+from utils.i18n import t
 from utils.processed_class import ClipSqlHandler
+from utils.zh_conv import zh_match
 
-ags_res = ori_res.GUI.Ags
 methods = Extractor.get_available_methods()
 
 
@@ -48,15 +49,17 @@ class PicMgr:
         self._clear_widgets()
 
     def set_empty(self):
+        self.view._set_filter_visible(False)
         cfg = DisplayConfig(
-            image_path=":/ags/empty.png", is_centered=True, text=ags_res.empty_input2select
+            image_path=":/ags/empty.png", is_centered=True, text=t("杂鱼~ 八嘎www 你真有看说明搞懂了吗~ (≧▽≦*)o☝")
         )
         self.display_cfg = cfg
         self._show_display()
 
     def set_guide(self):
+        self.view._set_filter_visible(False)
         cfg = DisplayConfig(
-            image_path=":/ags/guide.png", is_centered=False, text=ags_res.guide_message
+            image_path=":/ags/guide.png", is_centered=False, text=t("选一种输入方式吧 ♬")
         )
         # 引导图高度 = 按钮组总高
         cfg.height_ratio = 1.0
@@ -194,21 +197,21 @@ class AgsFromFileLayout(QHBoxLayout):
     def init_ui(self):
         self.fileSet = TransparentToolButton(FIF.FOLDER)
         self.fileSet.clicked.connect(self._onSelectFile)
-        self.fromFileBtn = PushButton(f"from {ags_res.file_label}", self.view)
+        self.fromFileBtn = PushButton(f"from {t('文件')}", self.view)
         self.fromFileBtn.clicked.connect(self._onLoadFromFile)
         self.addWidget(self.fileSet)
         self.addWidget(self.fromFileBtn)
 
     def _onSelectFile(self):
         file, _ = QFileDialog.getOpenFileName(
-            self.view, ags_res.select_file_dialog_title, "", "Text Files (*.txt);;All Files (*)"
+            self.view, t("选择聚合搜索任务文件"), "", "Text Files (*.txt);;All Files (*)"
         )
         if file:
             conf.update(ags_file=file)
             self.fromFileBtn.setEnabled(True)
             TeachingTip.create(
                 target=self.fileSet, title='', icon=InfoBarIcon.SUCCESS,
-                content=f"{ags_res.set_file_success}:\n{file}",
+                content=f"{t('已设置并记录进配置')}:\n{file}",
                 tailPosition=TeachingTipTailPosition.TOP_LEFT,
                 duration=5000, parent=self.fromFileBtn
             )
@@ -217,7 +220,7 @@ class AgsFromFileLayout(QHBoxLayout):
         if conf.ags_file.name == "":
             TeachingTip.create(
                 target=self.fromFileBtn, title='', isClosable=False,
-                content=ags_res.set_file_first,
+                content=t("先点击左侧按钮选择文本文件"),
                 tailPosition=TeachingTipTailPosition.LEFT,
                 duration=2000, parent=self.fromFileBtn
             )
@@ -228,9 +231,10 @@ class AgsFromFileLayout(QHBoxLayout):
                 return content_obj.extracted
             self.view.set_select(make_search_tasks_func=make_search_tasks_from_file)
         except Exception as e:
-            InfoBar.error(
-                title='', content=f"{ags_res.load_fail}: {str(e)}",
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.BOTTOM,
+            notify.show(
+                "error",
+                title='', content=f"{t('加载失败')}: {str(e)}",
+                orient=Qt.Horizontal, is_closable=True, position=InfoBarPosition.BOTTOM,
                 duration=-1, parent=self.view
             )
 
@@ -247,7 +251,7 @@ class AgsFromClipLayout(QHBoxLayout):
         self.clipNumSpinBox.setRange(1, 10)
         self.clipNumSpinBox.setValue(5)
 
-        self.fromClipBtn = PushButton(f"from {ags_res.clip_label}", self.view)
+        self.fromClipBtn = PushButton(f"from {t('剪贴板')}", self.view)
         self.fromClipBtn.clicked.connect(self._onLoadFromClip)
 
         self.addWidget(self.clipNumSpinBox)
@@ -293,10 +297,10 @@ class AggrSearchView(QWidget):
         selectLayout.addWidget(self.selectScrollingRegion, 1)
         
         first_row.addLayout(self.inputBtnLayout)
-        first_row.addLayout(selectLayout)
+        first_row.addLayout(selectLayout, 1)
 
         second_row = QHBoxLayout()
-        self.runBtn = PrimaryPushButton(FIF.PLAY, ags_res.run_btn, self)
+        self.runBtn = PrimaryPushButton(FIF.PLAY, t("运行"), self)
         self.runBtn.clicked.connect(self.run)
         self.runBtn.setDisabled(1)
         second_row.addWidget(self.runBtn)
@@ -335,15 +339,37 @@ class AggrSearchView(QWidget):
         self.inputBtnLayout.addWidget(self.methodSplitBtn)
         
         extendLayout = QHBoxLayout()
-        agsDocBtn = PrimaryToolButton(FIF.QUESTION)
-        agsDocBtn.clicked.connect(lambda: self.gui.open_url_by_browser(f'{CGS_DOC}/feat/ags'))
-        extendBtn = PushButton(FIF.ADD, ags_res.extend_btn, self)
-        extendBtn.setDisabled(1)
-        extendLayout.addWidget(agsDocBtn)
-        extendLayout.addWidget(extendBtn)
+        self.agsDocBtn = PrimaryToolButton(FIF.QUESTION)
+        self.agsDocBtn.clicked.connect(lambda: self.gui.open_url_by_browser(cgs_doc_url('/feat/ags')))
+        self.extendBtn = PushButton(FIF.ADD, t("待扩展.."), self)
+        self.extendBtn.setDisabled(1)
+        extendLayout.addWidget(self.agsDocBtn)
+        extendLayout.addWidget(self.extendBtn)
         
         self.inputBtnLayout.addLayout(extendLayout)
+
+        self.filterSeparator = HorizontalSeparator(self)
+        self.filterSeparator.setObjectName("AgsFilterSeparator")
+        self.filterEdit = SearchLineEdit(self)
+        self.filterEdit.setObjectName("AgsLiveFilterEdit")
+        self.filterEdit.setPlaceholderText(t("筛选待搜关键词"))
+        self.filterEdit.setClearButtonEnabled(True)
+        self.filterEdit.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.filterEdit.textChanged.connect(self.filter_selection_keywords)
+        self.filterEdit.searchSignal.connect(self.filter_selection_keywords)
+        self.filterEdit.clearSignal.connect(lambda: self.filter_selection_keywords(""))
+        self.inputBtnLayout.addWidget(self.filterSeparator)
+        self.inputBtnLayout.addWidget(self.filterEdit)
+        self._set_filter_visible(False)
+
         self.inputBtnLayout.addStretch()
+
+    def _set_filter_visible(self, visible: bool) -> None:
+        show = bool(visible)
+        self.filterSeparator.setVisible(show)
+        self.filterEdit.setVisible(show)
+        if not show and self.filterEdit.text():
+            self.filterEdit.clear()
 
     def _switch_method(self, method_name, func):
         self._current_method_func = func
@@ -361,13 +387,17 @@ class AggrSearchView(QWidget):
             toggleBtn = TransparentToggleToolButton(FIF.ACCEPT_MEDIUM, row_widget)
             toggleBtn.setChecked(1)
             resetBtn = TransparentToolButton(FIF.CANCEL, row_widget)
-            resetBtn.setToolTip(ags_res.reset_input)
+            resetBtn.setToolTip(t("还原文本"))
             resetBtn.installEventFilter(ToolTipFilter(resetBtn, showDelay=300, position=ToolTipPosition.TOP))
             edit = LineEdit(row_widget)
             edit.group_idx = search_key.group_idx
+            edit._row_widget = row_widget
             edit.setText(parse(search_key))
             edit.setClearButtonEnabled(True)
             edit.setMinimumWidth(160)
+            edit.textChanged.connect(
+                lambda _t: self.filter_selection_keywords(self.filterEdit.text()) if self.filterEdit.text().strip() else None
+            )
             resetBtn.clicked.connect(lambda: edit.setText(search_key))
             for _ in (toggleBtn, edit, resetBtn):
                 row.addWidget(_)
@@ -383,8 +413,17 @@ class AggrSearchView(QWidget):
         if self.selection_widgets:
             self.pic_mgr.set_success()
             self.runBtn.setEnabled(1)
+            self._set_filter_visible(True)
+            if self.filterEdit.text().strip():
+                self.filter_selection_keywords(self.filterEdit.text())
         else:
+            self._set_filter_visible(False)
+            self.runBtn.setDisabled(1)
             self.pic_mgr.set_empty()
+
+    def clear_select(self) -> None:
+        """Clear selection rows back to empty state and hide the live filter."""
+        self.set_select(make_search_tasks_func=lambda _text: [])
 
     def get_select(self):
         selected_texts = []
@@ -392,6 +431,31 @@ class AggrSearchView(QWidget):
             if toggleBtn.isChecked() and edit.text():
                 selected_texts.append(SearchKey(edit.text(), edit.group_idx))
         return selected_texts
+
+    def filter_selection_keywords(self, query: str = "") -> list[str]:
+        """Live-filter aggregated search rows with bidirectional Trad/Simp zh_match."""
+        needle = str(query or "").strip()
+        matched: list[str] = []
+        for _toggle, edit in self.selection_widgets:
+            text = edit.text().strip()
+            is_match = bool(text and zh_match(text, needle)) if needle else True
+            row_widget = edit._row_widget
+            row_widget.setVisible(is_match)
+            if text and zh_match(text, needle):
+                matched.append(text)
+        return matched
+
+    def trigger_external_search(self, keyword: str, *, auto_run: bool = True) -> list:
+        """Populate an external keyword (e.g. preview tag middle/Ctrl click) and start aggregated search."""
+        clean = str(keyword or "").strip()
+        if not clean:
+            return []
+        self.last_external_keyword = clean
+        self.set_select(make_search_tasks_func=lambda _text, _kw=clean: [_kw])
+        selected = self.get_select()
+        if auto_run and selected and getattr(self.gui, "ags_mgr", None) is not None:
+            self.run()
+        return selected
 
     def run(self):
         selected_items = self.get_select()

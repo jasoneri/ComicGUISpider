@@ -20,24 +20,24 @@
     <div id="fixFragmentSections" class="fix-preview-fragments">
         <section class="fix-preview-fragment" data-fragment="upper" aria-labelledby="fixUpperTitle">
             <div class="fix-preview-fragment-head">
-                    <h2 id="fixUpperTitle" class="fix-preview-fragment-title">无章节选择区域</h2>
+                    <h2 id="fixUpperTitle" class="fix-preview-fragment-title" data-i18n="无章节选择区域">无章节选择区域</h2>
                 <div id="previewBulkSelectHost" class="fix-preview-toolbar-host" aria-label="Bulk select toolbar host"></div>
             </div>
             <div class="fix-preview-fragment-frame">
-                <section id="bookCardsUpper" class="book-grid fix-preview-grid" data-empty-label="上半片段暂无内容">{upper_body}</section>
+                <section id="bookCardsUpper" class="book-grid fix-preview-grid" data-empty-label="上半片段暂无内容" data-i18n-empty-label="上半片段暂无内容">{upper_body}</section>
             </div>
         </section>
         <section class="fix-preview-fragment" data-fragment="lower" aria-labelledby="fixLowerTitle">
             <div class="fix-preview-fragment-head">
                 <div class="fix-preview-fragment-copy">
                     <div>
-                        <h2 id="fixLowerTitle" class="fix-preview-fragment-title">章节选择区域</h2>
-                        <p class="fix-preview-fragment-desc">点击卡片进入章节选择面板</p>
+                        <h2 id="fixLowerTitle" class="fix-preview-fragment-title" data-i18n="章节选择区域">章节选择区域</h2>
+                        <p class="fix-preview-fragment-desc" data-i18n="点击卡片进入章节选择面板">点击卡片进入章节选择面板</p>
                     </div>
                 </div>
             </div>
             <div class="fix-preview-fragment-frame">
-                <section id="bookCardsLower" class="book-grid fix-preview-grid" data-empty-label="下半片段暂无内容">{lower_body}</section>
+                <section id="bookCardsLower" class="book-grid fix-preview-grid" data-empty-label="下半片段暂无内容" data-i18n-empty-label="下半片段暂无内容">{lower_body}</section>
             </div>
         </section>
     </div>
@@ -124,6 +124,7 @@
 <script src="../GUI/src/preview_format/tailwind.js"></script>
 <script src="../GUI/src/preview_format/public.js"></script>
 <script src="../GUI/src/preview_format/preview_paging.js"></script>
+<script src="../GUI/src/preview_format/widget/episode_number.js"></script>
 <script src="../GUI/src/preview_format/preview_episode.js"></script>
 <script src="../GUI/src/preview_format/preview_runtime.js"></script>
 <script src="../GUI/src/preview_format/widget/toast.js"></script>

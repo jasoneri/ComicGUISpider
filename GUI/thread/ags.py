@@ -3,7 +3,7 @@ import traceback
 from PySide6.QtCore import QThread, Signal
 from utils import PresetHtmlEl
 from utils.ags import SearchKey
-from assets import res
+from utils.i18n import t
 
 
 class AggrSearchThread(QThread):
@@ -72,13 +72,20 @@ class AggrSearchThread(QThread):
                     book.group_idx = group_idx + 1  # 记录属于哪个搜索组
                     group_books[book.idx] = book
                     books_list.append(book)
+                if books_list and self._active:
+                    from GUI.manager.ags import resolve_ags_local_assets
+
+                    assets = await asyncio.to_thread(resolve_ags_local_assets, books_list)
+                    by_key = {str(item.get("bookKey")): item for item in assets if isinstance(item, dict)}
+                    for book in books_list:
+                        book._ags_local_asset = by_key.get(str(book.idx))
                 if self._active:
                     self.group_signal.emit(group_idx + 1, books_list)
                 return group_books
             except asyncio.CancelledError:
                 return {}
             except Exception as e:
-                err_msg = rf"{res.GUI.Clip.get_info_error}({search_keyword}): [{type(e).__name__}] {str(e)}"
+                err_msg = rf"{t('获取信息失败')}({search_keyword}): [{type(e).__name__}] {str(e)}"
                 if self._active:
                     self.error_signal.emit(err_msg, traceback.format_exc())
                 return {}

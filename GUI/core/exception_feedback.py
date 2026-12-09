@@ -10,7 +10,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, Qt, Signal, Slot
 from PySide6.QtWidgets import QApplication, QWidget
-from qfluentwidgets import InfoBar, InfoBarPosition
+from qfluentwidgets import InfoBarPosition
+
+from GUI.core import notify
+from utils.i18n import t
 
 from GUI.core.font import font_color
 
@@ -168,14 +171,14 @@ class GuiExceptionCoordinator:
 
 class InfoBarExceptionPresenter:
     def __call__(self, record: GuiExceptionRecord, target: QWidget):
-        InfoBar.error(
+        notify.show(
+            "error",
             title="",
-            content=f"{record.summary}。详情见日志：{record.log_path}",
-            orient=Qt.Horizontal,
-            isClosable=True,
+            content=f"{record.summary}\n{t('请查看日志了解详情')} ({record.log_path})",
+            parent=target,
             position=InfoBarPosition.TOP,
             duration=-1,
-            parent=target,
+            category="__exception__",
         )
 
 

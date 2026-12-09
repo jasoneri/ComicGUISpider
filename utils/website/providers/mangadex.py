@@ -6,9 +6,10 @@ from urllib.parse import quote
 
 import httpx
 
-from assets import res
+from utils.i18n import get_language, t
 from utils.website.core import Previewer, Req, Utils
 from utils.website.info import Episode, MangadexBookInfo
+from variables import VER
 
 # MangaDex 是 React SPA + JSON API 站点：页面本身不含数据，全部走 api.mangadex.org。
 # 契约对照 https://api.mangadex.org/docs/ ，字段以 2026-09-17 实际响应为准。
@@ -40,26 +41,29 @@ class _MangadexContract:
     feed_limit = 100
     search_limit = 20
     mappings = {
-        res.SPIDER.Completer.index_: f"{api_base}/manga?limit={search_limit}&order[followedCount]=desc&includes[]=cover_art&includes[]=author",
-        res.SPIDER.Completer.update: f"{api_base}/manga?limit={search_limit}&order[latestUploadedChapter]=desc&includes[]=cover_art&includes[]=author",
+        t("首页"): f"{api_base}/manga?limit={search_limit}&order[followedCount]=desc&includes[]=cover_art&includes[]=author",
+        t("更新"): f"{api_base}/manga?limit={search_limit}&order[latestUploadedChapter]=desc&includes[]=cover_art&includes[]=author",
     }
+    # MangaDex edge (POWBlock) redirects requests carrying browser UAs (Mozilla/5.0 ...)
+    # to a bot challenge page ("if this isn't a browser, don't send a browser UA").
+    # Use an explicit non-browser client User-Agent for API and image requests.
+    client_ua = f"ComicGUISpider/{VER.lstrip('v')} (+https://github.com/jasoneri/ComicGUISpider)"
     ua = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:151.0) Gecko/20100101 Firefox/151.0",
+        "User-Agent": client_ua,
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "en-US,en;q=0.9",
-        "Origin": "https://mangadex.org",
         "Connection": "close",
     }
     headers = ua
     book_hea = ua
     image_ua = {
-        "User-Agent": ua["User-Agent"],
+        "User-Agent": client_ua,
         "Accept": "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
         "Accept-Language": ua["Accept-Language"],
         "Referer": index,
     }
     # 界面语言 -> MangaDex translatedLanguage[] 列表。对照 configDialog 的中英选择
-    # （res.lang）与 res.Vars.ua_accept_language 基底：zh_CN 的 accept-language 序列是
+    # （get_language()）与 accept_language_header() 基底：zh_CN 的 accept-language 序列是
     # zh > zh-TW > zh-HK > en，映射为简中/繁中/英文；en_US 只有 en。translatedLanguage
     # 只能匹配“翻译语言”，原文章节不在 feed 里，因此不需要把 originalLanguage 加入。
     ui_lang_to_feed_langs = {
@@ -69,8 +73,8 @@ class _MangadexContract:
 
     @classmethod
     def preferred_languages(cls) -> list[str]:
-        # 运行时读取 res.lang，使其跟随 configDialog 的界面语言切换
-        feed_langs = cls.ui_lang_to_feed_langs.get(res.lang or "")
+        # 运行时读取 get_language()，使其跟随 configDialog 的界面语言切换
+        feed_langs = cls.ui_lang_to_feed_langs.get(get_language() or "")
         if not feed_langs:
             feed_langs = cls.ui_lang_to_feed_langs["en_US"]
         return [str(code) for code in feed_langs]
@@ -299,11 +303,11 @@ class MangadexReqer(_MangadexContract, Req):
 
     def test_index(self):
         try:
-            resp = self.cli.get(f"{self.api_base}/ping", timeout=8, headers=self.ua)
+            resp = self.cli.get(f"{self.api_base}/ping", timeout=8, headers=self.ua, follow_redirects=False)
             resp.raise_for_status()
         except httpx.HTTPError:
             return False
-        return True
+        return resp.text.strip().lower() == "pong"
 
     async def preview_search(self, keyword: str, *, page: int = 1):
         owner = self._require_preview_owner()
@@ -324,7 +328,7 @@ class MangadexReqer(_MangadexContract, Req):
         # MangaDex 的 feed 把同一章节号的各语言版本平铺返回（不做跨语言去重）。
         # 必须用 translatedLanguage[] 做服务端过滤，否则用户会看到 ca/ar/pt-br 等
         # 非偏好语言的章节混排（实测 One Piece 无过滤时 500 章里 ca=292/ar=117）。
-        # 语言列表跟随项目界面语言（configDialog 中英选择），对照 res.Vars.ua_accept_language
+        # 语言列表跟随项目界面语言（configDialog 中英选择），对照 accept_language_header()
         # 的基底：zh_CN -> zh/zh-hk + en 兜底，en_US -> en。filteredLanguage 只能匹配
         # “翻译语言”，原文章节不在 feed 里，所以不需要把 originalLanguage 加进列表。
         preferred_languages = self.preferred_languages()
@@ -359,6 +363,7 @@ class MangadexReqer(_MangadexContract, Req):
             owner.parser.parse_page_urls, resp.json(), request_url=episode.url,
         )
         episode.pages = len(urls)
+        episode.page_urls = list(urls)
         return urls
 
 

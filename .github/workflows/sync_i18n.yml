@@ -5,7 +5,7 @@ on:
     branches:
       - GUI
     paths:
-      - 'assets/res/locale/*.yml'
+      - 'assets/i18n/*.ts'
       - '.github/workflows/sync_i18n.yml'
   workflow_dispatch:
 
@@ -32,19 +32,19 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Sync locale yml files to i18n branch
+      - name: Sync i18n ts files to i18n branch
         run: |
-          mapfile -t source_files < <(find assets/res/locale -maxdepth 1 -type f -name '*.yml' | LC_ALL=C sort)
+          mapfile -t source_files < <(find assets/i18n -maxdepth 1 -type f -name '*.ts' | LC_ALL=C sort)
 
           if [ "${#source_files[@]}" -eq 0 ]; then
-            echo "No locale yml files found under assets/res/locale"
+            echo "No i18n ts files found under assets/i18n"
             exit 1
           fi
 
           printf 'Sync source files:\n%s\n' "${source_files[@]}"
 
           git checkout -B i18n origin/i18n
-          mkdir -p assets/res/locale
+          mkdir -p assets/i18n
 
           declare -A source_lookup=()
           for file in "${source_files[@]}"; do
@@ -55,7 +55,7 @@ jobs:
             if [ -z "${source_lookup[$target_file]+x}" ]; then
               git rm -f "$target_file"
             fi
-          done < <(find assets/res/locale -maxdepth 1 -type f -name '*.yml' | LC_ALL=C sort)
+          done < <(find assets/i18n -maxdepth 1 -type f -name '*.ts' | LC_ALL=C sort)
 
           git checkout "$SOURCE_REF" -- "${source_files[@]}"
 
@@ -64,5 +64,5 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore: sync locale yml from ${SOURCE_BRANCH} [skip ci]"
+          git commit -m "chore: sync i18n ts from ${SOURCE_BRANCH} [skip ci]"
           git push origin HEAD:i18n

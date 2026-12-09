@@ -37,7 +37,7 @@ jobs:
         uv venv .venv-smoke
         source .venv-smoke/bin/activate
         uv pip install dist/*.whl
-        uv run .github/scripts/smoke_wheel.py
+        (cd /tmp && python "$GITHUB_WORKSPACE/.github/scripts/smoke_wheel.py")
 
     - name: Publish to PyPI
       run: uv publish
@@ -67,8 +67,123 @@ jobs:
       id: compose_notes
       run: |
         TAG_NAME="${GITHUB_REF#refs/tags/}"
+        export TAG_NAME
         echo "version: $TAG_NAME"
-        base=$(cat docs/_github/release_notes.md)
+
+        python3 - <<'PY' > /tmp/composed_base.md
+        import os
+        import re
+        import sys
+        from pathlib import Path
+
+        HISTORY_ZH = Path("docs/changelog/history.md")
+        HISTORY_EN = Path("docs/en/changelog/history.md")
+        FALLBACK_NOTES = Path("docs/_github/release_notes.md")
+        DEFAULT_CGS_DOC = "https://cgs.101114105.xyz"
+        VERSION_RE = re.compile(r"^##\s+`(v[^`]+)`\s*$", re.MULTILINE)
+        LINK_RE = re.compile(r"\]\((/[^ )]+)\)")
+        TAG_RE = re.compile(r"^v\d+(?:\.\d+)*(?:[-+._A-Za-z0-9]+)?$")
+
+
+        def load_cgs_doc(repo_root: Path = Path(".")) -> str:
+            var_init = repo_root / "variables" / "__init__.py"
+            if not var_init.is_file():
+                print(f"[warn] {var_init} missing; using {DEFAULT_CGS_DOC}", file=sys.stderr)
+                return DEFAULT_CGS_DOC
+            text = var_init.read_text(encoding="utf-8")
+            match = re.search(r"""^CGS_DOC\s*=\s*(['"])([^'"]+)\1""", text, re.MULTILINE)
+            if not match:
+                print(f"[warn] CGS_DOC not found in {var_init}; using {DEFAULT_CGS_DOC}", file=sys.stderr)
+                return DEFAULT_CGS_DOC
+            return match.group(2).rstrip("/")
+
+
+        def extract_block(content: str, target_version: str | None = None) -> tuple[str | None, str | None]:
+            pattern = (
+                re.compile(rf"^##\s+`{re.escape(target_version)}`\s*$", re.MULTILINE)
+                if target_version
+                else VERSION_RE
+            )
+            match = pattern.search(content)
+            if not match:
+                return None, None
+            matched_version = target_version if target_version else match.group(1)
+
+            tail = content[match.end():]
+            stops = []
+            hr_match = re.search(r"\r?\n---(?:\r?\n|$)", tail)
+            if hr_match:
+                stops.append(hr_match.start())
+            next_ver = VERSION_RE.search(tail)
+            if next_ver:
+                stops.append(next_ver.start())
+            block = (tail[:min(stops)] if stops else tail).strip()
+
+            lines, skip = [], False
+            for line in block.splitlines():
+                if line.strip().startswith(":::"):
+                    skip = not skip
+                    continue
+                if not skip:
+                    lines.append(line)
+            return matched_version, "\n".join(lines).strip()
+
+
+        def convert_to_release(block: str, base_url: str) -> str:
+            base_url = base_url.rstrip("/")
+            lines = []
+            for line in block.splitlines():
+                if line.startswith("### "):
+                    line = "## " + line[4:]
+                line = LINK_RE.sub(rf"]({base_url}\1)", line)
+                lines.append(line)
+            return "\n".join(lines).strip() + "\n"
+
+
+        def read_side_notes(path: Path, target_version: str | None, base_url: str) -> tuple[str | None, str | None]:
+            if not path.is_file():
+                print(f"[warn] changelog missing: {path}", file=sys.stderr)
+                return None, None
+            content = path.read_text(encoding="utf-8")
+            ver, block = extract_block(content, target_version)
+            if not block:
+                label = target_version or "latest"
+                print(f"[warn] no matching block ({label}) in {path}", file=sys.stderr)
+                return None, None
+            return ver, convert_to_release(block, base_url)
+
+
+        def compose_release_notes(tag_name: str = "") -> str:
+            raw_tag = tag_name.strip().removeprefix("refs/tags/")
+            explicit_tag = raw_tag if TAG_RE.fullmatch(raw_tag) else None
+            base_url = load_cgs_doc()
+
+            zh_ver, zh_notes = read_side_notes(HISTORY_ZH, explicit_tag, base_url)
+            en_target = explicit_tag if explicit_tag is not None else zh_ver
+            _, en_notes = read_side_notes(HISTORY_EN, en_target, base_url)
+
+            if zh_notes and en_notes:
+                return f"{zh_notes.rstrip()}\n\n***\n\n{en_notes.lstrip()}"
+            if zh_notes:
+                return zh_notes.rstrip() + "\n"
+            if en_notes:
+                return en_notes.rstrip() + "\n"
+
+            if FALLBACK_NOTES.is_file():
+                fallback = FALLBACK_NOTES.read_text(encoding="utf-8").strip()
+                if fallback:
+                    print(f"[warn] falling back to {FALLBACK_NOTES}", file=sys.stderr)
+                    return fallback + "\n"
+            raise SystemExit(f"No matching changelog block for tag={raw_tag!r} and no fallback at {FALLBACK_NOTES}")
+
+
+        if __name__ == "__main__":
+            raw = os.environ.get("TAG_NAME") or os.environ.get("GITHUB_REF", "")
+            composed = compose_release_notes(raw)
+            sys.stdout.buffer.write(composed.encode("utf-8"))
+        PY
+
+        base=$(cat /tmp/composed_base.md)
 
         case "$TAG_NAME" in
           *beta*)
@@ -81,7 +196,7 @@ jobs:
             ;;
         esac
 
-        echo "$base\n$extra" > /build/full_body.md
+        printf '%s\n\n%s\n' "$base" "$extra" > /build/full_body.md
 
     - name: Create Release
       uses: softprops/action-gh-release@v1

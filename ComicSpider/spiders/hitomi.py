@@ -58,10 +58,6 @@ class HitomiSpider(BaseComicSpider):
             loop = get_loop()
             return loop.run_until_complete(_async_get())
 
-    def start_requests(self):
-        self.preready()
-        yield from self.iter_download_requests(self.current_job)
-
     # ==============================================
     def parse(self, response, meta):
         self._emit_process('parse')
@@ -129,12 +125,13 @@ class HitomiSpider(BaseComicSpider):
             )
         self._emit_process('fin')
 
-    def iter_download_requests(self, job):
+    async def iter_download_requests(self, job):
         self._emit_process('start_requests')
         for book in iter_download_items(job):
             if not getattr(book, 'pics', None):
                 raise ValueError(f"hitomi runtime item is missing pics payload: {book!r}")
-            yield from self.parse_section({'book': book})
+            for request in self.parse_section({'book': book}):
+                yield request
 
     # ==============================================
     def frame_book(self, rets, meta):

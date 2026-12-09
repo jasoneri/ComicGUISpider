@@ -6,7 +6,7 @@ import { markdownUrlReplacePlugin } from './plugins/markdown-url-replace';
 import { createDocsUrlConfig } from './shared/urls';
 
 
-const version = `v2.13.0`
+const version = `v2.14.0-beta`
 const docsRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const docsEnv = loadEnv('', docsRoot, '')
 const { URLS, PLACEHOLDER_MAP } = createDocsUrlConfig(docsEnv)
@@ -14,9 +14,6 @@ const { URLS, PLACEHOLDER_MAP } = createDocsUrlConfig(docsEnv)
 // https://vitepress.dev/reference/site-config
 // @ts-ignore
 export default defineConfig({
-    title: "主页/Index",
-    description: "",
-
     head: [
         ['meta', {property: 'og:site_name', content: 'ComicGUISpider'}],
         ['meta', {property: 'og:url', content: URLS.main('/')}],
@@ -24,35 +21,344 @@ export default defineConfig({
 
     locales: {
         root: {
-          label: '简体中文',
-          lang: 'zh-CN',
-          titleTemplate: 'CGS'
+            label: '简体中文',
+            lang: 'zh-CN',
+            title: '主页',
+            description: '鼠标点几点轻松下漫画',
+            titleTemplate: 'CGS',
+            themeConfig: {
+                outline: {
+                    level: 'deep',
+                    label: '页面导航',
+                },
+                editLink: {
+                    pattern: 'https://github.com/jasoneri/ComicGUISpider/edit/main/docs/:path',
+                    text: '在 GitHub 上编辑此页',
+                },
+                docFooter: {
+                    prev: '上一页',
+                    next: '下一页',
+                },
+                returnToTopLabel: '回到顶部',
+                sidebarMenuLabel: '菜单',
+                darkModeSwitchLabel: '主题',
+                lightModeSwitchTitle: '切换到浅色模式',
+                darkModeSwitchTitle: '切换到深色模式',
+                langMenuLabel: '多语言',
+                nav: [
+                    {text: "🎥视频使用指南", link: "https://www.veed.io/view/zh-CN/688ae765-2bfb-4deb-9495-32b24a273373?panel=comments"},
+                    {text: "📦绿色包下载", link: "https://github.com/jasoneri/ComicGUISpider/releases/latest"},
+                ],
+                footer: {
+                    message: `ComicGUISpider Released under the MIT License. (latest: ${version})`,
+                    copyright: 'Copyright © 2024-present @jasoneri & ComicGUISpider Contributors',
+                },
+                sidebar: [
+                    {
+                        items: [
+                            {
+                                text: "🚀快速上手",
+                                link: "/deploy/quick-start",
+                            },
+                            {
+                                text: "mac部署",
+                                link: "/deploy/mac-required-reading",
+                            },
+                            {
+                                text: "🚨站点状态",
+                                link: "/deploy/monitor",
+                            }
+                        ],
+                    },
+                    {
+                        text: "配置说明",
+                        items: [
+                            {
+                                text: "🔨主配置",
+                                link: "/config",
+                            }
+                        ]
+                    },
+                    {
+                        text: "功能说明",
+                        items: [
+                            {
+                                text: "🎸主功能",
+                                link: "/feat/",
+                            },
+                            {
+                                text: "📋读剪贴板",
+                                link: "/feat/clip",
+                            },
+                            {
+                                text: "🔎聚合搜素",
+                                link: "/feat/ags",
+                            },
+                            {
+                                text: "🀄️CGSMid",
+                                link: "/feat/mid",
+                            },
+                            {
+                                text: "🖥️CGS Server",
+                                link: "/feat/server",
+                            }
+                        ]
+                    },
+                    {
+                        text: "Script",
+                        items: [
+                            {
+                                text: "📢分离公告",
+                                link: "/script",
+                            }
+                        ]
+                    },
+                    {
+                        text: "FAQ",
+                        items: [
+                            {
+                                text: "❓常见问题",
+                                link: "/faq/",
+                            },
+                            {
+                                text: "📒额外说明",
+                                link: "/faq/extra",
+                            },
+                            {
+                                text: "其他",
+                                link: "/faq/other",
+                            }
+                        ],
+                    },
+                    {
+                        text: "更新",
+                        items: [
+                            {
+                                text: "🕑更新历史",
+                                link: "/changelog/history",
+                            }
+                        ],
+                    },
+                    {
+                        text: "开发者文档",
+                        items: [
+                            {
+                                text: "贡献指南",
+                                link: "/dev/contribute",
+                            },
+                            {
+                                text: "✒️开发指南",
+                                link: "/dev/index",
+                            },
+                            {
+                                text: "国际化",
+                                link: "/dev/i18n",
+                            },
+                            {
+                                text: "🍖另类投喂/福利",
+                                link: URLS.pages.rvFeed,
+                            }
+                        ]
+                    }
+                ],
+            },
         },
         en: {
-          label: 'English',
-          lang: 'en',
-          link: '/en',
-          titleTemplate: 'CGS'
-        }
-      },
+            label: 'English',
+            lang: 'en',
+            link: '/en/',
+            title: 'Home',
+            description: 'Download comics easily with just a few clicks',
+            titleTemplate: 'CGS',
+            themeConfig: {
+                outline: {
+                    level: 'deep',
+                    label: 'On this page',
+                },
+                editLink: {
+                    pattern: 'https://github.com/jasoneri/ComicGUISpider/edit/main/docs/:path',
+                    text: 'Edit this page on GitHub',
+                },
+                docFooter: {
+                    prev: 'Previous page',
+                    next: 'Next page',
+                },
+                returnToTopLabel: 'Return to top',
+                sidebarMenuLabel: 'Menu',
+                darkModeSwitchLabel: 'Appearance',
+                lightModeSwitchTitle: 'Switch to light theme',
+                darkModeSwitchTitle: 'Switch to dark theme',
+                langMenuLabel: 'Change language',
+                nav: [
+                    {text: "🎥Video Guide", link: "https://www.veed.io/view/zh-CN/688ae765-2bfb-4deb-9495-32b24a273373?panel=comments"},
+                    {text: "📦Portable Package", link: "https://github.com/jasoneri/ComicGUISpider/releases/latest"},
+                ],
+                footer: {
+                    message: `ComicGUISpider Released under the MIT License. (latest: ${version})`,
+                    copyright: 'Copyright © 2024-present @jasoneri & ComicGUISpider Contributors',
+                },
+                sidebar: [
+                    {
+                        items: [
+                            {
+                                text: "🚀Quick Start",
+                                link: "/en/deploy/quick-start",
+                            },
+                            {
+                                text: "macOS Deploy",
+                                link: "/en/deploy/mac-required-reading",
+                            },
+                            {
+                                text: "🚨Site Status",
+                                link: "/en/deploy/monitor",
+                            }
+                        ],
+                    },
+                    {
+                        text: "Configuration",
+                        items: [
+                            {
+                                text: "🔨Main Config",
+                                link: "/en/config/",
+                            }
+                        ]
+                    },
+                    {
+                        text: "Features",
+                        items: [
+                            {
+                                text: "🎸Main Features",
+                                link: "/en/feat/",
+                            },
+                            {
+                                text: "📋Read clipboard",
+                                link: "/en/feat/clip",
+                            },
+                            {
+                                text: "🔎Aggregate Search",
+                                link: "/en/feat/ags",
+                            },
+                            {
+                                text: "🀄️CGSMid",
+                                link: "/en/feat/mid",
+                            },
+                            {
+                                text: "🖥️CGS Server",
+                                link: "/en/feat/server",
+                            }
+                        ]
+                    },
+                    {
+                        text: "Script",
+                        items: [
+                            {
+                                text: "📢Separation Notice",
+                                link: "/en/script/",
+                            }
+                        ]
+                    },
+                    {
+                        text: "FAQ",
+                        items: [
+                            {
+                                text: "❓FAQ",
+                                link: "/en/faq/",
+                            },
+                            {
+                                text: "📒Extra Notes",
+                                link: "/en/faq/extra",
+                            },
+                            {
+                                text: "Other",
+                                link: "/en/faq/other",
+                            }
+                        ],
+                    },
+                    {
+                        text: "Updates",
+                        items: [
+                            {
+                                text: "🕑Changelog",
+                                link: "/en/changelog/history",
+                            }
+                        ],
+                    },
+                    {
+                        text: "Developer Docs",
+                        items: [
+                            {
+                                text: "Contributing",
+                                link: "/en/dev/contribute",
+                            },
+                            {
+                                text: "✒️Dev Guide",
+                                link: "/en/dev/index",
+                            },
+                            {
+                                text: "i18n",
+                                link: "/en/dev/i18n",
+                            },
+                            {
+                                text: "🍖Support / Perks",
+                                link: URLS.pages.rvFeed,
+                            }
+                        ]
+                    }
+                ],
+            },
+        },
+    },
 
     vite: {
         plugins: [markdownUrlReplacePlugin(PLACEHOLDER_MAP)],
     },
 
     themeConfig: {
-        outline: 'deep',
         // https://vitepress.dev/reference/default-theme-config
         logo: {
             dark: URLS.assets.logo,
             light: URLS.assets.logo,
         },
-        editLink: {
-            pattern: 'https://github.com/jasoneri/ComicGUISpider/edit/main/docs/:path',
-            text: 'Edit this page',
-        },
         search: {
-            provider: 'local'
+            provider: 'local',
+            options: {
+                locales: {
+                    root: {
+                        translations: {
+                            button: {
+                                buttonText: '搜索文档',
+                                buttonAriaLabel: '搜索文档',
+                            },
+                            modal: {
+                                noResultsText: '无法找到相关结果',
+                                resetButtonTitle: '清除查询条件',
+                                footer: {
+                                    selectText: '选择',
+                                    navigateText: '切换',
+                                    closeText: '关闭',
+                                },
+                            },
+                        },
+                    },
+                    en: {
+                        translations: {
+                            button: {
+                                buttonText: 'Search',
+                                buttonAriaLabel: 'Search',
+                            },
+                            modal: {
+                                noResultsText: 'No results for',
+                                resetButtonTitle: 'Reset search',
+                                footer: {
+                                    selectText: 'to select',
+                                    navigateText: 'to navigate',
+                                    closeText: 'to close',
+                                },
+                            },
+                        },
+                    },
+                },
+            },
         },
         socialLinks: [
             {icon: {
@@ -70,131 +376,6 @@ export default defineConfig({
                 },
                 link: "https://discord.gg/BRx5xPpEYe"
             },
-        ],
-        nav: [
-            {text: "🎥视频使用指南", link: "https://www.veed.io/view/zh-CN/688ae765-2bfb-4deb-9495-32b24a273373?panel=comments"},
-            {text: "📦绿色包下载", link: "https://github.com/jasoneri/ComicGUISpider/releases/latest"},
-
-        ],
-        footer: {
-            message: `ComicGUISpider Released under the MIT License. (latest: ${version})`,
-            copyright: 'Copyright © 2024-present @jasoneri & ComicGUISpider Contributors',
-        },
-        sidebar: [
-            {
-                items: [
-                    {
-                        text: "🚀快速上手",
-                        link: "/deploy/quick-start",
-                    },
-                    {
-                        text: "mac部署",
-                        link: "/deploy/mac-required-reading",
-                    },
-                    {
-                        text: "🚨站点状态",
-                        link: "/deploy/monitor",
-                    }
-                ],
-            },
-            {
-                text: "配置说明",
-                items: [
-                    {
-                        text: "🔨主配置",
-                        link: "/config",
-                    }
-                ]
-            },
-            {
-                text: "功能说明",
-                items: [
-                    {
-                        text: "🎸主功能",
-                        link: "/feat/",
-                    },
-                    {
-                        text: "📋读剪贴板",
-                        link: "/feat/clip",
-                    },
-                    {
-                        text: "🔎聚合搜素",
-                        link: "/feat/ags",
-                    },
-                    {
-                        text: "🀄️CGSMid",
-                        link: "/feat/mid",
-                    },
-                    {
-                        text: "🖥️CGS Server",
-                        link: "/feat/server",
-                    }
-                ]
-            },
-            {
-                text: "Script",
-                items: [
-                    {
-                        text: "🎮通用",
-                        link: "/script",
-                    },
-                    {
-                        text: "Pawchive",
-                        link: "/script/pawchive",
-                    },
-                    {
-                        text: "Danbooru",
-                        link: "/script/danbooru",
-                    }
-                ]
-            },
-            {
-                text: "FAQ",
-                items: [
-                    {
-                        text: "❓常见问题",
-                        link: "/faq/",
-                    },
-                    {
-                        text: "📒额外说明",
-                        link: "/faq/extra",
-                    },
-                    {
-                        text: "其他",
-                        link: "/faq/other",
-                    }
-                ],
-            },
-            {
-                text: "更新",
-                items: [
-                    {
-                        text: "🕑更新历史",
-                        link: "/changelog/history",
-                    }
-                ],
-            },
-            {
-                text: "开发者文档",
-                items: [
-                    {
-                        text: "贡献指南",
-                        link: "/dev/contribute",
-                    },
-                    {
-                        text: "✒️开发指南",
-                        link: "/dev/index",
-                    },
-                    {
-                        text: "国际化",
-                        link: "/dev/i18n",
-                    },
-                    {
-                        text: "🍖另类投喂/福利",
-                        link: URLS.pages.rvFeed,
-                    }
-                ]
-            }
         ],
     },
 });

@@ -55,31 +55,47 @@ jobs:
       - name: Quality gate
         run: uv run python .github/scripts/hitomi_db_gate.py __temp/hitomi.db
 
-      - name: Generate manifest
-        run: |
-          uv run python .github/scripts/generate_hitomi_manifest.py \
-            __temp/hitomi.db \
-            --output __temp/hitomi-manifest.json
-
       - name: Upload to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="preset"
-
-          # Upload assets to existing release (or create if not exists)
+          # hitomi.db sidecar 信息（sha256 / ImgBed 兜底对象名）挂在 release describe，
+          # 不再上传 hitomi-manifest.json 文件：客户端只按 ManagedAsset 的 URL 链下载。
           if gh release view "$TAG" &>/dev/null; then
-            # Delete old assets then re-upload
             gh release delete-asset "$TAG" hitomi.db --yes 2>/dev/null || true
-            gh release delete-asset "$TAG" hitomi-manifest.json --yes 2>/dev/null || true
-            gh release upload "$TAG" \
-              __temp/hitomi.db \
-              __temp/hitomi-manifest.json
+            gh release upload "$TAG" __temp/hitomi.db
           else
             gh release create "$TAG" \
               --title "Preset Assets" \
               --notes "Auto-managed preset assets (hitomi.db, etc.)" \
               --latest=false \
-              __temp/hitomi.db \
-              __temp/hitomi-manifest.json
+              __temp/hitomi.db
           fi
+
+      - name: Refresh describe sha256
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          uv run python - <<'PY'
+          import datetime, hashlib, pathlib, re, subprocess
+
+          db = pathlib.Path("__temp/hitomi.db")
+          sha = hashlib.sha256(db.read_bytes()).hexdigest()
+          today = datetime.datetime.now(datetime.timezone.utc).strftime("%y%m%d")
+
+          body = subprocess.run(
+              ["gh", "release", "view", "preset", "--json", "body", "--jq", ".body"],
+              capture_output=True, text=True, check=True,
+          ).stdout
+          updated, hits = re.subn(
+              r"hitomi\.db\[\d{6}\]: [0-9a-fA-F]{64}",
+              f"hitomi.db[{today}]: {sha}",
+              body,
+          )
+          if not hits:
+              raise SystemExit("describe 未找到 hitomi.db sha256 行，中止（避免覆盖 describe）")
+          pathlib.Path("describe.md").write_text(updated, encoding="utf-8")
+          subprocess.run(["gh", "release", "edit", "preset", "--notes-file", "describe.md"], check=True)
+          print(f"describe sha256 -> hitomi.db[{today}]: {sha}")
+          PY

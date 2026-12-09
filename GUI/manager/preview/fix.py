@@ -19,6 +19,7 @@ class FixPreviewFeature(MangaPreviewFeature):
     def _clear_fix_state(self):
         self._inflight_book_pages.clear()
         self._book_dedup_runnable = None
+        self.mgr.update_deltas.clear()
 
     def _has_submit_inflight(self) -> bool:
         return bool(self._inflight_pages or self._inflight_book_pages)
@@ -29,6 +30,7 @@ class FixPreviewFeature(MangaPreviewFeature):
         self._clear_fix_state()
         self.mgr.books_cache = {str(book.idx): book for book in books}
         self.mgr.downloaded_book_ids.clear()
+        self.mgr.update_deltas.clear()
         self.episodes_cache.clear()
         self.gui.clean_temp_file()
         upper_cards = []
@@ -68,30 +70,69 @@ class FixPreviewFeature(MangaPreviewFeature):
         self._book_dedup_runnable = runnable
         QThreadPool.globalInstance().start(runnable)
 
-    def _on_book_dedup_done(self, session_id: int, book_keys) -> None:
+    def _on_book_dedup_done(self, session_id: int, book_keys, update_deltas=None) -> None:
         if session_id != self.mgr._session_id:
             return
-        self.mgr.downloaded_book_ids = set(book_keys or ())
+        deltas = dict(update_deltas or {})
+        self.mgr.update_deltas = deltas
+        for key in deltas:
+            book = self.mgr.books_cache.get(key)
+            if book is not None:
+                book._allow_update_redownload = True
+        self.mgr.downloaded_book_ids = {key for key in (book_keys or ()) if key not in deltas}
         self._book_dedup_runnable = None
         self._project_downloaded_if_ready(session_id)
 
     def _project_downloaded_if_ready(self, session_id: int) -> None:
-        if not self.mgr.downloaded_book_ids:
+        if not conf.isDeduplicate:
+            return
+        if not self.mgr.downloaded_book_ids and not self.mgr.update_deltas:
             return
         browser = getattr(self.gui, "BrowserWindow", None)
         if not browser or not browser.page_runtime.page_ready:
             return
-        self.mgr.send_command(
-            "preview.books.downloaded",
-            {"bookIds": sorted(self.mgr.downloaded_book_ids)},
-            session_id=session_id,
-        )
+        if self.mgr.downloaded_book_ids:
+            sorted_ids = sorted(self.mgr.downloaded_book_ids)
+            self.mgr.send_command(
+                "preview.books.downloaded",
+                {"bookIds": sorted_ids},
+                session_id=session_id,
+            )
+            self.mgr.send_command(
+                "preview.books.downloaded_actions",
+                {"items": [{"bookKey": key} for key in sorted_ids]},
+                session_id=session_id,
+            )
+        if self.mgr.update_deltas:
+            updates = [{"bookKey": key, **info} for key, info in sorted(self.mgr.update_deltas.items())]
+            self.mgr.send_command(
+                "preview.books.updates",
+                {"updates": updates},
+                session_id=session_id,
+            )
 
     def _on_page_ready(self, session_id):
         self._sync_page_favorites(session_id)
+        self._start_local_assets_scan(session_id)
         self._project_downloaded_if_ready(session_id)
         if self.mgr.books_cache and session_id not in self._dl_scan_runnables:
             self._start_dl_scan(session_id)
+
+    def apply_dedup_state(self, enabled: bool) -> None:
+        """Apply live deduplication toggle to both direct cards and cached episodes immediately."""
+        if not enabled:
+            self._book_dedup_runnable = None
+            self.mgr.downloaded_book_ids.clear()
+            self.mgr.update_deltas.clear()
+            for book in self.mgr.books_cache.values():
+                if getattr(book, "_allow_update_redownload", False):
+                    book._allow_update_redownload = False
+            super().apply_dedup_state(False)
+            return
+        super().apply_dedup_state(True)
+        direct_books = [book for book in self.mgr.books_cache.values() if not self.is_episode_card(book)]
+        if direct_books:
+            self._start_book_dedup(self.mgr._session_id, direct_books)
 
     def _hide_scan_if_idle(self):
         if not self._has_submit_inflight():
@@ -119,7 +160,7 @@ class FixPreviewFeature(MangaPreviewFeature):
         batch_items = []
         for book in books:
             book_key = str(getattr(book, "idx", ""))
-            if book.pages is not None:
+            if self._has_valid_pages(book):
                 ready_books.append(book)
                 continue
             if not book_key or book_key in self._inflight_book_pages:
@@ -136,7 +177,7 @@ class FixPreviewFeature(MangaPreviewFeature):
     def _submit_selected_episodes_for_book(self, book_key, book, selected_eps):
         if not selected_eps:
             return
-        needs_pages = [ep for ep in selected_eps if ep.pages is None]
+        needs_pages = [ep for ep in selected_eps if not self._has_valid_pages(ep)]
         if not needs_pages:
             book.episodes = list(selected_eps)
             self.gui.sel_mgr.submit_decision("EP", book)
@@ -196,12 +237,16 @@ class FixPreviewFeature(MangaPreviewFeature):
         book = self._inflight_book_pages.pop(book_key, None)
         if book is not None:
             if generation == self.mgr._generation:
-                ready_book = next((item for item in items if hasattr(item, "to_tasks_obj")), book)
-                if ready_book.pages is None:
-                    # Submitting without pages trips to_tasks_obj's assertion and
+                ready_book = next((item for item in (items or ()) if hasattr(item, "to_tasks_obj")), book)
+                if not self._has_valid_pages(ready_book):
+                    # Submitting without valid pages fails in to_tasks_obj and
                     # turns a fetch failure into a misleading traceback.
                     self.on_pages_error(generation, book_key, "pages fetch returned no page urls")
                     return
+                if ready_book is not book:
+                    for attr in ("_allow_update_redownload", "download_pages", "page_name_count"):
+                        if hasattr(book, attr):
+                            setattr(ready_book, attr, getattr(book, attr))
                 cached_book = self.mgr.books_cache.get(book_key)
                 if self._same_book(cached_book, book):
                     self.mgr.books_cache[book_key] = ready_book
@@ -215,21 +260,36 @@ class FixPreviewFeature(MangaPreviewFeature):
             return
         if generation == self.mgr._generation:
             book, selected_eps = pending
-            book.episodes = list(selected_eps)
-            self.gui.sel_mgr.submit_decision("EP", book)
+            resolved_eps = list(items) if items is not None else list(selected_eps)
+            valid_eps = [ep for ep in resolved_eps if self._has_valid_pages(ep)]
+            if valid_eps:
+                book.episodes = valid_eps
+                self.gui.sel_mgr.submit_decision("EP", book)
+            else:
+                self.mgr.send_command(
+                    "manga.episodes.error",
+                    {"bookKey": str(book_key), "code": "pages_fetch_failed"},
+                )
         self._hide_scan_if_idle()
 
     def on_pages_error(self, generation, book_key, error):
-        self._inflight_book_pages.pop(book_key, None)
-        self._inflight_pages.pop(book_key, None)
+        # PreviewWorker._do_fetch_pages_batch emits pages_error per failed item
+        # and always follows with pages_done. Keep inflight entries intact while
+        # a batch is still pending; standalone calls (e.g. book-level failure
+        # after _inflight_book_pages.pop) still emit error and clear loading.
         if generation == self.mgr._generation:
-            self.mgr.send_command(
-                "manga.episodes.error",
-                {"bookKey": str(book_key), "code": "pages_fetch_failed"},
-            )
+            if error and getattr(self.gui, "log", None):
+                self.gui.log.warning(f"pages fetch error for book {book_key}: {error}")
+            if book_key not in self._inflight_book_pages and book_key not in self._inflight_pages:
+                self.mgr.send_command(
+                    "manga.episodes.error",
+                    {"bookKey": str(book_key), "code": "pages_fetch_failed"},
+                )
         self._hide_scan_if_idle()
 
-    def _submit_payload(self, payload: dict):
+    def _submit_payload(self, payload: dict, *, confirmed: bool = False) -> bool:
+        if not self._confirm_bulk_payload(payload, confirmed=confirmed):
+            return False
         selected_episodes = self._parse_selected_episodes(payload)
         self._submit_selected_episodes(selected_episodes)
 
@@ -241,13 +301,17 @@ class FixPreviewFeature(MangaPreviewFeature):
             direct_books.append(book)
         if direct_books:
             self._submit_direct_books(direct_books)
+        return True
 
-    def submit_page_selections(self):
-        self._submit_payload(self._current_submit_payload())
+    def submit_page_selections(self) -> bool:
+        return self._submit_payload(self._current_submit_payload())
 
     def _handle_submit_request(self):
         # Match manga chrome loading so JM manga-card chapter submit is not silent.
+        payload = self._current_submit_payload()
+        if not self._confirm_bulk_payload(payload, confirmed=False):
+            return
         self.mgr.loading.begin(PreviewLoadingReason.SUBMIT)
-        self._submit_payload(self._current_submit_payload())
+        self._submit_payload(payload, confirmed=True)
         if not self._has_submit_inflight():
             self._stop_submit_loading()

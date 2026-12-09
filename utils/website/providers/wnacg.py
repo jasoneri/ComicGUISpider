@@ -1,3 +1,4 @@
+import json
 import re
 import asyncio
 import httpx
@@ -8,7 +9,7 @@ from urllib.parse import urlparse, urlsplit, urlunsplit
 from lxml import etree
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import t
 from utils import conf, ori_path
 from utils.website.core import DomainUtils, EroUtils, Previewer, Req, build_proxy_transport
 from utils.website.info import WnacgBookInfo
@@ -21,9 +22,10 @@ _PARKLOGIC_HOST = "router.parklogic.com"
 class _WnacgContract:
     name = "wnacg"
     domain = "wnacg.com"  # REMARK(CGS001): GUI runtime needs this static fallback when wnacg_domain.txt is absent; do not delete.
-    publish_domain = "wnacg01.link"
-    publish_domain_old = ["wnacg.date", "wn01.link"]
+    publish_domain = "wnacglink.com"
+    publish_domain_old = ["wnacglink.net"]
     publish_urls = (f"https://{publish_domain}", *(f"https://{d}" for d in publish_domain_old))
+    retired_publish_hosts = ("wnacg01.link", "wnacg.date", "wn01.link")
     status_publish = True
     publish_headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:147.0) Gecko/20100101 Firefox/147.0",
@@ -71,7 +73,7 @@ class _WnacgContract:
     }
     turn_page_search = r"p=\d+"
     turn_page_info = (r"-page-\d+", "albums-index%s")
-    book_id_url = "https://www.wnacg02.cc/photos-index-aid-%s.html"
+    book_id_url = "https://www.wnacg.com/photos-index-aid-%s.html"
     book_url_regex = r"^https://(www\.)?wn.*?/photos-index-aid-\d+\.html$"
 
     # cover_preload_via_http = False
@@ -248,21 +250,122 @@ class WnacgGallerySource:
 
 class WnacgParser(_WnacgContract, Previewer):
     _PAGES_RE = re.compile(r"(\d+)[張张]")
+    _INITIAL_CONFIG_RE = re.compile(r"\bwindow\.__INITIAL_CONFIG__\s*=\s*")
+    _DEFAULT_CONFIG_SITES_RE = re.compile(r"\bvar\s+DEFAULT_CONFIG\s*=\s*\{.*?\bsites\s*:\s*\[(.*?)\]", re.S)
+    _JS_SITE_URL_RE = re.compile(r"""\burl\s*:\s*(["'])(https?://[^"'\s<>]+)\1""", re.IGNORECASE)
 
     @classmethod
     def parse_gallery_images(cls, html_text) -> list[str]:
         """Ordered gallery image urls for a wnacg book page."""
         return WnacgGallerySource(html_text).image_urls()
 
+    @staticmethod
+    def _normalize_publish_host(raw_url: str | None) -> str | None:
+        if not isinstance(raw_url, str):
+            return None
+        text = raw_url.strip()
+        if not text:
+            return None
+        try:
+            parsed = urlsplit(text)
+        except ValueError:
+            return None
+        if parsed.scheme.casefold() not in {"http", "https"} or not parsed.hostname:
+            return None
+        host = parsed.hostname.casefold().rstrip(".")
+        return host if "." in host else None
+
+    @classmethod
+    def _excluded_publish_hosts(cls, extra_urls: tuple[str, ...] = ()) -> set[str]:
+        hosts = {
+            str(host).strip().casefold().rstrip(".")
+            for host in (cls.publish_domain, *cls.publish_domain_old)
+            if str(host).strip()
+        }
+        for raw_url in extra_urls:
+            host = cls._normalize_publish_host(raw_url)
+            if host:
+                hosts.add(host)
+        return hosts
+
+    @staticmethod
+    def _is_excluded_publish_host(host: str, excluded_hosts: set[str]) -> bool:
+        return any(host == excluded or host.endswith(f".{excluded}") for excluded in excluded_hosts)
+
+    @classmethod
+    def _extract_initial_config(cls, html_text: str) -> dict | None:
+        match = cls._INITIAL_CONFIG_RE.search(html_text)
+        if not match:
+            return None
+        pos = match.end()
+        while pos < len(html_text) and html_text[pos].isspace():
+            pos += 1
+        if pos >= len(html_text) or html_text[pos] != "{":
+            return None
+        try:
+            payload, _ = json.JSONDecoder().raw_decode(html_text, pos)
+        except json.JSONDecodeError:
+            return None
+        return payload if isinstance(payload, dict) else None
+
+    @classmethod
+    def _extract_config_site_domains(cls, html_text: str) -> list[str]:
+        config = cls._extract_initial_config(html_text)
+        if config is not None:
+            extra_publish_urls = tuple(
+                url for url in (config.get("releasePageUrl"), config.get("releaseBackupUrl")) if isinstance(url, str)
+            )
+            excluded_hosts = cls._excluded_publish_hosts(extra_publish_urls)
+            sites = config.get("sites")
+            if isinstance(sites, list):
+                domains: list[str] = []
+                for item in sites:
+                    if not isinstance(item, dict):
+                        continue
+                    host = cls._normalize_publish_host(item.get("url"))
+                    if host and not cls._is_excluded_publish_host(host, excluded_hosts):
+                        domains.append(host)
+                if domains:
+                    return list(dict.fromkeys(domains))
+
+        default_match = cls._DEFAULT_CONFIG_SITES_RE.search(html_text)
+        if default_match:
+            excluded_hosts = cls._excluded_publish_hosts()
+            domains = []
+            for _quote, raw_url in cls._JS_SITE_URL_RE.findall(default_match.group(1)):
+                host = cls._normalize_publish_host(raw_url)
+                if host and not cls._is_excluded_publish_host(host, excluded_hosts):
+                    domains.append(host)
+            if domains:
+                return list(dict.fromkeys(domains))
+        return []
+
     @classmethod
     def extract_publish_domains(cls, html_text) -> list[str]:
-        html_doc = etree.HTML(html_text)
+        text = str(html_text or "")
+        if not text.strip():
+            return []
+        config_domains = cls._extract_config_site_domains(text)
+        if config_domains:
+            return config_domains
+
+        html_doc = etree.HTML(text)
+        if html_doc is None:
+            return []
         hrefs = html_doc.xpath('//div[@class="main"]//li[not(contains(.,"發佈頁") or contains(.,"发布页"))]/a/@href')
-        publish_domain_old_str = "|".join(cls.publish_domain_old)
-        match_regex = re.compile(f"google|{cls.publish_domain}|email|link|{publish_domain_old_str}")
-        return list(map(lambda url: re.sub("https?://", "", url).strip("/"), filter(
-            lambda href: not bool(match_regex.search(href)), hrefs
-        )))
+        excluded_hosts = cls._excluded_publish_hosts()
+        legacy_blocked = "|".join(
+            ("google", "email", "link", *(re.escape(host) for host in sorted(excluded_hosts)))
+        )
+        match_regex = re.compile(legacy_blocked, re.IGNORECASE)
+        domains: list[str] = []
+        for href in hrefs:
+            if match_regex.search(href):
+                continue
+            host = cls._normalize_publish_host(href)
+            if host and not cls._is_excluded_publish_host(host, excluded_hosts):
+                domains.append(host)
+        return list(dict.fromkeys(domains))
 
     @classmethod
     def normalize_preview_resource(cls, value: str | None, *, domain: str | None = None, default_scheme: str = "https") -> str | None:
@@ -406,7 +509,7 @@ class WnacgUtils(_WnacgContract, EroUtils, DomainUtils, Previewer):
         cls.status_publish = False
         publish_candidates = cls.candidate_publish_urls()
         raise ConnectionError(
-            res.SPIDER.DOMAINS_INVALID % (publish_candidates[0] if publish_candidates else "", candidates, ori_path.joinpath(f"__temp/{cls.name}_domain.txt"))
+            t('<a href="%s">发布页</a>清洗出的域名%s访问失效，<br>参考<a href="https://cgs.101114105.xyz/faq/extra">📒域名相关</a>处理[%s]', publish_candidates[0] if publish_candidates else "", candidates, ori_path.joinpath(f"__temp/{cls.name}_domain.txt"))
         )
 
     @staticmethod

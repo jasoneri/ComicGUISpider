@@ -1,4 +1,4 @@
 # -*- coding: utf-8 -*-
-from .interface import RvInterface
+from .recordTool import RecordToolInterface
 
-__all__ = ["RvInterface"]
+__all__ = ["RecordToolInterface"]

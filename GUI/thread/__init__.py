@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from utils.redViewer_tools import ScanContext
 from utils.website.info import InfoMinix
-from assets import res
+from utils.i18n import t
 from deploy.update import Proj
 from GUI.core.font import font_color
-from utils.protocol import JobAcceptedEvent, LogEvent, ProcessStateEvent, TasksObjEvent, BarProgressEvent, JobFinishedEvent, ErrorEvent
+from utils.protocol import JobAcceptedEvent, LogEvent, ProcessStateEvent, TasksObjEvent, BarProgressEvent, JobFinishedEvent, ErrorEvent, BackoffEvent
 
 from .ags import AggrSearchThread   # noqa
 
@@ -48,7 +48,7 @@ class ClipTasksThread(QThread):
                         self.info_signal.emit(book)
                         return _idx, book
                     except Exception as e:
-                        err_msg = rf"{res.GUI.Clip.get_info_error}({url}): [{type(e).__name__}] {str(e)}"
+                        err_msg = rf"{t('获取信息失败')}({url}): [{type(e).__name__}] {str(e)}"
                         self.gui.log.exception(e)
                         self.gui.say(font_color(err_msg + '<br>', cls='theme-err'), ignore_http=True)
                         return _idx, None
@@ -86,8 +86,8 @@ class ClipTasksThread(QThread):
         self.total = total
         if not total:
             self.total_signal.emit({})
-            self.gui.say(font_color(res.GUI.Clip.all_fail, cls='theme-err'), ignore_http=True)
-            self.gui.say(font_color(rf"<br>{res.GUI.Clip.view_log} [{conf.log_path}\GUI.log]", cls='theme-err', size=3))
+            self.gui.say(font_color(t("没有一个成功的任务，如http错误请更新配置如代理/cookies后重新运行此功能，若总是失败提issue"), cls='theme-err'), ignore_http=True)
+            self.gui.say(font_color(rf"<br>{t('在日志文件查看详细报错堆栈')} [{conf.log_path}\GUI.log]", cls='theme-err', size=3))
         else:
             self.msleep(1200 if len(self.total) == 1 else 350)
             self.check_condition_and_run_js()
@@ -100,6 +100,7 @@ class WorkThread(QThread):
     tasks_signal = Signal(int, object, object)
     process_state_signal = Signal(int, object, str)
     worker_finished_signal = Signal(int, object, str, bool, object)
+    backoff_signal = Signal(int, object, object)
 
     def __init__(self, gui, event_q: queue.Queue, authority=None):
         super(WorkThread, self).__init__(gui)
@@ -193,6 +194,8 @@ class WorkThread(QThread):
                     self.tasks_signal.emit(generation, event.job_id, event.task_obj)
                 elif isinstance(event, BarProgressEvent):
                     self.item_count_signal.emit(generation, event.job_id, event.percent)
+                elif isinstance(event, BackoffEvent):
+                    self.backoff_signal.emit(generation, event.job_id, event)
                 elif isinstance(event, JobFinishedEvent):
                     imgs_path = str(getattr(gui, "sv_path", conf.sv_path))
                     self.worker_finished_signal.emit(generation, event.job_id, imgs_path, event.success, event.error)
@@ -211,10 +214,12 @@ class ProjUpdateThread(QThread):
     checked_signal = Signal(object)
     update_signal = Signal()
     toupdate_signal = Signal(object)
+    update_failed_signal = Signal(str)
     debug_signal = Signal(str)
 
     def __init__(self, conf_dia):
         self.proj = None
+        self.prepare_fn = None
         super(ProjUpdateThread, self).__init__(conf_dia)
         self.conf_dia = conf_dia
         self.is_update_requested = False
@@ -237,7 +242,20 @@ class ProjUpdateThread(QThread):
     def request_update(self):
         self.is_update_requested = True
 
+    def stop(self):
+        self.requestInterruption()
+        self.quit()
+        if self.isRunning() and QThread.currentThread() is not self:
+            self.wait(2000)
+
     def run_update(self):
+        if callable(self.prepare_fn):
+            try:
+                self.prepare_fn(self.proj)
+            except Exception as e:
+                self.log.exception(f"ProjUpdatePrepareError: {e}")
+                self.update_failed_signal.emit(traceback.format_exc())
+                return
         self.toupdate_signal.emit(self.proj)
 
 
@@ -255,6 +273,7 @@ class RvThread(QThread):
         self.handler = Handler(scan_context=context)
         self.show_progress = show_progress
         self.snapshot = None
+        self.show_index = None
         self.total = None
         self.error = ""
 
@@ -271,3 +290,32 @@ class RvThread(QThread):
         except Exception:
             self.error = traceback.format_exc()
             self.scan_failed.emit(self.error)
+            return
+        # 表数据是同一次扫描的派生结果：在这里顺手算，点击时大概率命中「已就绪」。
+        # 失败不影响扫描结论（快照已成立），页面会走 request_show_index 独立重读。
+        try:
+            self.show_index = self.handler.build_show_index()
+        except Exception:
+            self.log.exception("rv show index build failed")
+
+
+class RvShowIndexThread(QThread):
+    """rv 表数据的独立后台读取：扫描尚未跑完 / 缓存被站点重置清空时补位。"""
+    show_index_ready = Signal(object)
+    show_index_failed = Signal(str)
+
+    def __init__(self, gui, *, context: "ScanContext"):
+        from utils.redViewer_tools import Handler
+        super().__init__(gui)
+        self.log = gui.log
+        self.context = context
+        self.handler = Handler(scan_context=context)
+        self.show_index = None
+
+    def run(self):
+        try:
+            self.show_index = self.handler.build_show_index()
+        except Exception:
+            self.show_index_failed.emit(traceback.format_exc())
+            return
+        self.show_index_ready.emit(self.show_index)

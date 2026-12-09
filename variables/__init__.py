@@ -1,9 +1,25 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
+from collections.abc import Mapping
 from enum import IntEnum
-from assets import res
 
-VER = "v2.13.0"
+
+class _LiveMapping(Mapping):
+    """Read-only mapping that re-evaluates translations on each lookup."""
+
+    def __init__(self, builder):
+        self._builder = builder
+
+    def __getitem__(self, key):
+        return self._builder()[key]
+
+    def __iter__(self):
+        return iter(self._builder())
+
+    def __len__(self):
+        return len(self._builder())
+
+VER = "v2.14.0-beta"
 
 LANG = {
     "en_US": "English",
@@ -79,51 +95,75 @@ COOKIES_SUPPORT = {     # only when login required
     'dm5': set(),
     'mangabz': set(),
 }
-COOKIES_PLACEHOLDER = {
-    k: f"{res.GUI.Uic.confDia_cookies_placeholder}{', '.join(v)}"
-    for k, v in COOKIES_SUPPORT.items()
-}
+def get_cookies_placeholder() -> dict[str, str]:
+    from utils.i18n import t
+
+    prefix = t("cookies获取方式参考配置说明页此栏目的动图\n需要包含以下字段：\n")
+    return {k: f"{prefix}{', '.join(fields)}" for k, fields in COOKIES_SUPPORT.items()}
+
+
+COOKIES_PLACEHOLDER = _LiveMapping(get_cookies_placeholder)
+
 
 # only take effect when init (mean value[completer] of conf.yml is null or not exist)
-DEFAULT_COMPLETER = dict(sorted(_map_spider_values({
+def get_default_completer() -> dict[int, list[str]]:
+    from utils.i18n import t
+
+    index_, popular, update = t("首页"), t("热门"), t("更新")
+    return dict(sorted(_map_spider_values({
         Spider.MANGA_COPY: ['更新', '排名日', '排名周', '排名月', '排名总'],
         Spider.JM: ['C108', '更新周', '更新月', '点击周', '点击月', '评分周', '评分月', '评论周', '评论月', '收藏周', '收藏月'],
         Spider.WNACG: ['C108', '更新', '汉化'],
-        Spider.EHENTAI: [res.SPIDER.Completer.popular, res.SPIDER.Completer.index_, 'C108'],
+        Spider.EHENTAI: [popular, index_, 'C108'],
         Spider.MANGABZ: ['更新', '人气'],
         Spider.HITOMI: ['index-all', 'popular/week-all', 'popular/month-all'],
         Spider.H_COMIC: ['更新'],
-        Spider.NHENTAI: [res.SPIDER.Completer.update],
-        Spider.JESTFUL: [res.SPIDER.Completer.index_,res.SPIDER.Completer.update],
-        Spider.MANHUAGUI: [res.SPIDER.Completer.index_,res.SPIDER.Completer.update],
-        Spider.DM5: [res.SPIDER.Completer.update],
-        Spider.COMICABC: [res.SPIDER.Completer.index_, res.SPIDER.Completer.update],
-        Spider.MH1234: [res.SPIDER.Completer.index_, res.SPIDER.Completer.update],
-        Spider.JCOMIC: [res.SPIDER.Completer.index_, res.SPIDER.Completer.update, '隨機', '最近更新'],
-        Spider.RUMANHUA: [res.SPIDER.Completer.index_, res.SPIDER.Completer.update],
-        Spider.MANGADEX: [res.SPIDER.Completer.index_, res.SPIDER.Completer.update],
+        Spider.NHENTAI: [update],
+        Spider.JESTFUL: [index_, update],
+        Spider.MANHUAGUI: [index_, update],
+        Spider.DM5: [update],
+        Spider.COMICABC: [index_, update],
+        Spider.MH1234: [index_, update],
+        Spider.JCOMIC: [index_, update, '隨機', '最近更新'],
+        Spider.RUMANHUA: [index_, update],
+        Spider.MANGADEX: [index_, update],
     }).items()))
-STATUS_TIP = dict(sorted({
-    0: None,
-    **_map_spider_values({
-        Spider.MANGA_COPY: f"manga_copy: {res.GUI.SearchInputStatusTip.manga_copy}",
-        Spider.JM: f"jm: {res.GUI.SearchInputStatusTip.jm}",
-        Spider.WNACG: f"wnacg: {res.GUI.SearchInputStatusTip.wnacg}",
-        Spider.EHENTAI: f"ehentai: {res.GUI.SearchInputStatusTip.common}",
-        Spider.MANGABZ: f"mangabz: {res.GUI.SearchInputStatusTip.common}",
-        Spider.HITOMI: f"hitomi: {res.GUI.SearchInputStatusTip.hitomi}",
-        Spider.H_COMIC: f"h_comic: {res.GUI.SearchInputStatusTip.common}",
-        Spider.NHENTAI: f"nhentai: {res.GUI.SearchInputStatusTip.common}",
-        Spider.JESTFUL: f"jestful: {res.GUI.SearchInputStatusTip.common}",
-        Spider.MANHUAGUI: f"manhuagui: {res.GUI.SearchInputStatusTip.common}",
-        Spider.DM5: f"dm5: {res.GUI.SearchInputStatusTip.dm5}",
-        Spider.COMICABC: f"comicabc: {res.GUI.SearchInputStatusTip.common}",
-        Spider.MH1234: f"mh1234: {res.GUI.SearchInputStatusTip.common}",
-        Spider.JCOMIC: f"jcomic: {res.GUI.SearchInputStatusTip.common}",
-        Spider.RUMANHUA: f"rumanhua: {res.GUI.SearchInputStatusTip.common}",
-        Spider.MANGADEX: f"mangadex: {res.GUI.SearchInputStatusTip.common}",
-    }),
-}.items()))
+
+
+DEFAULT_COMPLETER = _LiveMapping(get_default_completer)
+def get_status_tip() -> dict[int, str | None]:
+    from utils.i18n import t
+
+    common = t("直接输入关键词搜索 或 预设")
+    manga_copy = t('搜索规则补充：排名+日/周/月/总+轻小说/男/女，例如"排名轻小说月"')
+    jm = t(r'搜索规则补充：时间维度可选 日/周/月/总，例如"收藏总" Ⅱ. 翻页规则："&page=\d+"')
+    wnacg = t(r'翻页规则：搜索是"&p=\d+" 导航页是"-page-\d+" 如不满足请联系开发者')
+    hitomi = t('暂时仅支持使用预设 或 `hitomi-tools`生成的词')
+    dm5 = t('搜索规则补充：综合榜+周/月/总，默认"周"，榜单可前往官网获取自行查看例如 人气榜')
+    return dict(sorted({
+        0: None,
+        **_map_spider_values({
+            Spider.MANGA_COPY: f"manga_copy: {manga_copy}",
+            Spider.JM: f"jm: {jm}",
+            Spider.WNACG: f"wnacg: {wnacg}",
+            Spider.EHENTAI: f"ehentai: {common}",
+            Spider.MANGABZ: f"mangabz: {common}",
+            Spider.HITOMI: f"hitomi: {hitomi}",
+            Spider.H_COMIC: f"h_comic: {common}",
+            Spider.NHENTAI: f"nhentai: {common}",
+            Spider.JESTFUL: f"jestful: {common}",
+            Spider.MANHUAGUI: f"manhuagui: {common}",
+            Spider.DM5: f"dm5: {dm5}",
+            Spider.COMICABC: f"comicabc: {common}",
+            Spider.MH1234: f"mh1234: {common}",
+            Spider.JCOMIC: f"jcomic: {common}",
+            Spider.RUMANHUA: f"rumanhua: {common}",
+            Spider.MANGADEX: f"mangadex: {common}",
+        }),
+    }.items()))
+
+
+STATUS_TIP = _LiveMapping(get_status_tip)
 
 PYPI_SOURCE = {
     0: "https://pypi.org/simple",
@@ -132,18 +172,19 @@ PYPI_SOURCE = {
     3: "https://repo.huaweicloud.com/repository/pypi/simple/",
 }
 CGS_DOC = "https://cgs.101114105.xyz"
+
+
+def cgs_doc_url(path: str = "", *, en_path: str | None = None) -> str:
+    from utils.i18n import get_language
+
+    if get_language() != "zh_CN":
+        target = en_path if en_path is not None else path
+        suffix = f"/{target.lstrip('/')}" if target else "/"
+        return f"{CGS_DOC}/en{suffix}"
+    return f"{CGS_DOC}{path}"
 CGS_DISCORD_SHARE_API = "https://cgs-share.101114105.xyz"
 CGS_WORKER_ENDPOINT = "https://cgs-share.101114105.xyz"
 CGS_TIMELINE_API = "https://notice.101114105.xyz/v1/boards/cgs"
 GITHUB_PRESET_BASE = "https://github.com/jasoneri/ComicGUISpider/releases/download/preset"
 ASSETS_FALLBACK = "https://img-cgs.101114105.xyz/file/assets"
-IMGBED_ASSET_OBJECTS = {
-    "aria2-manifest.json": "1786799417488_aria2-manifest.json",
-    "aria2c-win-amd64.exe": "1786799424964_aria2c-win-amd64.exe",
-    "aria2c-macos-arm64": "1786799422383_aria2c-macos-arm64",
-    # GitHub preset dbs re-uploaded via docs-screenshot ImgBed (channel=huggingface, folder=assets).
-    "nhentai.db": "1786803548247_nhentai.db",
-    "hitomi.db": "1792339446695_hitomi.db",
-}
 CGS_METADATA_CHANNEL_ID = ""
-JSONERI_PALACES_PROBE_API_URL = "https://jps.101114105.xyz"

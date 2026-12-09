@@ -17,11 +17,14 @@ attach can rebuild Character/Artist/... without guessing from flat editor_prompt
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import time
 import typing as t
 from pathlib import Path
+
+from loguru import logger as lg
 
 from utils import conf_dir
 
@@ -39,10 +42,45 @@ def _record_db_path():
     return conf_dir.joinpath("record.db")
 
 
+_WAL_UNAVAILABLE_BASE_CODES = frozenset({
+    getattr(sqlite3, "SQLITE_CANTOPEN", 14),
+    getattr(sqlite3, "SQLITE_IOERR", 10),
+    getattr(sqlite3, "SQLITE_PROTOCOL", 15),
+})
+
+
+def _is_wal_unavailable_error(exc: sqlite3.OperationalError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code is not None:
+        return (int(code) & 0xFF) in _WAL_UNAVAILABLE_BASE_CODES
+    msg = str(exc).lower()
+    return "unable to open database file" in msg or "disk i/o error" in msg
+
+
+def _enable_wal_mode(connection: sqlite3.Connection, db_path: Path) -> str:
+    try:
+        row = connection.execute("PRAGMA journal_mode=WAL").fetchone()
+        return str(row[0]).lower() if row and row[0] else "wal"
+    except sqlite3.OperationalError as exc:
+        if not _is_wal_unavailable_error(exc):
+            raise
+        lg.warning(
+            f"sqlite WAL unavailable for {db_path} ({exc}); falling back to DELETE journal mode"
+        )
+        row = connection.execute("PRAGMA journal_mode=DELETE").fetchone()
+        return str(row[0]).lower() if row and row[0] else "delete"
+
+
 def _connect() -> sqlite3.Connection:
-    connection = sqlite3.connect(_record_db_path(), timeout=5.0)
-    connection.execute("PRAGMA journal_mode=WAL")
-    connection.execute("PRAGMA busy_timeout=5000")
+    db_path = _record_db_path()
+    os.makedirs(str(db_path.parent), exist_ok=True)
+    connection = sqlite3.connect(str(db_path), timeout=30.0)
+    try:
+        connection.execute("PRAGMA busy_timeout=5000")
+        _enable_wal_mode(connection, db_path)
+    except BaseException:
+        connection.close()
+        raise
     return connection
 
 

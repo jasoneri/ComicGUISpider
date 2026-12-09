@@ -8,18 +8,20 @@ import inspect
 import math
 import time
 import traceback
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
-from PySide6.QtCore import QObject, Qt, QThread, Signal
+from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import QApplication, QWidget
+from utils.i18n import t
+from GUI.core import notify
 from GUI.core.timer import safe_single_shot
-from qfluentwidgets import InfoBar, InfoBarPosition, StateToolTip
+from qfluentwidgets import InfoBarPosition, StateToolTip
 
 
 def resolve_infobar_host(fallback: QWidget) -> QWidget:
     """提示落点 = 前台窗自报的承载面；无前台窗、或前台非宿主窗（弹层）时回落 fallback。
 
-    触发方在哪扇窗，用户就正看着哪扇窗：acggrCell 在 ToolWorkspaceWindow 内、该窗挡在
+    触发方在哪扇窗，用户就正看着哪扇窗：cell 在 ToolWorkspaceWindow 内、该窗挡在
     SpiderGUI 前，提示若仍打 SpiderGUI，点 cell 的用户全程看不见。承载面由窗自己声明
     （``infobar_surface``），本模块不认窗类型。落点必须是窗内子 frame 而非窗本身——
     InfoBar 按 parent 的 rect 定位、按 parent().width() 定换行，挂窗上会压住窗头。
@@ -56,7 +58,7 @@ def summarize_error_message(message: object, *, max_length: int = 180) -> str:
         first_line = first_line[: max_length - 3].rstrip() + "..."
 
     has_hidden_detail = clipped or len(text.splitlines()) > 1
-    return f"{first_line}。详情见日志" if has_hidden_detail else first_line
+    return f"{first_line} ({t('请查看日志了解详情')})" if has_hidden_detail else first_line
 
 
 class AsyncTaskProgressReporter:
@@ -138,7 +140,7 @@ class AsyncTaskProgressReporter:
         return f"{downloaded_bytes / 1024 / 1024:.1f}/{total_bytes / 1024 / 1024:.1f}M"
 
 
-_ORPHANED_TASK_THREADS: set["AsyncTaskThread"] = set()  # CGS015 IRON-2
+_ORPHANED_TASK_THREADS: set["AsyncTaskThread"] = set()
 
 
 class AsyncTaskThread(QThread):
@@ -174,7 +176,7 @@ class AsyncTaskThread(QThread):
             self.progress_signal.emit(message)
 
     def cancel(self):
-        # CGS015 IRON-1:只置标志,不 join。
+        # 只置标志,不 join。
         self.is_cancelled = True
 
 
@@ -184,11 +186,11 @@ class TaskConfig:
     success_callback: Optional[Callable[[Any], None]] = None
     error_callback: Optional[Callable[[str], None]] = None
     progress_callback: Optional[Callable[[str], None]] = None
-    tooltip_title: str = "处理中..."
-    tooltip_content: str = "请稍候"
+    tooltip_title: Optional[str] = None
+    tooltip_content: Optional[str] = None
     show_success_info: bool = True
     show_error_info: bool = True
-    success_message: str = "操作完成"
+    success_message: Optional[str] = None
     auto_hide_tooltip: bool = True
     show_tooltip: bool = True
     tooltip_position: Optional[Tuple[int, int]] = None
@@ -246,7 +248,7 @@ class TaskTooltipStack:
             tooltip.setState(True)
             safe_single_shot(self.CLOSE_DELAY_MS, lambda tid=task_id: self.close(tid))
             return
-        tooltip.setContent("任务已完成")
+        tooltip.setContent(t("任务已完成"))
 
     def close(self, task_id: str):
         entry = self._entries.pop(task_id, None)
@@ -259,7 +261,7 @@ class TaskTooltipStack:
             if entry is not None:
                 self._rearrange_parent(entry.parent)
         except RuntimeError:
-            # 宿主窗已销毁（WA_DeleteOnClose：如开 scriptWin 前关掉工作区窗），tooltip 作为
+            # 宿主窗已销毁（WA_DeleteOnClose：如开别的窗前关掉工作区窗），tooltip 作为
             # 其子对象一并被删；延迟 close 打到已释放对象时静默收尾。
             pass
 
@@ -281,66 +283,26 @@ class TaskTooltipStack:
             entry.tooltip.move(x, y)
 
 
-class TaskInfoBarCenter:
-    def __init__(self, gui, parent: QWidget):
-        self._gui = gui
-        self._parent = parent
-        self.infobars: List[InfoBar] = []
-
-    def success(self, message: str):
-        # 兼容旧行为：该开关存在，但当前 GUI 没有成功弹层设计。
-        return None
-
-    def warning(self, message: str):
-        self._show(factory=InfoBar.warning, title="警告", content=message, duration=6000)
-
-    def info(self, message: str):
-        self._show(factory=InfoBar.info, title="", content=message, duration=2000)
-
-    def error(self, message: str, show_popup: bool = True):
-        self._gui.log.error(message)
-        if not show_popup:
-            return
-        self._show(factory=InfoBar.error, title="", content=summarize_error_message(message), duration=-1)
-
-    def cleanup(self):
-        for infobar in list(self.infobars):
-            infobar.close()
-        self.infobars.clear()
-
-    def _show(self, factory: Callable[..., Optional[InfoBar]], title: str, content: str, duration: int):
-        infobar = factory(
-            title=title, content=content, orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP,
-            duration=duration, parent=resolve_infobar_host(self._parent),
-        )
-        if infobar is None:
-            return None
-        self.infobars.append(infobar)
-        infobar.closedSignal.connect(lambda bar=infobar: self._cleanup_closed(bar))
-        return infobar
-
-    def _cleanup_closed(self, infobar: InfoBar):
-        if infobar in self.infobars:
-            self.infobars.remove(infobar)
-
-
 class AsyncTaskManager(QObject):
     """异步任务管理器 - 只负责任务入口、线程生命周期与结果分发"""
 
     def __init__(self, gui, parent: QWidget):
         super().__init__(parent)
+        self._gui = gui
+        self._parent = parent
         self.current_tasks: Dict[str, AsyncTaskThread] = {}
-        # 模块级注册表,非实例属性 —— CGS015 IRON-2。
+        # 模块级注册表,非实例属性。
         self._zombies: set[AsyncTaskThread] = _ORPHANED_TASK_THREADS
         self._tooltip_stack = TaskTooltipStack(parent)
-        self._infobar_center = TaskInfoBarCenter(gui, parent)
         self.current_tooltips = self._tooltip_stack.tooltips
-        self.current_infobars = self._infobar_center.infobars
         self._active = True
 
     def execute_task(self, task_id: str, config: TaskConfig) -> bool:
         if self.is_task_running(task_id):
-            self._infobar_center.warning(f"任务 '{task_id}' 正在运行中")
+            notify.show(
+                "warning", title=t("警告"), content=t("任务 '%s' 正在运行中", task_id), duration=6000,
+                position=InfoBarPosition.TOP, parent=resolve_infobar_host(self._parent),
+            )
             return False
 
         try:
@@ -360,12 +322,21 @@ class AsyncTaskManager(QObject):
             )
             if config.show_tooltip:
                 self._tooltip_stack.show(
-                    task_id, config.tooltip_title, config.tooltip_content, config.tooltip_position, config.tooltip_parent
+                    task_id,
+                    config.tooltip_title if config.tooltip_title is not None else t("处理中..."),
+                    config.tooltip_content if config.tooltip_content is not None else t("请稍候"),
+                    config.tooltip_position,
+                    config.tooltip_parent,
                 )
             thread.start()
             return True
         except Exception as exc:
-            self._infobar_center.error(f"启动任务失败: {exc}\n{traceback.format_exc()}")
+            log_message = f"Failed to start task {task_id}: {exc}\n{traceback.format_exc()}"
+            self._gui.log.error(log_message)
+            notify.show(
+                "error", content=t("启动任务失败，请查看日志"), duration=-1,
+                position=InfoBarPosition.TOP, parent=resolve_infobar_host(self._parent),
+            )
             self.current_tasks.pop(task_id, None)
             return False
 
@@ -375,11 +346,11 @@ class AsyncTaskManager(QObject):
         success_callback: Optional[Callable] = None,
         error_callback: Optional[Callable] = None,
         progress_callback: Optional[Callable] = None,
-        tooltip_title: str = "处理中...",
-        tooltip_content: str = "请稍候",
+        tooltip_title: Optional[str] = None,
+        tooltip_content: Optional[str] = None,
         show_success_info: bool = True,
         show_error_info: bool = True,
-        success_message: str = "操作完成",
+        success_message: Optional[str] = None,
         auto_hide_tooltip: bool = True,
         tooltip_position: Optional[Tuple[int, int]] = None,
         show_tooltip: bool = True,
@@ -414,16 +385,19 @@ class AsyncTaskManager(QObject):
         thread.cancel()
         self._retire_thread(thread)
         self._tooltip_stack.complete(task_id, auto_hide=True)
-        self._infobar_center.info("任务已取消")
+        notify.show(
+            "info", title="", content=t("任务已取消"), duration=2000,
+            position=InfoBarPosition.TOP, parent=resolve_infobar_host(self._parent),
+        )
         return True
 
     def _retire_thread(self, thread: AsyncTaskThread):
-        """解绑运行中的线程:移入注册表保活,并挂回收槽。见 CGS015 IRON-2/IRON-3。"""
+        """解绑运行中的线程:移入注册表保活,并挂回收槽。"""
         self._zombies.add(thread)
         thread.finished.connect(lambda t=thread: self._reap_zombie(t))
 
     def _reap_zombie(self, thread: AsyncTaskThread):
-        # CGS015 IRON-3:只做跨线程安全的 set 操作 + deleteLater,不触碰 current_tasks/tooltip。
+        # 只做跨线程安全的 set 操作 + deleteLater,不触碰 current_tasks/tooltip。
         self._zombies.discard(thread)
         thread.deleteLater()
 
@@ -442,8 +416,8 @@ class AsyncTaskManager(QObject):
         self._active = False
         self.cancel_all_tasks()
         self._tooltip_stack.cleanup()
-        self._infobar_center.cleanup()
-        # CGS015 IRON-4:只清活动表,不得清 _zombies。
+        notify.close_all()
+        # 只清活动表,不得清 _zombies。
         self.current_tasks.clear()
 
     def reset(self):
@@ -460,8 +434,7 @@ class AsyncTaskManager(QObject):
             return
 
         self._tooltip_stack.complete(task_id, config.auto_hide_tooltip)
-        if config.show_success_info:
-            self._infobar_center.success(config.success_message)
+        # config.show_success_info 的旧行为为 no-op(TaskInfoBarCenter.success 不弹层),无弹层语义保持。
         try:
             if config.success_callback is not None:
                 config.success_callback(result)
@@ -477,8 +450,13 @@ class AsyncTaskManager(QObject):
             return
 
         self._tooltip_stack.complete(task_id, auto_hide=True)
-        self._infobar_center.error(error, show_popup=config.show_error_info)
+        self._gui.log.error(error)
         try:
+            if config.show_error_info:
+                notify.show(
+                    "error", content=summarize_error_message(error), duration=-1,
+                    position=InfoBarPosition.TOP, parent=resolve_infobar_host(self._parent),
+                )
             if config.error_callback is not None:
                 config.error_callback(error)
         finally:

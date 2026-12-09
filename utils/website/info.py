@@ -112,8 +112,18 @@ class Ero(BookInfo):
                 self.artist or "-", self.pages, self.tags[:20] if self.tags else [], episodes
 
     def to_tasks_obj(self):
-        assert self.pages is not None
-        return TasksObj(self.u_md5, self.name, int(self.pages), self.preview_url, None, self.img_preview, source=self.source)
+        if self.pages is None:
+            raise ValueError(f"cannot build TasksObj without pages for {self.name!r}")
+        tasks_obj = TasksObj(
+            self.u_md5, self.name, int(self.pages), self.preview_url, None, self.img_preview, source=self.source
+        )
+        if getattr(self, "_allow_update_redownload", False):
+            tasks_obj._allow_update_redownload = True
+        if sub_dir := getattr(self, "sub_dir", None):
+            tasks_obj.sub_dir = str(sub_dir)
+        if getattr(self, "skip_collection", False):
+            tasks_obj.skip_collection = True
+        return tasks_obj
 
 
 class Episode(InfoMinix):
@@ -140,11 +150,20 @@ class Episode(InfoMinix):
 
     def to_tasks_obj(self):
         _, u_md5 = self.id_and_md5()
-        assert self.pages is not None
-        return TasksObj(
+        if self.pages is None:
+            raise ValueError(f"cannot build TasksObj without pages for {self.name!r}")
+        tasks_obj = TasksObj(
             u_md5, self.from_book.name, int(self.pages), self.from_book.preview_url, self.name,
             self.from_book.img_preview, source=self.from_book.source,
         )
+        if getattr(self, "_allow_update_redownload", False) or getattr(self.from_book, "_allow_update_redownload", False):
+            tasks_obj._allow_update_redownload = True
+        sub_dir = getattr(self, "sub_dir", None) or getattr(self.from_book, "sub_dir", None)
+        if sub_dir:
+            tasks_obj.sub_dir = str(sub_dir)
+        if getattr(self, "skip_collection", False) or getattr(self.from_book, "skip_collection", False):
+            tasks_obj.skip_collection = True
+        return tasks_obj
 # ---
 
 class KbBookInfo(Manga):

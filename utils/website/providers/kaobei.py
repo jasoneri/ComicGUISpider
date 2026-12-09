@@ -1,9 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import datetime
+import hashlib
+import hmac
 import json
+import random
 import re
+import string
 from urllib.parse import urlencode
 
 import httpx
@@ -144,6 +150,10 @@ class _KaobeiContract:
     api_domain = "api.2026copy.com"
     domain = pc_domain
     cache_file = "kaobei_aeskey.txt"
+    _app_version = "3.0.6"
+    _app_platform = "3"
+    _app_hmac_secret_b64 = "M2FmMDg1OTAzMTEwMzJlZmUwNjYwNTUwYTA1NjNhNTM="
+    _app_umstring = "b4c89ca4104ea9a97750314d791520ac"
     ua = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0",
         "Accept": "*/*",
@@ -300,11 +310,10 @@ class KaobeiParser(_KaobeiContract):
         return self.decrypt_chapter_data(content_key, url=url)
 
     def parse_page_urls_from_chapter_json(self, payload: dict, *, url: str) -> list[dict]:
-        """Image list from the api v3 `chapter` route (plain JSON, no contentKey).
+        """Image list from the api v3 `chapter` / `chapter2` route (plain JSON).
 
-        The route returns the same list the web chapter page's contentKey
-        decrypts to (46/46 match measured 2026-09-15), so an empty `contents`
-        here is the degraded-shell equivalent and carries the same category.
+        When `words` is present and forms a valid permutation of `contents`,
+        items are reordered into reading order (matching `chapter2` semantics).
         """
         chapter = (payload.get("results") or {}).get("chapter") or {}
         contents = chapter.get("contents")
@@ -313,6 +322,13 @@ class KaobeiParser(_KaobeiContract):
                 "empty_chapter_data", stage="preview_fetch_pages", url=url,
                 snippet=f"chapter_keys={sorted(chapter)} size={chapter.get('size')}",
             )
+        words = chapter.get("words")
+        if isinstance(words, list) and len(words) == len(contents):
+            if all(isinstance(pos, int) and 0 <= pos < len(contents) for pos in words) and len(set(words)) == len(contents):
+                ordered = [None] * len(contents)
+                for item, pos in zip(contents, words):
+                    ordered[pos] = item
+                return ordered
         return contents
 
 
@@ -327,6 +343,9 @@ class KaobeiReqer(_KaobeiContract, Req):
         self._aes_key = None
         self._aes_cache_path = temp_p.joinpath(self.cache_file)
         self._aes_cache = Cache(self.cache_file)
+        self._app_device_info = None
+        self._app_device = None
+        self._app_pseudoid = None
         self.parser = self.parser_cls(self)
         if build_sync_client:
             self.cli = self.get_cli(self.conf)
@@ -542,18 +561,66 @@ class KaobeiReqer(_KaobeiContract, Req):
                 await asyncio.sleep(risk_backoff_sec)
         raise RuntimeError(f"kaobei preview_fetch_episodes exhausted retries without chapters: url={book.url}") from last_exc
 
+    @staticmethod
+    def _generate_app_device_info() -> str:
+        return f"{random.randint(1000000, 9999999)}V-{random.randint(1000, 9999)}"
+
+    @staticmethod
+    def _generate_app_device() -> str:
+        u = lambda: random.choice(string.ascii_uppercase)
+        d = lambda: random.choice(string.digits)
+        return f"{u()}{u()}{d()}{u()}.{''.join(d() for _ in range(6))}.{''.join(d() for _ in range(3))}"
+
+    @staticmethod
+    def _generate_app_pseudoid() -> str:
+        alphabet = string.ascii_letters + string.digits
+        return "".join(random.choices(alphabet, k=16))
+
+    def build_app_api_headers(self, *, now: datetime.datetime | None = None) -> dict[str, str]:
+        """Build signed CopyManga 3.0.6 (`platform=3`) mobile API headers.
+
+        CopyManga rejects legacy `platform=1` / unsigned chapter API requests
+        with HTTP 210 (`app_ban_alert`) or empty `results: null`. Signing the
+        Unix timestamp with HMAC-SHA256 (`x-auth-timestamp` / `x-auth-signature`)
+        and sending a stable per-session device fingerprint restores `chapter`
+        image resolution.
+        """
+        if not self._app_device_info:
+            self._app_device_info = self._generate_app_device_info()
+        if not self._app_device:
+            self._app_device = self._generate_app_device()
+        if not self._app_pseudoid:
+            self._app_pseudoid = self._generate_app_pseudoid()
+        current = now or datetime.datetime.now()
+        ts = str(int(current.timestamp()))
+        secret = base64.b64decode(self._app_hmac_secret_b64)
+        sig = hmac.new(secret, ts.encode("utf-8"), hashlib.sha256).hexdigest()
+        return {
+            "User-Agent": f"COPY/{self._app_version}",
+            "source": "copyApp",
+            "deviceinfo": self._app_device_info,
+            "dt": f"{current.year}.{current.month:02d}.{current.day:02d}",
+            "platform": self._app_platform,
+            "referer": f"com.copymanga.app-{self._app_version}",
+            "version": self._app_version,
+            "device": self._app_device,
+            "pseudoid": self._app_pseudoid,
+            "Accept": "application/json",
+            "region": "0",
+            "authorization": "Token",
+            "umstring": self._app_umstring,
+            "x-auth-timestamp": ts,
+            "x-auth-signature": sig,
+        }
+
     async def preview_fetch_pages(self, episode) -> list[str]:
         self._active_preview_client()
-        # The api v3 `chapter` route returns the same image list the web chapter
-        # page's contentKey decrypts to (46/46 measured against the decrypted
-        # web list, 2026-09-15), as plain JSON on the un-walled api resource
-        # family — the web chapter page is the risk-marked family (empty
-        # contentKey shell), so this route is the stable path and needs no
-        # contentKey/AES round trip. Evidence: test/__temp/kaobei_chapter_api_shape.py
+        # CopyManga v3 `chapter` route requires signed COPY/3.0.6 (`platform=3`)
+        # headers; legacy `platform=1` requests now return HTTP 210 app_ban_alert.
         path_word = episode.url.rstrip("/").split("/")[-3]
-        api_url = f"https://{self.api_domain}/api/v3/comic/{path_word}/chapter/{episode.id}?platform=1"
+        api_url = f"https://{self.api_domain}/api/v3/comic/{path_word}/chapter/{episode.id}?platform={self._app_platform}"
         resp = await self._preview_get(
-            api_url, headers=self.ua_mapi, stage="preview_fetch_pages", follow_redirects=True, timeout=12,
+            api_url, headers=self.build_app_api_headers(), stage="preview_fetch_pages", follow_redirects=True, timeout=12,
         )
         payload = self._parse_preview_json(resp, stage="preview_fetch_pages", request_url=api_url)
         contents = await asyncio.to_thread(

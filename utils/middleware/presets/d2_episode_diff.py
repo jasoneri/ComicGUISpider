@@ -11,8 +11,7 @@ mutates `ctx.eps` in place and returns no Action (so downstream selectors like
 AutoSelectLatest see the narrowed set).
 
 Product meaning: schedule 追更 keeps only episodes newer than local HWM
-(`dl_max`), not every undownloaded chapter under the mark. See
-`.trellis/spec/cgs-subscribe/update-semantics.md`.
+(`dl_max`), not every undownloaded chapter under the mark.
 """
 from __future__ import annotations
 

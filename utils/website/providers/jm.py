@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import math
 import re
-import typing as t
+import typing
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from urllib.parse import quote_plus, urlencode, urlsplit
@@ -12,7 +12,7 @@ from PIL import Image
 from lxml import etree
 from scrapy import Selector
 
-from assets import res
+from utils.i18n import t
 from utils import conf, convert_punctuation, ori_path
 from utils.website.core import Cookies, DomainUtils, EroUtils, Previewer, PreviewRequestSpec, Req
 from utils.website.info import Episode, JmBookInfo
@@ -22,8 +22,9 @@ from variables import COOKIES_SUPPORT
 class _JmContract:
     name = "jm"
     domain = "18comic.vip"  # REMARK(CGS001): Keep a static fallback domain so GUI/runtime can bind before jm_domain.txt is rebuilt.
-    forever_url = "https://jm365.work/3YeBdF"
-    publish_urls = ("https://jmcomicws.cc", "https://jmcomicne.net")
+    forever_url = "https://jm-uu.cc/3YeBdF"
+    publish_urls = ("https://jmcomicvv.site", "https://jmcomicne.net")
+    retired_publish_hosts = ("jmcomicws.cc",)
     status_forever = True
     status_publish = True
     cookies_field = COOKIES_SUPPORT[name]
@@ -53,11 +54,11 @@ class _JmContract:
         "Accept-Encoding": "gzip, deflate",
     }
     uuid_regex = re.compile(r"[^/]+/(\d+)")
-    search_url_head = "https://18comic-zzz.xyz/search/photos?main_tag=0&search_query="
+    search_url_head = f"https://{domain}/search/photos?main_tag=0&search_query="
     mappings = {}
     time_regex = re.compile(r".*?([日周月总])")
     kind_regex = re.compile(r".*?(更新|点击|评分|评论|收藏)")
-    expand_map: t.Dict[str, dict] = {
+    expand_map: typing.Dict[str, dict] = {
         "日": {"t": "t"},
         "周": {"t": "w"},
         "月": {"t": "m"},
@@ -147,34 +148,129 @@ class _JmContract:
 class JmParser(_JmContract, Previewer):
     _pages_label_re = re.compile(r"[頁页][數数]\s*[:：]?\s*(\d+)")
     _description_prefix_re = re.compile(r"^[敘叙]述\s*[:：]\s*")
+    _DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
+    _LEGACY_EXCLUDED_PUBLISH_HOSTS = (
+        "jmcomicws.cc",
+        "jm365.work",
+        "jm-88.cc",
+        "jm-uu.cc",
+        "discord.gg",
+        "discord.com",
+        "t.me",
+        "telegram.me",
+        "google.com",
+        "googletagmanager.com",
+        "blanmanager.com",
+    )
 
     @classmethod
-    async def parse_publish_(cls, html_text):
-        html_doc = etree.HTML(html_text)
+    def _normalize_publish_host(cls, raw_value: str | None) -> str | None:
+        if not isinstance(raw_value, str):
+            return None
+        text = raw_value.strip()
+        if not text or any(ch.isspace() for ch in text) or any(ch in text for ch in ("@", "＠", "<", ">")):
+            return None
+        candidate = text if "://" in text else f"https://{text}"
+        try:
+            parsed = urlsplit(candidate)
+        except ValueError:
+            return None
+        if parsed.scheme.casefold() not in {"http", "https"} or not parsed.hostname:
+            return None
+        host = parsed.hostname.casefold().rstrip(".")
+        if not cls._DOMAIN_RE.match(host) or host.rsplit(".", 1)[-1].isdigit():
+            return None
+        return host
+
+    @classmethod
+    def _excluded_publish_hosts(cls, extra_urls: tuple[str, ...] = ()) -> set[str]:
+        hosts = {host.casefold().rstrip(".") for host in cls._LEGACY_EXCLUDED_PUBLISH_HOSTS}
+        candidate_urls = JmUtils.candidate_publish_urls() if "JmUtils" in globals() else cls.publish_urls
+        for raw_url in (*cls.publish_urls, *candidate_urls, cls.forever_url, *extra_urls):
+            host = cls._normalize_publish_host(raw_url)
+            if host:
+                hosts.add(host)
+        return hosts
+
+    @staticmethod
+    def _is_excluded_publish_host(host: str, excluded_hosts: set[str]) -> bool:
+        return any(host == excluded or host.endswith(f".{excluded}") for excluded in excluded_hosts)
+
+    @classmethod
+    def _collect_node_domains(cls, nodes, excluded_hosts: set[str]) -> list[str]:
+        domains: list[str] = []
+        for node in nodes:
+            for raw in (*node.xpath(".//text()"), *node.xpath(".//a/@href")):
+                host = cls._normalize_publish_host(raw)
+                if host and not cls._is_excluded_publish_host(host, excluded_hosts):
+                    domains.append(host)
+        return list(dict.fromkeys(domains))
+
+    @classmethod
+    def _extract_publish_domain_groups(
+        cls,
+        html_text,
+        *,
+        extra_publish_urls: tuple[str, ...] = (),
+    ) -> tuple[list[str], list[str]]:
+        text = str(html_text or "")
+        if not text.strip():
+            return [], []
+        html_doc = etree.HTML(text)
+        if html_doc is None:
+            return [], []
+
+        excluded_hosts = cls._excluded_publish_hosts(extra_publish_urls)
         ps = html_doc.xpath('//div[@class="wrap"]//p')
-        domains = []
+        primary: list[str] = []
 
         def get_text(p):
             return "".join(p.xpath(".//text()"))
 
-        idx_start = next((i for i, p in enumerate(ps) if "內地" in get_text(p)), None)
+        idx_start = next((i for i, p in enumerate(ps) if "內地" in get_text(p) or "内地" in get_text(p)), None)
         idx_end = next((i for i, p in enumerate(ps) if get_text(p).strip().lower().startswith("app")), len(ps))
         if idx_start is not None:
             if idx_end <= idx_start:
                 idx_end = len(ps)
             for p in ps[idx_start:idx_end]:
-                for raw_domain in p.xpath("./following-sibling::div//text()"):
-                    domain = raw_domain.strip()
-                    if "." in domain and not bool(re.search(r"discord|\.work|@|＠|<", domain)):
-                        domains.append(re.sub(r"^https?://", "", domain).split("/", 1)[0])
-        hosts = await asyncio.gather(*[JmUtils.test_aviable_domain(domain) for domain in domains])
-        for host in hosts:
-            if host:
-                return host
+                primary.extend(cls._collect_node_domains(p.xpath("./following-sibling::div"), excluded_hosts))
+
+        class_mainland_nodes = html_doc.xpath(
+            '//div[@class="wrap"]//div[@class="china" or @class="first_line" or @class="second_line" or contains(@class, "_line")]'
+        )
+        primary.extend(cls._collect_node_domains(class_mainland_nodes, excluded_hosts))
+        primary = list(dict.fromkeys(primary))
+
+        secondary_nodes = [
+            *html_doc.xpath('//div[@class="wrap"]//div[@class="southeast_asia"]'),
+            *html_doc.xpath('//div[@class="wrap"]//div[@class="international"]'),
+        ]
+        secondary = [
+            host for host in cls._collect_node_domains(secondary_nodes, excluded_hosts)
+            if host not in primary
+        ]
+        return primary, secondary
+
+    @classmethod
+    def extract_publish_domains(cls, html_text, *, extra_publish_urls: tuple[str, ...] = ()) -> list[str]:
+        primary, secondary = cls._extract_publish_domain_groups(html_text, extra_publish_urls=extra_publish_urls)
+        return [*primary, *secondary]
+
+    @classmethod
+    async def parse_publish_(cls, html_text):
+        primary, secondary = cls._extract_publish_domain_groups(html_text)
+        for group in (primary, secondary):
+            if not group:
+                continue
+            hosts = await asyncio.gather(*[JmUtils.test_aviable_domain(domain) for domain in group])
+            for host in hosts:
+                if host:
+                    return host
+        domains = [*primary, *secondary]
         JmUtils.status_publish = False
-        candidates = cls.candidate_publish_urls()
+        candidates = JmUtils.candidate_publish_urls()
         raise ConnectionError(
-            res.SPIDER.DOMAINS_INVALID % (candidates[0] if candidates else "", domains, str(ori_path.joinpath(f"__temp/{cls.name}_domain.txt")))
+            t('<a href="%s">发布页</a>清洗出的域名%s访问失效，<br>参考<a href="https://cgs.101114105.xyz/faq/extra">📒域名相关</a>处理[%s]', candidates[0] if candidates else "", domains, str(ori_path.joinpath(f"__temp/{cls.name}_domain.txt")))
         )
 
     @classmethod
@@ -465,21 +561,65 @@ class JmUtils(_JmContract, EroUtils, DomainUtils, Cookies, Previewer):
     @classmethod
     def _curl_get(cls, url: str, *, headers: dict | None = None, timeout: float = 15):
         """GET through the Chrome TLS profile that jm's edge requires."""
-        return curl_requests.get(
-            url,
-            headers=dict(headers or cls.publish_headers),
-            impersonate=cls.preview_html_impersonate,
-            timeout=timeout,
-            verify=False,
-            allow_redirects=True,
-        )
+        request_kw = {
+            "impersonate": cls.preview_html_impersonate,
+            "timeout": timeout,
+            "verify": False,
+            "allow_redirects": True,
+        }
+        if headers:
+            request_kw["headers"] = dict(headers)
+        return curl_requests.get(url, **request_kw)
+
+    @staticmethod
+    def _is_challenge_page(html_text: str | None) -> bool:
+        head = str(html_text or "")[:512]
+        return "Just a moment..." in head or "<title>Attention Required!" in head
+
+    @classmethod
+    async def by_forever(cls):
+        if not cls.forever_url:
+            return None
+
+        def _probe():
+            excluded = cls.parser._excluded_publish_hosts()
+            try:
+                resp = cls._curl_get(cls.forever_url, timeout=15)
+            except Exception:
+                return None, None
+            if not str(resp.status_code).startswith("2"):
+                return None, None
+            body = str(getattr(resp, "text", "") or "")
+            if cls._is_challenge_page(body):
+                return None, None
+            final_host = cls.parser._normalize_publish_host(
+                str(getattr(resp, "url", cls.forever_url) or cls.forever_url)
+            )
+            if not final_host:
+                return None, None
+            if cls.parser._is_excluded_publish_host(final_host, excluded):
+                return None, body
+            return final_host, None
+
+        host, publish_html = await asyncio.to_thread(_probe)
+        if host:
+            return host
+        if publish_html:
+            try:
+                return await cls.parse_publish(publish_html)
+            except ConnectionError:
+                cls.status_forever = False
+                return None
+        cls.status_forever = False
+        print(f"永久网址[{cls.forever_url}]失效了")
+        return None
 
     @classmethod
     async def _probe_publish_candidate(cls, url: str) -> str | None:
         """jm 的发布页抓取必须走 chrome146 curl_cffi，否则被边缘 RST。"""
         try:
             resp = await asyncio.to_thread(cls._curl_get, url)
-            if str(resp.status_code).startswith("2"):
+            if str(resp.status_code).startswith("2") and not cls._is_challenge_page(getattr(resp, "text", "")):
                 return await cls.parse_publish(resp.text)
         except Exception:
             return None
@@ -487,16 +627,23 @@ class JmUtils(_JmContract, EroUtils, DomainUtils, Cookies, Previewer):
 
     @classmethod
     async def test_aviable_domain(cls, domain):
-        url = f"https://{domain}"
+        normalized = cls.parser._normalize_publish_host(domain)
+        excluded = cls.parser._excluded_publish_hosts()
+        if not normalized or cls.parser._is_excluded_publish_host(normalized, excluded):
+            return None
+        url = f"https://{normalized}"
 
         def _probe():
             try:
-                resp = cls._curl_get(url, headers={**cls.headers, "Referer": url}, timeout=6)
+                resp = cls._curl_get(url, headers={"Referer": url}, timeout=6)
             except Exception:
                 return None
-            if str(resp.status_code).startswith("2"):
-                return urlsplit(str(getattr(resp, "url", url) or url)).hostname
-            return None
+            if not str(resp.status_code).startswith("2") or cls._is_challenge_page(getattr(resp, "text", "")):
+                return None
+            final_host = cls.parser._normalize_publish_host(str(getattr(resp, "url", url) or url))
+            if not final_host or cls.parser._is_excluded_publish_host(final_host, excluded):
+                return None
+            return final_host
 
         return await asyncio.to_thread(_probe)
 

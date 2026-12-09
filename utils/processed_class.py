@@ -144,13 +144,22 @@ class ClipSqlHandler:
 
     def get_clip_items(self):
         import sqlite3
-        conn = sqlite3.connect(self.db)
-        cursor = conn.cursor()
-        cursor.execute(self.sql)
-        results = cursor.fetchall()
-        cursor.close()
-        conn.close()
-        del conn
+        from pathlib import Path
+
+        db_path = Path(self.db)
+        if not db_path.is_file():
+            raise FileNotFoundError(f"clip db not found: {db_path}")
+        uri = f"{db_path.resolve().as_uri()}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=30.0)
+        cursor = None
+        try:
+            cursor = conn.cursor()
+            cursor.execute(self.sql)
+            results = cursor.fetchall()
+        finally:
+            if cursor is not None:
+                cursor.close()
+            conn.close()
         return [r[0] for r in results]
 
     def match(self, rets):

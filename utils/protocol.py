@@ -125,6 +125,17 @@ class RuntimeState:
 
 
 @dataclass
+class BackoffEvent:
+    job_id: str
+    task_id: Optional[str]
+    wait_sec: float
+    attempt: int
+    max_attempts: int
+    reason: str
+    phase: str = "start"
+
+
+@dataclass
 class JobContext:
     job_id: str
     tasks: dict = field(default_factory=dict)

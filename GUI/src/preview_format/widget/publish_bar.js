@@ -12,6 +12,8 @@
 (() => {
 	"use strict";
 
+	const t = (s, ...args) => { let r = (window.__CGS_I18N__ && window.__CGS_I18N__[s]) || s; args.forEach((a) => { r = r.replace('%s', String(a)); }); return r; };
+
 	const ICONS = {
 		cancel:
 			'<svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
@@ -133,7 +135,8 @@
 		label.setAttribute("tabindex", "0");
 		label.setAttribute("aria-haspopup", "listbox");
 		label.setAttribute("aria-expanded", "false");
-		label.title = "选择预设发布页";
+		label.removeAttribute("data-i18n-title");
+		label.title = t("选择预设发布页");
 		label.insertAdjacentHTML("beforeend", ICONS.chevron);
 
 		const positionPanel = () => {

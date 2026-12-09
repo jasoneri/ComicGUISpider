@@ -1,121 +1,180 @@
-# 🔨 Config
+# 🔨 Main Config
 
 ![conf](../../assets/img/config/conf_usage_en.png)
 
-::: info config file is `conf.yml`, generated after initial use
+::: tip **Search Lifecycle** (a key CGS concept to remember): starts when you `select a site` and ends when you `reset search`.  
+See [📒2. When Settings Take Effect](../faq/extra.md#_2-when-settings-take-effect) for when each setting applies.
 :::
-::: warning The input box of multiple lines is in `yaml` format (except for cookies), and a ⚠️ `space` ⚠️ is required after the `colon`
+::: info The configuration file is `conf.yml`, generated after initial launch ([📒3. Config File Paths](/en/faq/extra#_3-config-file-paths)).
 :::
-
-## Config Field / Corresponding `yml` Field
-
-### Save Path / `sv_path`
-
-Download directory  
-The `web` folder in the directory structure is because the default association with the [`redViewer`](https://github.com/jasoneri/redViewer) project is set like this
-
----
-
-### LogLevel / `log_level`
-
-After the background runs, there will be a log directory, which is the same level as the GUI, and the GUI will give operation guidance when an error occurs
-
-### ConcurrNum / `concurr_num`
-
-Controls how many download jobs the GUI submits to Scrapy at the same time  
-Lower values can reduce rate limits or IP bans during multi-job downloads  
-
-### Dedup / `isDeduplicate`
-
-「filter icon button」  
-When checked, there will be a style hint in the preview window for downloaded  
-At the same time, the download will automatically filter out the existing records  
-> [!Info] Currently only applicable in 🔞
-
-### AddUuid / `addUuid`
-
-「flag icon button」  
-Add an identifier at the end of the directory when storing, which is used to handle different works with the same name
-
-### DarkMode
-
-「moon icon button」  
-Theme state is managed by `qconfig`, not stored in `conf.yml`  
-Click to switch light/dark mode immediately and save it in real time
-
----
-
-### Proxy / `proxies`
-
-Proxy
-
-> [!Info] It is recommended to configure the proxy here, rather than the global proxy mode, otherwise a lot of proxy traffic will be consumed when accessing the source
-
-### PypiSource / `pypi_source`
-
-If not pypi, choose pypi plz  
-
-### UiLanguage / `lang`
-
-Ddefault by system language  
-switch language will take effect after save and reboot
-
----
-
-### Mapping / `custom_map`
-
-Search input mapping  
-When the search does not meet the preset, first add the key-value pair here, and after restarting, the corresponding website results will be output when entering the custom key in the search box
-
-1. Mapping does not need to care about the domain name, as long as it is used in the current website, as long as it meets `can access without mapping` and `the entered is not an invalid url`, the program will automatically replace it with a usable domain name, such as `wnacg.com` will be automatically replaced with the default domain name under non-proxy mapping
-2. Note that the custom mapping may exceed the range of the paging rule, and at this time, it can be notified to the developer for expansion
-
-### Preset / `completer`
-
-Custom preset  
-There will be a `number corresponding to the website` prompt when the mouse hovers over the input box (in fact, it is the number of the choose-box)  
-
-### Cookies / `cookies`
-
-It is necessary to use `exhentai`  
-[🎬 Method of acquisition]({{URL_IMG}}/file/1764957600555_ehentai_get_cookies_new.gif)  
-[🔗 Tool Website](https://tool.lu/en_US/curl/)
-Now support paste curl string to Edit, CGS will inner handle it.
-
----
-
-### ClipDb / `clip_db`
-
-::: tip If function of read-clip wanted, Need Clipboard Soft be installed  
-win: [🌐Ditto](https://github.com/sabrogden/Ditto)  
-macOS: [🌐Maccy](https://github.com/p0deje/Maccy)  
+::: warning Multi-line input boxes use `yaml` format (except for cookies); a ⚠️ `space` ⚠️ is required after every colon.
 :::
 
-When the clipboard reading function unusable, check whether the db exists, and fix it here after obtaining the correct path
+## Config Reference / Corresponding `yml` Fields {#config-fields}
 
-1. ditto(win): Open options → Database path  
-2. maccy(macOS): [issue search for related information](https://github.com/p0deje/Maccy/issues/271)
+### Save Path / `sv_path` {#sv-path}
 
-### ClipEntries / `clip_read_num`
+::: tip Unless you are familiar with the rules, always pick a new empty directory
+Foolproof validation will reject invalid paths: ① a drive root; ② inside CGS's own directories; ③ a directory already using a different post-processing mode.
+:::
 
-Number of items read from the clipboard software
+Default: &emsp;`win: C:\Users\<UserName>\Downloads\Comic`&emsp;`macOS: ~/Downloads/Comic`
 
-## Other `yml` Field
+### Log Level / `log_level` {#log-level}
 
-::: info The following fields are not displayed in the Config Dialog, set default value unless customize
+A `log` directory is created alongside the app once background tasks run, and the GUI provides troubleshooting guidance when errors occur.  
+New: **Includes a button to open the log directory directly.**
+
+### DoH (DNS over HTTPS) {#doh}
+
+You can deploy your own endpoint using `cmliu/CF-Workers-DoH` as a reference.
+
+### Proxy / `proxies` {#proxies}
+
+Configure an HTTP/SOCKS proxy for sites that require bypassing regional blocks.
+
+> [!Info] A search lifecycle ends when you `reset search`. Proxy changes only take effect after the current lifecycle ends (upon resetting search).
+
+---
+
+### Post-processing / `downloaded_handle` {#downloaded-handle}
+
+::: info Metadata is stored in `<save_path>/rv.db` for upcoming features.
+:::
+
+Action executed after all images of a task have finished downloading:
+
+1. `-`: Default, no post-processing
+2. `.cbz`: Package into `.cbz` and write `ComicInfo.xml` metadata  
+   (Tested seamlessly with Komga; other ComicRack-compatible servers such as Kavita should behave similarly)
+
+::: info Post-processing Notes
+
+1. To separate 🔞 storage paths when using frameworks other than rV (such as Komga), use separate save directories for downloading.
+2. Mixing different post-processing formats in the same save directory will cause rV/CGS scanning anomalies.
+3. Available metadata fields may vary by source — search APIs generally return fewer fields than book-detail APIs (e.g., `Read clipboard` or direct comic IDs).
+:::
+
+### Concurrency / `concurr_num` {#concurr-num}
+
+Controls how many download tasks the GUI submits to Scrapy simultaneously.  
+Lowering this value helps mitigate rate-limiting or IP bans triggered by parallel downloads.
+
+### Clipboard DB / `clip_db` {#clip-db}
+
+::: tip Prerequisite: read the [`📋 Read clipboard`](/en/feat/clip) documentation first.
+:::
+
+::: info DB location reference:
+Ditto (Windows): Open Options → Database Path  
+Maccy (macOS): [See related GitHub issue](https://github.com/p0deje/Maccy/issues/271)
+:::
+
+Click the button to browse and select your clipboard database file; once the `ClipEntries` control becomes editable, setup is complete and `Read clipboard` is ready to use.
+
+### Clipboard Read Count / `clip_read_num` {#clip-read-num}
+
+Number of entries to read from the clipboard manager database.
+
+---
+
+![confSwitchGroup.png]({{URL_IMG}}/file/cgs/1783625866120_confSwitchGroup.png)
+
+### Deduplication / `isDeduplicate` {#deduplicate}
+
+When enabled, already-downloaded works are visually marked in the preview window, and duplicate records are automatically filtered out when downloading.
+
+### Add Identifier / `addUuid` {#add-uuid}
+
+Appends a unique identifier to the end of saved folder names to prevent collisions between different works sharing the same title ([see detailed logic](../faq/other.md#_1-deduplication-and-identifier-explained)).
+
+### Dark Mode {#dark-mode}
+
+Theme state is managed by `qconfig` and is no longer written to `conf.yml`.  
+Clicking the toggle immediately switches between light and dark mode and saves in real time.
+
+---
+
+### Presets / `completer` {#completer}
+
+Custom search presets.  
+Hovering over the input box displays a tooltip mapping site indices to websites (matching the site selector order).  
+You can also right-click selected text to quickly add a preset.  
+See `🎥Video Guide 3` for a walkthrough.
+
+## Other Settings {#other-settings}
+
+### Cookies / `cookies` {#cookies}
+
+Currently supports selecting and editing cookies for `ehentai` and `jm`.
+
+[🎬 How to get cookies]({{URL_IMG}}/file/1764957600555_ehentai_get_cookies_new.gif) (**The GIF is not updated frequently — use it to locate where to click, and follow the text steps below**)  
+This works the same way for any supported site: while logged in, open F12 DevTools, navigate to the homepage, filter for `html` / `Document` requests, and copy the request as `cURL (POSIX/bash)`.  
+You can paste the raw cURL command directly into the input box — CGS parses and converts it automatically.
+
+::: warning Required when using ExHentai
+After configuring cookies, you are solely responsible for any account restrictions resulting from heavy downloading.
+:::
+
+### Mapping / `custom_map` {#custom-map}
+
+Search input mapping (briefly covered in `🎥Video Guide 3`).
+
+Its main purpose is to give CGS `pagination` support on custom-mapped `site preset navigation pages`.  
+Refer to `custom_map` in [assets/conf_sample.yml](https://github.com/jasoneri/ComicGUISpider/blob/GUI/assets/conf_sample.yml) as a template.  
+For sites with `html` responses, copying the page URL is sufficient; for `json` sites, inspect F12 DevTools to capture the actual XHR URL.
+
+| Site | Response Type | Key Pattern |
+| --- | --- | --- |
+| wnacg | html | `cate-(key).html` |
+| jm | html | `promotes/(key)` |
+| nhentai | json | `tag_id=(key)` |
+| jestful | html | `genre=(key)` |
+
+Sites not listed above have not been tested yet — feel free to experiment.
+
+::: tip Notes
+
+1. You do not need to worry about the domain name in the mapping as long as it is for the active site, the site is accessible without mapping, and the URL is valid. CGS automatically replaces it with a working domain (for example, `wnacg.com` is swapped to an accessible mirror when not using a proxy).
+2. Custom mappings may fall outside existing pagination rules — if so, let the developer know so pagination support can be extended.
+
+:::
+
+### UI Language / `lang` {#lang}
+
+Switching the UI language requires saving, closing, and restarting CGS to take effect.
+
+### PyPI Mirror / `pypi_source` {#pypi-source}
+
+Used for CGS updates and installing extra dependencies. Index mapping:
+
+```yaml
+0: pypi
+1: Tsinghua mirror
+2: Alibaba mirror
+3: Huawei mirror
+```
+
+### Show CopyManga Tankobon / `kbShowDhb` {#kb-show-dhb}
+
+When checked and active, the chapter selection view additionally displays Tankobon (collected volumes) and other categories.
+
+### DiscordToken {#discord-token}
+
+Located at `Settings > Pandora box > input box next to Discord`.  
+Used for sharing features: click the bot button in the Discord `welcome` channel to obtain your token, which serves as the credential for uploading and downloading shared items.
+
+## Other `yml` Fields {#other-yml-fields}
+
+::: info These fields are not exposed in Settings (or may be added later); default values apply when omitted.
 :::
 
 ### `img_sv_type`
 
-default: `jpg`  
-image file name suffix
-
-### `rv_script`
-
-default:  
-bind rV(redViewer) script，use to start etc.  
+Default: `jpg`  
+File extension used when saving images.
 
 ### `bg_path`
 
-default:  
-CGS will scan png under by bg_path，choose one to set background.  
+Default: *(empty)*  
+Recursively scans all `.png` images in the specified directory and randomly picks one as the dialog background.

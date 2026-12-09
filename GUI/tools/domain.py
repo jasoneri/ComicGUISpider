@@ -1,19 +1,24 @@
 from PySide6.QtCore import Qt, QTimer
+from GUI.core import notify
 from GUI.core.timer import safe_single_shot
 from PySide6.QtWidgets import QHBoxLayout
 from qfluentwidgets import (
     VBoxLayout, FlyoutViewBase, FlyoutAnimationType,
-    InfoBadge, InfoBar, InfoBarPosition, StateToolTip
+    InfoBadge, InfoBarPosition, StateToolTip
 )
 
-from assets import res as ori_res
 from GUI.uic.qfluent.components import CustomFlyout
-
-tools_res = ori_res.GUI.Tools
+from utils.i18n import t
 
 
 class DomainToolView(FlyoutViewBase):
-    _STAGED_CONTENT = ("正在检测可用性...", "检测到网络波动，正在尝试备用线路...", "正在为您切换最快线路...")
+    @staticmethod
+    def _staged_content():
+        return (
+            t("正在检测可用性..."),
+            t("检测到网络波动，正在尝试备用线路..."),
+            t("正在为您切换最快线路..."),
+        )
 
     def __init__(self, gui):
         super().__init__(gui.BrowserWindow)
@@ -34,7 +39,7 @@ class DomainToolView(FlyoutViewBase):
     def show_loading(self):
         self._clear_badges()
         self._stage_index = 0
-        self._loading_tooltip = StateToolTip('域名检测中', self._STAGED_CONTENT[0], self.browser)
+        self._loading_tooltip = StateToolTip(t("域名检测中"), self._staged_content()[0], self.browser)
         self._loading_tooltip.show()
         self._stage_timer = QTimer(self)
         self._stage_timer.setInterval(1500)
@@ -42,9 +47,10 @@ class DomainToolView(FlyoutViewBase):
         self._stage_timer.start()
 
     def _advance_stage(self):
-        self._stage_index = min(self._stage_index + 1, len(self._STAGED_CONTENT) - 1)
+        stages = self._staged_content()
+        self._stage_index = min(self._stage_index + 1, len(stages) - 1)
         if self._loading_tooltip:
-            self._loading_tooltip.setContent(self._STAGED_CONTENT[self._stage_index])
+            self._loading_tooltip.setContent(stages[self._stage_index])
 
     def dismiss_loading(self):
         if self._stage_timer is not None:
@@ -81,18 +87,18 @@ class DomainToolView(FlyoutViewBase):
                 raise RuntimeError("gui_site_runtime unavailable for domain cache update")
             self.gui.gui_site_runtime = gui_site_runtime.persist_domain(_domain)
             t_f = self.gui.gui_site_runtime.domain_cache_path()
-            prefix_tip = tools_res.doamin_success_tip % (_domain, t_f)
+            prefix_tip = t("[%s]已设进下方临时文件，有效时间为一周\n[%s]\n", _domain, t_f)
             sc = 4
-            InfoBar.success(
-                title='', content=f"{prefix_tip}{tools_res.reboot_tip % str(sc)}",
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP,
+            notify.show(
+                "success", title='', content=f"{prefix_tip}{t('CGS将在%s秒后重置当前搜索上下文以应用有效更改', str(sc))}",
+                position=InfoBarPosition.TOP,
                 duration=sc*1000, parent=self.browser
             )
             safe_single_shot(sc*1000, self.gui.reset_search_context)
         else:
-            InfoBar.error(
-                title='', content=tools_res.doamin_error_tip,
-                orient=Qt.Horizontal, isClosable=True, position=InfoBarPosition.TOP,
+            notify.show(
+                "error", title='', content=t("域名全无效，请你自行检查，再次声明CGS并不能突破现网络环境去访问"),
+                position=InfoBarPosition.TOP,
                 duration=7500, parent=self.browser
             )
 

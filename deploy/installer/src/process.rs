@@ -24,7 +24,6 @@ pub(crate) struct InstallerConfig {
     pub uv_exc: PathBuf,
     pub cgs_ver: String,
     pub index_url: String,
-    pub script: bool,
     pub uv_args: Vec<String>,
     pub uv_tool_dir: PathBuf,
     pub uv_tool_bin_dir: PathBuf,
@@ -180,7 +179,6 @@ impl InstallerConfig {
             uv_exc: PathBuf::from(&args.uv_exc),
             cgs_ver: args.cgs_ver.clone(),
             index_url: args.index_url.clone(),
-            script: args.script,
             uv_args: args.uv_args.clone(),
             uv_tool_dir,
             uv_tool_bin_dir,
@@ -192,7 +190,7 @@ impl InstallerConfig {
     }
 
     pub(crate) fn install_args(&self) -> Vec<String> {
-        build_install_args(&self.cgs_ver, &self.index_url, self.script, &self.uv_args)
+        build_install_args(&self.cgs_ver, &self.index_url, &self.uv_args)
     }
 }
 

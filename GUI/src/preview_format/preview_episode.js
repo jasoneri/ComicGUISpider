@@ -14,6 +14,37 @@
     createToastController,
     createQtBridgeClient,
   } = previewUi;
+  const t = (s, ...args) => { let r = (window.__CGS_I18N__ && window.__CGS_I18N__[s]) || s; args.forEach((a) => { r = r.replace('%s', String(a)); }); return r; };
+
+  // episode_number.js (loaded before this file) provides parseSectionNum /
+  // computeEpisodeGaps. Missing the dependency here is a wiring bug — fail fast.
+  const episodeNumberApi = window.previewUi.episodeNumber;
+  if (!episodeNumberApi || typeof episodeNumberApi.computeEpisodeGaps !== 'function') {
+    throw new Error('previewUi.episodeNumber is not ready (widget/episode_number.js must load first)');
+  }
+
+  // Build gap-hint HTML rows keyed by the array index of the member item the
+  // hint precedes. Hint text is hardcoded (PRD Q3: no locale pipe on the JS side).
+  // Multiple runs can share an insertBeforeIndex (design 2.3: 每段生成一条提示),
+  // so hints accumulate per index and are joined — a Map would silently drop
+  // all but the last run at the same index.
+  function computeEpisodeGapHints(episodes) {
+    const hintsByIndex = new Map();
+    for (const gap of episodeNumberApi.computeEpisodeGaps(episodes)) {
+      const html = `<div class="episode-gap-hint">${escapeHtml(episodeNumberApi.formatGapHint(gap.missingRuns))}</div>`;
+      const existing = hintsByIndex.get(gap.insertBeforeIndex);
+      if (existing === undefined) {
+        hintsByIndex.set(gap.insertBeforeIndex, [html]);
+      } else {
+        existing.push(html);
+      }
+    }
+    const hints = [];
+    for (const [index, htmls] of hintsByIndex) {
+      hints.push({ insertBeforeIndex: index, html: htmls.join('') });
+    }
+    return hints;
+  }
 
   function requireElement(id) {
     const element = document.getElementById(id);
@@ -47,6 +78,7 @@
       if (!(this.modalBodyEl instanceof HTMLElement)) {
         throw new Error('preview template is missing .preview-dialog__body');
       }
+      this.rangeAnchorId = null;
     }
 
     registerCommandHandlers() {
@@ -57,6 +89,9 @@
         if (window.previewRuntime) {
           window.previewRuntime.markDownloaded(bookIds, []);
         }
+      });
+      previewCommandBus.register('manga.episodes.sync_downloaded', ({ bookKey, downloadedIds } = {}) => {
+        this.syncEpisodesDownloaded(bookKey, downloadedIds);
       });
       previewCommandBus.register('manga.episodes.error', ({ bookKey, code, message }) => {
         this.showEpisodeFetchError(bookKey, code, message);
@@ -245,8 +280,42 @@
       }
       event.preventDefault();
       event.stopPropagation();
+      if (event.shiftKey && this.applyShiftRange(checkboxId, checkbox)) {
+        return;
+      }
       checkbox.checked = !checkbox.checked;
       checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+      this.rangeAnchorId = checkboxId;
+    }
+
+    // Shift+click (design 2.1): apply the anchor's checked state to every
+    // currently visible checkbox between anchor and clicked item (both ends
+    // included). Direct `checked` writes — same semantics as toggle-all and
+    // first/last-N; one explicit updateCount() since no change event fires.
+    // Anchor missing/not visible falls back to normal toggle (caller handles).
+    applyShiftRange(clickedId, clickedCheckbox) {
+      const anchorId = this.rangeAnchorId;
+      if (!anchorId || anchorId === clickedId) {
+        return false;
+      }
+      const anchor = document.getElementById(anchorId);
+      if (!(anchor instanceof HTMLInputElement)) {
+        return false;
+      }
+      const visibleCheckboxes = Array.from(
+        this.listEl.querySelectorAll('[data-episode-item]:not([hidden]) input[type="checkbox"]'),
+      );
+      const anchorIndex = visibleCheckboxes.indexOf(anchor);
+      const clickedIndex = visibleCheckboxes.indexOf(clickedCheckbox);
+      if (anchorIndex === -1 || clickedIndex === -1) {
+        return false;
+      }
+      const [start, end] = anchorIndex <= clickedIndex ? [anchorIndex, clickedIndex] : [clickedIndex, anchorIndex];
+      for (let index = start; index <= end; index += 1) {
+        visibleCheckboxes[index].checked = anchor.checked;
+      }
+      this.updateCount();
+      return true;
     }
 
     onEpisodeListChange(event) {
@@ -328,9 +397,9 @@
     renderBookMeta(meta) {
       const data = meta && typeof meta === 'object' ? meta : {};
       const stats = [
-        ['更新', data.updatedAt], ['上架', data.publicDate], ['观看', data.views],
-        ['点赞', data.likes], ['页数', data.pages], ['状态', data.status],
-        ['类型', data.btype], ['作者', data.artist],
+        [t('更新'), data.updatedAt], [t('上架'), data.publicDate], [t('观看'), data.views],
+        [t('点赞'), data.likes], [t('页数'), data.pages], [t('状态'), data.status],
+        [t('类型'), data.btype], [t('作者'), data.artist],
       ].filter(([, value]) => value !== null && value !== undefined && String(value).trim());
       const tags = Array.isArray(data.tags) ? data.tags.filter(Boolean) : [];
       const aliases = Array.isArray(data.otherNames) ? data.otherNames.filter(Boolean) : [];
@@ -341,6 +410,8 @@
         return;
       }
 
+      const expandLabel = t('展开');
+      const collapseLabel = t('收起');
       const statsHtml = stats.length
         ? `<div class="preview-book-meta__stats">${stats.map(([label, value], index) => `${index ? '<span class="preview-book-meta__stat-sep" aria-hidden="true">·</span>' : ''}<span class="preview-book-meta__stat"><span class="preview-book-meta__stat-label">${escapeHtml(label)}</span> ${escapeHtml(String(value))}</span>`).join('')}</div>`
         : '';
@@ -348,13 +419,13 @@
         ? `<div class="preview-book-meta__aliases">${escapeHtml(aliases.join(' · '))}</div>`
         : '';
       const descriptionBlock = description
-        ? `<div class="preview-book-meta__desc-body"><p class="preview-book-meta__description">${escapeHtml(description.slice(0, 120))}${description.length > 120 ? '…' : ''}</p>${description.length > 120 ? '<button type="button" class="preview-book-meta__toggle">展开</button>' : ''}</div>`
+        ? `<div class="preview-book-meta__desc-body"><p class="preview-book-meta__description">${escapeHtml(description.slice(0, 120))}${description.length > 120 ? '…' : ''}</p>${description.length > 120 ? `<button type="button" class="preview-book-meta__toggle">${escapeHtml(expandLabel)}</button>` : ''}</div>`
         : '';
       const descColHtml = (descriptionBlock || aliasesHtml)
         ? `<div class="preview-book-meta__desc-col">${descriptionBlock}${aliasesHtml}</div>`
         : '';
       const tagsColHtml = tags.length
-        ? `<div class="preview-book-meta__tags-col"><div class="preview-book-meta__tags">${tags.map((tag) => `<span class="preview-book-meta__tag">${escapeHtml(String(tag))}</span>`).join('')}</div></div>`
+        ? `<div class="preview-book-meta__tags-col"><div class="preview-book-meta__tags">${tags.map((tag) => `<span class="preview-book-meta__tag" data-preview-tag="${escapeHtml(String(tag))}" role="button" tabindex="0">${escapeHtml(String(tag))}</span>`).join('')}</div></div>`
         : '';
       let mainHtml = '';
       if (descColHtml && tagsColHtml) {
@@ -373,7 +444,7 @@
         toggle.addEventListener('click', () => {
           const expanded = paragraph.classList.toggle('is-expanded');
           paragraph.textContent = expanded ? description : `${description.slice(0, 120)}…`;
-          toggle.textContent = expanded ? '收起' : '展开';
+          toggle.textContent = expanded ? collapseLabel : expandLabel;
           toggle.setAttribute('aria-expanded', String(expanded));
         });
       }
@@ -383,7 +454,7 @@
     onCardClick(event) {
       const target = event.target instanceof Element ? event.target : null;
       const card = target ? target.closest('.normal-book-card[data-book-key]') : null;
-      if (!card || target.closest('a')) {
+      if (!card || target.closest('a, [data-preview-tag], [data-open-local-folder], [data-update-book]')) {
         return;
       }
       const bookKey = card.dataset.bookKey;
@@ -401,7 +472,9 @@
     }
 
     getEpisodeCheckboxes() {
-      return this.listEl.querySelectorAll('input[type="checkbox"]');
+      return Array.from(this.listEl.querySelectorAll('input[type="checkbox"]')).filter(
+        (el) => !el.hidden && !el.closest('[hidden]')
+      );
     }
 
     setLoadingState(loading) {
@@ -470,17 +543,18 @@
     }
 
     buildEpisodeErrorMessage(code) {
-      const retryHint = '请关闭弹窗后再次点击卡片重试。';
+      const retryHint = t('请关闭弹窗后再次点击卡片重试。');
+      const join = (msg) => (/[a-zA-Z0-9.!?]$/.test(msg) ? `${msg} ${retryHint}` : `${msg}${retryHint}`);
       switch (code) {
         case 'timeout':
-          return `章节加载超时（8 秒）。${retryHint}`;
+          return join(t('章节加载超时（8 秒）。'));
         case 'bridge_not_ready':
-          return `预览通道尚未就绪。${retryHint}`;
+          return join(t('预览通道尚未就绪。'));
         case 'parse_error':
-          return `章节数据解析失败。${retryHint}`;
+          return join(t('章节数据解析失败。'));
         case 'fetch_failed':
         default:
-          return `章节加载失败。${retryHint}`;
+          return join(t('章节加载失败。'));
       }
     }
 
@@ -556,9 +630,17 @@
         this.filterInput.disabled = false;
       }
 
+      this.rangeAnchorId = null;
+      const gapHints = computeEpisodeGapHints(episodes);
+      const hintsByIndex = new Map(gapHints.map((hint) => [hint.insertBeforeIndex, hint.html]));
+
       let html = '<div class="episodes-grid">';
       const descriptors = [];
       for (let index = 0; index < episodes.length; index += 1) {
+        const hintHtml = hintsByIndex.get(index);
+        if (hintHtml) {
+          html += hintHtml;
+        }
         const episode = episodes[index];
         const episodeIndex = Number.isFinite(Number(episode.idx)) ? Number(episode.idx) : index + 1;
         const rawName = String(episode.name || `Episode ${episodeIndex}`);
@@ -618,6 +700,36 @@
       } catch (_error) {
         this.showEpisodeError(this.buildEpisodeErrorMessage('parse_error'));
       }
+    }
+
+    syncEpisodesDownloaded(bookKey, downloadedIds = []) {
+      const idSet = new Set(Array.isArray(downloadedIds) ? downloadedIds.map((id) => String(id)) : []);
+      const keys = bookKey === undefined || bookKey === null || bookKey === ''
+        ? Array.from(this.episodesCache.keys())
+        : [String(bookKey)];
+      keys.forEach((cacheKey) => {
+        const cached = this.episodesCache.get(cacheKey);
+        if (!Array.isArray(cached)) {
+          return;
+        }
+        const allIds = [];
+        cached.forEach((episode, index) => {
+          const episodeIndex = Number.isFinite(Number(episode.idx)) ? Number(episode.idx) : index + 1;
+          const checkboxId = `ep${cacheKey}-${episodeIndex}`;
+          episode.downloaded = idSet.has(checkboxId);
+          allIds.push(checkboxId);
+        });
+        if (cacheKey === this.activeBookKey && window.previewRuntime) {
+          if (typeof window.previewRuntime.clearDownloaded === 'function') {
+            window.previewRuntime.clearDownloaded(allIds);
+          }
+          const matchedIds = allIds.filter((id) => idSet.has(id));
+          if (matchedIds.length && typeof window.previewRuntime.markDownloaded === 'function') {
+            window.previewRuntime.markDownloaded([], matchedIds);
+          }
+          this.updateCount();
+        }
+      });
     }
 
     showEpisodeError(message) {

@@ -300,11 +300,12 @@ class GuiSiteRuntime:
     def _static_domain(self) -> str | None:
         return _normalize_domain_value(getattr(self.provider_cls, "domain", None))
 
-    def _resolved_gui_domain(self) -> str | None:
+    def resolved_gui_domain(self) -> str | None:
+        """无网络解析：runtime_context 绑定域 > 域名缓存 > 静态域。纯读，供指纹等快照场景。"""
         return _pick_bound_domain(self.runtime_context.site_domain(self.name), self._cached_domain(), self._static_domain())
 
     def _require_bound_gui_domain(self) -> str:
-        domain = self._resolved_gui_domain()
+        domain = self.resolved_gui_domain()
         if domain is None:
             raise RuntimeError(
                 f"{self.provider_cls.__name__} gui runtime requires a bound domain in runtime_context, cache, "
@@ -375,7 +376,7 @@ class GuiSiteRuntime:
                 getattr(self.provider_cls, "browser_cookie_set_enabled", False)
             )
         def _require_browser_domain() -> str:
-            domain = self._resolved_gui_domain()
+            domain = self.resolved_gui_domain()
             if domain is None:
                 raise RuntimeError(
                     f"{self.provider_cls.__name__} browser environment requires a bound domain in runtime_context, cache, "

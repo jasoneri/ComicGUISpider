@@ -9,6 +9,7 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QIcon
+from utils.i18n import install_qt_translators, t
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -68,6 +69,8 @@ class TrayApp(QObject):
         app = QApplication.instance()
         if app is None:
             app = QApplication(sys.argv)
+        from utils import conf
+        install_qt_translators(app, conf.lang)
         QApplication.setQuitOnLastWindowClosed(False)
         self._qt_app = app
         self._build_tray_icon()
@@ -104,15 +107,15 @@ class TrayApp(QObject):
     def _build_menu(self) -> QMenu:
         self._menu = QMenu("ComicGUISpider")
 
-        run_now = Action(FIF.PLAY, text="立刻执行", parent=self, triggered=self._emit_run_now)
+        run_now = Action(FIF.PLAY, text=t("立刻执行"), parent=self, triggered=self._emit_run_now)
         self._menu.addAction(run_now)
 
-        show_events = Action(FIF.HISTORY, text="最近事件", parent=self, triggered=self.show_event_log)
+        show_events = Action(FIF.HISTORY, text=t("最近事件"), parent=self, triggered=self.show_event_log)
         self._menu.addAction(show_events)
 
         self._menu.addSeparator()
 
-        quit_action = Action(FIF.POWER_BUTTON, text="退出", parent=self, triggered=self.shutdown)
+        quit_action = Action(FIF.POWER_BUTTON, text=t("退出"), parent=self, triggered=self.shutdown)
         self._menu.addAction(quit_action)
         return self._menu
 
@@ -120,8 +123,8 @@ class TrayApp(QObject):
         if self._tray_icon is None:
             return
         self._tray_icon.showMessage(
-            "ComicGUISpider 后台托盘已启动",
-            "可在系统托盘图标中执行订阅任务或查看最近事件。",
+            t("ComicGUISpider 后台托盘已启动"),
+            t("可在系统托盘图标中执行订阅任务或查看最近事件。"),
             QSystemTrayIcon.MessageIcon.Information,
             8000,
         )
@@ -214,7 +217,7 @@ class TrayApp(QObject):
     @Slot()
     def show_event_log(self) -> None:
         dialog = QDialog()
-        dialog.setWindowTitle("最近事件")
+        dialog.setWindowTitle(t("最近事件"))
         layout = QVBoxLayout(dialog)
         layout.addWidget(QLabel(self._format_status(self._schedule_status()), dialog))
         event_list = QListWidget(dialog)

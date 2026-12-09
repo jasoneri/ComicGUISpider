@@ -1,53 +1,108 @@
-# 🚀 Quick-Start
+# 🚀 Quick Start
+
+::: warning ⚠️ The CGS source / extraction path must not contain non-ASCII (e.g., Chinese) characters or punctuation
+:::
 
 ## 1. Download / Deploy
 
-+ Directly download [📦portable-pkg](https://github.com/jasoneri/ComicGUISpider/releases/latest), and unzip
++ Directly download the [📦Portable Package](https://github.com/jasoneri/ComicGUISpider/releases/latest) and extract it. Launching the app for the first time will automatically run the deployment setup.
 
-::: warning macOS
-need readed [macOS Deploy](./mac-required-reading.md) document
+::: warning macOS users must read the [macOS Deploy](./mac-required-reading.md) guide
 :::
 
-+ Or use [astral-sh/uv](https://github.com/astral-sh/uv) ( easily install by `brew install uv`, or [remote installation script](https://docs.astral.sh/uv/#installation) )  
++ Or install via `uv tool`
 
+::: details Detailed `uv tool` deployment steps: ⇩
+1. Install [uv](https://github.com/astral-sh/uv) — easiest via `brew`, or use the official [install script](https://docs.astral.sh/uv/#installation).
+2. Install Python (if not already installed):
 ```bash
-uv tool install comicguispider
+uv python install 3.13
+# For mainland China mirror:
+# uv python install 3.13 --mirror https://mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone
+```
+3. (Optional) Keep your Windows `C:` drive clean: replace `D:\uv` below with your preferred folder, create `cache`, `tools`, and `bin` subdirectories, then run the following commands in PowerShell and restart your terminal:
+```powershell
+[System.Environment]::SetEnvironmentVariable("UV_CACHE_DIR", "D:\uv\cache", "User")
+[System.Environment]::SetEnvironmentVariable("UV_TOOL_DIR", "D:\uv\tools", "User")
+[System.Environment]::SetEnvironmentVariable("UV_TOOL_BIN_DIR", "D:\uv\bin", "User")
 uv tool update-shell
 ```
 
+4. Install / run CGS with `uv`:
+```bash
+uv tool install ComicGUISpider
+# Or run directly via uvx:
+# uvx ComicGUISpider
+# (For mainland China mirror, append: --index-url https://pypi.tuna.tsinghua.edu.cn/simple)
+```
+:::
+::: info If you clone the source code via `git`, manage the environment yourself using `uv sync`
+:::
+
 ## 2. Usage
 
-### GUI
+::: tip The non-portable commands below assume you have already run `uv tool update-shell`
+Otherwise, use `uvx --from comicguispider cgs`
+:::
 
-```bash
+### Standard GUI
+
+```cmd
 cgs
 ```
 
-### CLI
+Or launch the 📦portable package executable directly.
 
-```bash
+### CLI Tool
+
+```cmd
 cgs-cli --help
 ```
 
+Or using the portable package environment, open a terminal in the extracted folder and run:
+
+```cmd
+.\bin\cgs-cli.exe --help
+```
+
+::: info Check `--help` for usage instructions
+The current version supports basic downloading and debugging (more capabilities will be added over time).  
+CLI settings can be edited via the GUI or directly in `conf.yml` ([📒3. Config File Paths](/en/faq/extra#_3-config-file-paths)).
+:::
+
 ## 3. Configuration
 
-If you have needs of custom requirements, reference [🔨Configuration](../config/index.md) for settings
+For custom preferences and options, see the [🔨Main Config](/en/config/index.md) documentation.
 
 ## 4. Update
 
-+ CGS innerded an update module, you can click the `Update` button in the configuration window to update
++ CGS includes a built-in updater and daily update check.
 ::: info When `local version` < `latest stable version` < `latest dev version`
-You need to update to `latest stable version` before you can update to `latest dev version`
+You must update to the `latest stable version` first before updating to the `latest dev version`.
 :::
 
-+ or `uv tool` install specified version such as `2.8.0`
++ Or install a specific version with `uv tool` (e.g., `2.9.11`):
+
 ```zsh
-uv tool install ComicGUISpider==2.8.0 --force
+uv tool install ComicGUISpider==2.9.11 --force --reinstall
+# (For mainland China mirror, append: --index-url https://pypi.tuna.tsinghua.edu.cn/simple)
 ```
 
-+ or win-portable-exe install specified version such as `2.8.0`  
-need a current green package (root `_pystand_static.int` is a frozen thin launcher; app version is inside the installed package, not the int file)
++ Or install a specific version via the Windows portable package (e.g., `2.9.11`):
 
 ```cmd
 .\CGS.exe -v 2.9.11
+# (For mainland China mirror, append: -i https://pypi.tuna.tsinghua.edu.cn/simple)
 ```
+
+::: warning
+Extra `uv` options: append `--` followed by extra `uv tool install` flags, for example to pin a dependency version temporarily:
+
+```cmd
+.\CGS.exe -v 2.9.11 -- --with Scrapy==2.15.1
+```
+:::
+
+## 5. Companion Reader
+
+[![Go to redViewer]({{URL_GHSTAT}}/api/pin/?username=jasoneri&repo=redViewer&show_icons=true&bg_color=60,ef4057,cf4057,c44490&title_color=4df5b4&hide_border=true&icon_color=e9ede1&text_color=e9ede1)](https://github.com/jasoneri/redViewer)

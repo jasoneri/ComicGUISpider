@@ -474,6 +474,47 @@
     return document.documentElement.outerHTML;
   }
 
+  function clearDownloaded(ids) {
+    const targetIds = ids === undefined
+      ? order.filter((id) => Boolean(getDescriptor(id)?.downloaded))
+      : normalizeIds(ids);
+
+    targetIds.forEach((id) => {
+      const descriptor = getDescriptor(id);
+      if (!descriptor) {
+        return;
+      }
+      descriptor.downloaded = false;
+      descriptor.locked = false;
+      lockSet.delete(descriptor.id);
+      registry.set(descriptor.id, descriptor);
+
+      const domTargets = resolveDomTargetsByDescriptor(descriptor);
+      if (domTargets.checkbox) {
+        delete domTargets.checkbox.dataset.previewLocked;
+        domTargets.checkbox.disabled = false;
+        domTargets.checkbox.removeAttribute('aria-disabled');
+        domTargets.checkbox.classList.remove('episode-container-downloaded');
+      }
+      if (domTargets.label) {
+        domTargets.label.removeAttribute('aria-disabled');
+        domTargets.label.classList.remove('episode-container-downloaded');
+      }
+      if (domTargets.card) {
+        domTargets.card.classList.remove('preview-card-state-downloaded');
+      }
+      if (domTargets.container) {
+        domTargets.container.classList.remove('container-downloaded');
+      }
+      if (domTargets.img) {
+        domTargets.img.classList.remove('img-downloaded');
+      }
+    });
+
+    refresh();
+    return targetIds.length;
+  }
+
   function scanChecked() {
     const checkedIds = getCheckedIds();
     if (!extraCheckedIdsResolver) {
@@ -509,6 +550,7 @@
     resolveItem,
     resolveDomTargets,
     markDownloaded,
+    clearDownloaded,
     scanChecked,
     collectSubmitPayload,
   };

@@ -9,12 +9,15 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import (
     SwitchButton, PrimaryToolButton, TransparentToolButton, PrimaryPushButton,
     FluentIcon as FIF, TeachingTipTailPosition,
-    SubtitleLabel, EditableComboBox, InfoBar, InfoBarPosition, VBoxLayout, MessageBox
+    SubtitleLabel, EditableComboBox, InfoBarPosition, VBoxLayout
 )
+from shiboken6 import isValid
 
+from GUI.core import notify
 from GUI.core.theme import theme_mgr, CustTheme
 from GUI.manager.mid import WorkflowState
 from GUI.uic.qfluent.components import CustomTeachingTip
+from GUI.uic.qfluent.components.in_window_dialog import InWindowMessageBox
 from utils.middleware import (
     WorkflowDefinition, MiddlewareDefinition,
     TimelineStage, LaneStage
@@ -458,27 +461,53 @@ class MidToolInterface(QWidget):
         self.workflow_combo.setCurrentText(self.workflow.workflow_name)
         self.workflow_combo.blockSignals(False)
 
+    def _restore_workflow_combo(self):
+        self.workflow_combo.blockSignals(True)
+        self.workflow_combo.setCurrentText(self.workflow.workflow_name)
+        self.workflow_combo.blockSignals(False)
+
+    def _cleanup_confirm_dialog(self, dialog) -> None:
+        if getattr(self, "_confirm_dialog", None) is dialog:
+            self._confirm_dialog = None
+        if isValid(dialog):
+            dialog.deleteLater()
+
+    def _apply_workflow_switch(self, name: str) -> None:
+        self._load_workflow(name)
+        conf.update(active_workflow=sanitize_filename(name))
+
     def _on_workflow_index_changed(self, index: int):
         if index < 0:
             return
         name = self.workflow_combo.itemText(index)
         if name and name != sanitize_filename(self.workflow.workflow_name):
             if self._is_dirty:
-                w = MessageBox("未保存更改", "当前工作流有未保存的修改，是否放弃？", self)
-                if not w.exec():
-                    self.workflow_combo.blockSignals(True)
-                    self.workflow_combo.setCurrentText(self.workflow.workflow_name)
-                    self.workflow_combo.blockSignals(False)
-                    return
-            self._load_workflow(name)
-            conf.update(active_workflow=sanitize_filename(name))
+                prev = getattr(self, "_confirm_dialog", None)
+                if prev is not None and isValid(prev):
+                    prev.reject()
+                w = InWindowMessageBox("未保存更改", "当前工作流有未保存的修改，是否放弃？", self)
+                self._confirm_dialog = w
+                w.accepted.connect(lambda target=name: self._apply_workflow_switch(target))
+                w.rejected.connect(self._restore_workflow_combo)
+                w.finished.connect(lambda _code=0, dlg=w: self._cleanup_confirm_dialog(dlg))
+                w.open()
+                return
+            self._apply_workflow_switch(name)
 
     def _on_delete_workflow(self):
         if self._is_dirty:
-            w = MessageBox("未保存更改", "当前工作流有未保存的修改，删除前将丢失，是否继续？", self)
-            if not w.exec():
-                return
+            prev = getattr(self, "_confirm_dialog", None)
+            if prev is not None and isValid(prev):
+                prev.reject()
+            w = InWindowMessageBox("未保存更改", "当前工作流有未保存的修改，删除前将丢失，是否继续？", self)
+            self._confirm_dialog = w
+            w.accepted.connect(self._perform_delete_workflow)
+            w.finished.connect(lambda _code=0, dlg=w: self._cleanup_confirm_dialog(dlg))
+            w.open()
+            return
+        self._perform_delete_workflow()
 
+    def _perform_delete_workflow(self):
         index = self.workflow_combo.currentIndex()
         if index < 0:
             return
@@ -507,8 +536,9 @@ class MidToolInterface(QWidget):
         self._save_workflow()
         self._update_workflow_dropdown()
         self._is_dirty = False
-        InfoBar.success(
-            "保存成功", f"工作流已保存: {self.workflow.workflow_name}",
+        notify.show(
+            "success",
+            title="保存成功", content=f"工作流已保存: {self.workflow.workflow_name}",
             parent=self, position=InfoBarPosition.TOP, duration=3000
         )
 
@@ -526,14 +556,16 @@ class MidToolInterface(QWidget):
             "POSTPROCESSING": "后处理"
         }
         name = lane_names.get(lane_id, lane_id)
-        InfoBar.info(
-            "等待操作", f"当前节点: {name}",
+        notify.show(
+            "info",
+            title="等待操作", content=f"当前节点: {name}",
             parent=self, position=InfoBarPosition.TOP_LEFT, duration=2000
         )
 
     def _on_transition_rejected(self, from_state, to_state, stage):
-        InfoBar.warning(
-            "状态切换受限",
-            f"{getattr(from_state, 'name', from_state)} → {getattr(to_state, 'name', to_state)} @ {stage}",
+        notify.show(
+            "warning",
+            title="状态切换受限",
+            content=f"{getattr(from_state, 'name', from_state)} → {getattr(to_state, 'name', to_state)} @ {stage}",
             parent=self, position=InfoBarPosition.TOP_LEFT, duration=3000
         )

@@ -4,32 +4,25 @@ import os
 import pickle
 import pathlib as p
 import typing as t
+from collections.abc import Mapping
 from dataclasses import dataclass, asdict, field
 
 import yaml
 from loguru import logger as lg
 from PySide6.QtCore import QStandardPaths
 
-from assets import res
+from utils.i18n import get_language
 from variables import DEFAULT_COMPLETER, COOKIES_SUPPORT
 from deploy import curr_os
+from utils.log_redaction import redacting_sink
+from utils.uv_tools import resolve_uv_runtime
 
-exc_p = ori_path = p.Path(__file__).parent.parent.parent
-env = os.environ.copy()
-uv_exc = "uv"
-
-code_env = "git"
-if ori_path.name == "site-packages":
-    code_env = "uv"
-try:
-    if ori_path.parent.parent.parent.joinpath("_pystand_static.int").exists():
-        code_env = "portable"   # REMARK[20250802] 需要区分绿色包的原因为绿色包的 uv 非系统级 uv,仅限 win 
-        exc_p = ori_path.parent.parent.parent
-        env['UV_TOOL_DIR'] = str(exc_p)
-        env['UV_TOOL_BIN_DIR'] = str(exc_p.joinpath("bin"))
-        uv_exc = str(exc_p.joinpath("runtime/uv.exe"))
-except (OSError, ValueError):
-    pass
+ori_path = p.Path(__file__).parent.parent.parent
+_uv_runtime = resolve_uv_runtime(ori_path)
+code_env = _uv_runtime.code_env
+exc_p = _uv_runtime.exc_p
+uv_exc = _uv_runtime.uv_exc
+env = _uv_runtime.env
 conf_dir = p.Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)).joinpath("CGS")
 conf_dir.mkdir(parents=True, exist_ok=True)
 qconfig_dir = conf_dir.joinpath("qconfig")
@@ -48,15 +41,28 @@ WEBDAV_DEFAULT_CONF = {
 }
 
 
+def _materialize_yaml_value(value):
+    if isinstance(value, Mapping):
+        return {k: _materialize_yaml_value(v) for k, v in value.items()}
+    if isinstance(value, tuple):
+        return [_materialize_yaml_value(v) for v in value]
+    if isinstance(value, list):
+        return [_materialize_yaml_value(v) for v in value]
+    return value
+
+
 def yaml_update(_f, dic):
-    with open(_f, 'r+', encoding='utf-8') as fp:
-        cfg = fp.read()
-        ori_yml_config = yaml.load(cfg, Loader=yaml.FullLoader) or {}
+    from utils.path_guard import atomic_write_text, cross_process_file_lock
+
+    target = p.Path(_f)
+    with cross_process_file_lock(target):
+        cfg = target.read_text(encoding='utf-8') if target.exists() else ""
+        ori_yml_config = yaml.safe_load(cfg) or {}
+        if not isinstance(ori_yml_config, dict):
+            ori_yml_config = {}
         ori_yml_config.update(dic)
-        fp.seek(0)
-        fp.truncate()
         yaml_data = yaml.dump(ori_yml_config, allow_unicode=True, sort_keys=False)
-        fp.write(yaml_data)
+        atomic_write_text(target, yaml_data)
 
 
 class ConfCookie:
@@ -91,14 +97,32 @@ class ConfCookie:
         self.save_to_pickle()
 
     def save_to_pickle(self):
-        with open(self.pickle_file, 'wb') as f:
-            pickle.dump(self.cache, f)
+        from utils.path_guard import atomic_write_bytes
+
+        atomic_write_bytes(self.pickle_file, pickle.dumps(self.cache, protocol=pickle.HIGHEST_PROTOCOL))
 
     def load_from_pickle(self):
-        if self.pickle_file.exists():
+        import time
+
+        if not self.pickle_file.exists():
+            return False
+        loaded = None
+        try:
             with open(self.pickle_file, 'rb') as f:
-                self.cache = pickle.load(f)
+                loaded = pickle.load(f)
+        except (EOFError, pickle.UnpicklingError, ValueError, TypeError, AttributeError):
+            loaded = None
+        if isinstance(loaded, dict):
+            self.cache = loaded
             return True
+        stamp = int(time.time())
+        corrupt_bak = self.pickle_file.with_name(f"{self.pickle_file.name}.corrupt.{stamp}")
+        seq = 1
+        while corrupt_bak.exists():
+            corrupt_bak = self.pickle_file.with_name(f"{self.pickle_file.name}.corrupt.{stamp}.{seq}")
+            seq += 1
+        os.replace(self.pickle_file, corrupt_bak)
+        self.cache = self.empty_cache()
         return False
 
     def get(self, name):
@@ -124,15 +148,17 @@ class BaseConf:
         self.log_path.mkdir(parents=True, exist_ok=True)
         log_file = self.log_path.joinpath(f'{name}.log')
         log_file_str = str(log_file)
+        # sink 包装后 loguru 会套一层 StreamSink，_file_path 在内层
         already_exists = any(
-            hasattr(h._sink, '_file_path') and str(h._sink._file_path) == log_file_str
+            hasattr(getattr(h._sink, '_stream', None) or h._sink, '_file_path')
+            and str((getattr(h._sink, '_stream', None) or h._sink)._file_path) == log_file_str
             for h in lg._core.handlers.values()
         )
         if not already_exists:
             lg.add(
-                log_file, filter=lambda record, _n=name: _n in record["extra"],
-                format="{time:YYYY-MM-DD HH:mm:ss} | {level} | [{name}]: {message}", level=level or getattr(self, 'log_level', 'WARNING'),
-                retention='5 days', encoding='utf-8')
+                redacting_sink(log_file, retention='5 days', encoding='utf-8'),
+                filter=lambda record, _n=name: _n in record["extra"],
+                format="{time:YYYY-MM-DD HH:mm:ss} | {level} | [{name}]: {message}", level=level or getattr(self, 'log_level', 'WARNING'))
         logger = lg.bind(**{name: True})
         self.__class__._loggers[name] = logger
         return logger
@@ -184,33 +210,79 @@ class Conf(BaseConf):
         self.init_conf()
 
     def init_conf(self):
+        import time
+        from utils.path_guard import atomic_write_text
+
+        sample_path = ori_path.joinpath('assets/conf_sample.yml')
+        sample_text = sample_path.read_text(encoding='utf-8')
         if not self.file.exists():
-            with open(ori_path.joinpath('assets/conf_sample.yml'), 'r', encoding='utf-8') as fps:
-                with open(self.file, 'w', encoding='utf-8') as fpw:
-                    fpw.write(fps.read())
-        with open(self.file, 'r', encoding='utf-8') as fp:
-            cfg = fp.read()
-        yml_config = yaml.load(cfg, Loader=yaml.FullLoader)
-        yml_config['lang'] = yml_config.get('lang', res.lang)
+            atomic_write_text(self.file, sample_text)
+        try:
+            with open(self.file, 'r', encoding='utf-8') as fp:
+                yml_config = yaml.safe_load(fp.read())
+            if yml_config is None:
+                yml_config = {}
+        except (yaml.YAMLError, UnicodeDecodeError):
+            yml_config = None
+        if not isinstance(yml_config, dict):
+            stamp = int(time.time())
+            corrupt_bak = self.file.with_name(f"{self.file.name}.corrupt.{stamp}")
+            seq = 1
+            while corrupt_bak.exists():
+                corrupt_bak = self.file.with_name(f"{self.file.name}.corrupt.{stamp}.{seq}")
+                seq += 1
+            os.replace(self.file, corrupt_bak)
+            atomic_write_text(self.file, sample_text)
+            yml_config = yaml.safe_load(sample_text) or {}
+        # Initialize dataclass default_factory fields explicitly because Conf.__init__ bypasses dataclass.__init__.
+        self.proxies = []
+        self.custom_map = {}
+        self.completer = {}
+
+        yml_config['lang'] = yml_config.get('lang', get_language())
         for k, v in yml_config.items():
             # 跳过cookie相关字段，由ConfCookie处理
-            if k != "cookies":
-                setattr(self, k, v or getattr(self, k, None))
+            if k == "cookies":
+                continue
+            if k == "proxies":
+                setattr(self, k, list(v) if isinstance(v, (list, tuple)) else [])
+            elif k in ("custom_map", "completer"):
+                setattr(self, k, _materialize_yaml_value(v) if isinstance(v, Mapping) else {})
+            elif v is None or (isinstance(v, str) and not v.strip() and k in ("sv_path", "lang", "log_level", "downloaded_handle", "clip_db")):
+                setattr(self, k, getattr(self, k, None))
+            else:
+                setattr(self, k, v)
         if self.pypi_source == 0 and self.lang == "zh_CN":
             setattr(self, "pypi_source", yml_config.get("pypi_source", 1))
+        if not str(getattr(self, "sv_path", "") or "").strip():
+            self.sv_path = curr_os.default_sv_path
         for _ in ("sv_path", "clip_db", "rv_script", "bg_path", "ags_file"):
             setattr(self, _, p.Path(getattr(self, _)))
-        self.completer = getattr(self, 'completer', DEFAULT_COMPLETER)
+        if not self.completer:
+            self.completer = _materialize_yaml_value(DEFAULT_COMPLETER)
+        elif isinstance(self.completer, Mapping) and not isinstance(self.completer, dict):
+            self.completer = _materialize_yaml_value(self.completer)
         self.cookies = ConfCookie()
 
     def update(self, **kwargs):
         def path_like_handle(_p):
             return str(_p) if isinstance(_p, p.Path) else _p
         for k, v in kwargs.items():
-            setattr(self, k, p.Path(v) if k in ("sv_path","rv_script","bg_path", "ags_file") else v)
+            if k == "sv_path":
+                raw_sv = str(v or "").strip()
+                setattr(self, k, p.Path(raw_sv) if raw_sv else p.Path(curr_os.default_sv_path))
+            elif k in ("rv_script", "bg_path", "ags_file"):
+                setattr(self, k, p.Path(v))
+            elif k in ("completer", "custom_map") and isinstance(v, Mapping):
+                setattr(self, k, _materialize_yaml_value(v))
+            else:
+                setattr(self, k, v)
         props = asdict(self)
         for _ in ("sv_path", "clip_db", "rv_script", "bg_path", "ags_file"):
             props[_] = path_like_handle(props[_])
+        for _ in ("completer", "custom_map"):
+            if isinstance(props.get(_), Mapping):
+                props[_] = _materialize_yaml_value(props[_])
         self.chain_rv()
         yaml_update(self.file, props)
 
@@ -224,60 +296,3 @@ class Conf(BaseConf):
     @property
     def settings(self):
         return self.sv_path, self.log_path, self.proxies, self.log_level, self.custom_map, self.concurr_num
-
-
-@dataclass
-class ScriptConf(BaseConf):
-    pawchive: dict = field(default_factory=dict)
-    danbooru: dict = field(default_factory=dict)
-    jsoneriPalacesProbe: dict = field(default_factory=dict)
-    comfy: dict = field(default_factory=dict)
-    ai: dict = field(default_factory=dict)
-    cgs_aria2: dict = field(default_factory=dict)
-    proxies: list = field(default_factory=list)
-    redis: dict = field(default_factory=dict)
-
-    def __init__(self, path=None, iname=None):
-        self.init_conf()
-
-    @staticmethod
-    def _merge_section_defaults(yml_config: dict, sample_config: dict, section_name: str) -> dict:
-        section_defaults = (sample_config.get(section_name) or {}).copy()
-        section_config = (yml_config.get(section_name) or {}).copy()
-        if section_name == "ai":
-            provider_defaults = (section_defaults.get("provider") or {}).copy()
-            provider_config = (section_config.get("provider") or {}).copy()
-            for key, value in provider_defaults.items():
-                provider_config.setdefault(key, value)
-            section_config["provider"] = provider_config
-            for key, value in section_defaults.items():
-                if key == "provider":
-                    continue
-                section_config.setdefault(key, value)
-        else:
-            for key, value in section_defaults.items():
-                section_config.setdefault(key, value)
-        yml_config[section_name] = section_config
-        return yml_config
-
-    def init_conf(self):
-        sample_file = ori_path.joinpath('assets/conf_sample_script.yml')
-        if not self.file.exists():
-            with open(sample_file, 'r', encoding='utf-8') as fps:
-                with open(self.file, 'w', encoding='utf-8') as fpw:
-                    fpw.write(fps.read())
-        with open(sample_file, 'r', encoding='utf-8') as fp:
-            sample_config = yaml.load(fp.read(), Loader=yaml.FullLoader) or {}
-        with open(self.file, 'r', encoding='utf-8') as fp:
-            cfg = fp.read()
-        yml_config = yaml.load(cfg, Loader=yaml.FullLoader) or {}
-        for section_name in ("danbooru", "jsoneriPalacesProbe", "comfy", "ai", "cgs_aria2"):
-            yml_config = self._merge_section_defaults(yml_config, sample_config, section_name)
-        for k, v in yml_config.items():
-            setattr(self, k, v if v is not None else getattr(self, k, None))
-
-    def update(self, **kwargs):
-        for k, v in kwargs.items():
-            setattr(self, k, v)
-        props = asdict(self)
-        yaml_update(self.file, props)

@@ -1,6 +1,6 @@
 # 🀄️ CGSMid
 
-::: tip 长期试行ing, [Mid专用开发板](https://www.yuque.com/baimusheng/programer/tk3vi1nznnttl31v?singleDoc)
+::: tip 长期试行ing, [Mid专用开发板](https://share.101114105.xyz/s/t7F2ZlBNiaxYSEshDVrp_g/)
 :::
 
 托管各类操作/决策的自动化系统，以规则(Mid)驱动  

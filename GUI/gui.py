@@ -1,4 +1,5 @@
 import os
+import pathlib
 import sys
 import time
 import random
@@ -6,29 +7,61 @@ import threading
 import traceback
 import contextlib
 import warnings
-from PySide6.QtGui import QKeySequence, QGuiApplication, QShortcut, QTextCursor
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QGuiApplication, QPainter, QPixmap, QShortcut, QTextCursor
 from PySide6.QtCore import (
     QThread, Qt, QCoreApplication, QUrl, QRect, QTimer,
-    Signal,
+    QEventLoop, QSignalBlocker, Signal,
 )
+from GUI.core import notify
 from GUI.core.timer import safe_single_shot
-from PySide6.QtWidgets import QApplication, QMainWindow, QCompleter
-from qfluentwidgets import Action, FluentIcon as FIF, InfoBar, InfoBarPosition
-from qfluentwidgets.components.widgets.line_edit import CompleterMenu
+from PySide6.QtWidgets import QApplication, QMainWindow, QToolButton
+from qfluentwidgets import Action, FluentIcon as FIF, InfoBarPosition
 
 from GUI.uic.qfluent import (
     MonkeyPatch as FluentMonkeyPatch, CustomSplashScreen
 )
+from GUI.uic.qfluent.components.search_suggest_controller import SearchSuggestController
 from GUI.mainwindow import MitmMainWindow
 from GUI.core.font import font_color
-from GUI.core.theme import setupTheme
+from GUI.core.theme import setupTheme, theme_mgr
 from GUI.core.anim import PopupAnimator
 from GUI.types import GUIFlowStage, PreviewRequestState, SearchLifecycleState, SearchUiState
 from utils.config.qc import cgs_cfg
 from variables import *
-from assets import res
 from utils import conf, p, curr_os, select, bs_theme
+from utils.i18n import get_language, set_language, t
 _UNSET = object()
+
+_PAGE_BTN_ICON_RESOURCES = (
+    ("previousPageBtn", ":/page/previous_page.png"),
+    ("nextPageBtn", ":/page/next_page.png"),
+    ("pageJumpBtn", ":/page/jump_page.png"),
+)
+
+
+def _build_tinted_page_icon(resource_path: str, is_dark: bool) -> QIcon:
+    src = QPixmap(resource_path)
+    if src.isNull():
+        return QIcon(resource_path)
+    if src.width() > 64 or src.height() > 64:
+        src = src.scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+    def _tint(color: QColor) -> QPixmap:
+        pm = QPixmap(src.size())
+        pm.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pm)
+        painter.drawPixmap(0, 0, src)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        painter.fillRect(pm.rect(), color)
+        painter.end()
+        return pm
+
+    normal_color = QColor("#f1f5f9") if is_dark else QColor("#1f2328")
+    disabled_color = QColor(241, 245, 249, 85) if is_dark else QColor(31, 35, 40, 80)
+    icon = QIcon()
+    icon.addPixmap(_tint(normal_color), QIcon.Mode.Normal, QIcon.State.Off)
+    icon.addPixmap(_tint(disabled_color), QIcon.Mode.Disabled, QIcon.State.Off)
+    return icon
 
 def _safe_disconnect(signal, slot=None):
     with warnings.catch_warnings():
@@ -41,7 +74,6 @@ def _safe_disconnect(signal, slot=None):
 
 
 class SpiderGUI(QMainWindow, MitmMainWindow):
-    res = res.GUI
     setup_finished = Signal()
     exception_feedback_requested = Signal(str, str)
     # Background fetch → main-thread publish (must be QueuedConnection; QTimer from
@@ -54,7 +86,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
     gui_site_runtime = None  # CGS001 choose-box site flow
     dl_mgr = None
     sut = None
-    bsm: dict = None  # books show max
+    bsm = None  # rv 表数据缓存（utils.redViewer_tools.ShowIndex | None）
     flow_stage: GUIFlowStage = GUIFlowStage.IDLE
     sv_path = None
     rv_tools = None
@@ -62,17 +94,22 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
 
     def __init__(self, parent=None):
         self.st = time.time()
+        if (app := QApplication.instance()) is not None:
+            app.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings, True)
         super(SpiderGUI, self).__init__(parent)
         self.log = conf.cLog(name="GUI")
         self.log.debug(f"{conf.settings=}")
         self.log.debug(f"{cgs_cfg.doh.get_url()=}")
-        self._preview_warmup_pending = False
         self._post_first_paint_setup_requested = False
         self._post_first_paint_setup_started = False
+        self._early_shell_prepared = False
+        self._shell_geometry_locked = False
         self._server_mode_switch_requested = False
         self._closing = False
-        self.script_window = None
+        self._shortcut_cheatsheet = None
         self.timeline_tip_mgr = None
+        self._tour_overlay = None
+        self._tour_browser_window = None
         self._pending_rv_sauce_visible = False  # CGS006: 工作区窗建窗时应用（addonsInterface.sauceCell）
         self._pending_tool_pages: set[str] = set()
         self._conf_accept_bound = False
@@ -86,15 +123,43 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             return random.choice(self.bg_mgr.bg_fs)[0]
         return self.bg_mgr.bg_f
 
+    def resize(self, *args):
+        if self._shell_geometry_locked:
+            return
+        return super().resize(*args)
+
+    def setMaximumSize(self, *args):
+        if self._shell_geometry_locked:
+            return
+        return super().setMaximumSize(*args)
+
     def setupUi(self, MainWindow):
-        conf.sv_path.mkdir(parents=True, exist_ok=True)
-        super(SpiderGUI, self).setupUi(MainWindow)
+        try:
+            conf.sv_path.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self.log.warning(f"failed creating sv_path {conf.sv_path}: {exc}")
+        # 单主窗同壳早显：先激活主题与记忆几何，挂原生 CustomSplashScreen 直接在最终位置上屏首绘；
+        # 再在遮罩背后装配整棵 Ui_MainWindow、扫描壁纸目录、加载翻译与样式，全程单窗口零跳变。
+        theme_mgr._ensure_bootstrapped()
+        self.prepare_early_shell()
         self.splashScreen = CustomSplashScreen(self)
-        self.setup_sleep_widget(self._pick_sleep_widget_image(allow_random=False))
+        self.splashScreen.resize(self.size())
         self.show()
-        res.set_language(conf.lang)
+        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        super(SpiderGUI, self).setupUi(MainWindow)
+        # C3: single suggest popup owner for the search box; needs searchinput
+        # from the generated setupUi above, and set_completer (chooseBox flow)
+        # routes through it afterwards.
+        self.suggest = SearchSuggestController(self, self.searchinput)
+        self.setup_sleep_widget(self._pick_sleep_widget_image(allow_random=False))
+        set_language(conf.lang)
         self.apply_translations()
         setupTheme(self)
+        self._apply_page_frame_theme()
+        _page_theme_cb = self._apply_page_frame_theme
+        theme_mgr.subscribe(_page_theme_cb)
+        self.destroyed.connect(lambda _obj=None, cb=_page_theme_cb: theme_mgr.unsubscribe(cb))
+        self.splashScreen.raise_()
 
     def start_post_first_paint_setup(self):
         if self._post_first_paint_setup_requested or self._post_first_paint_setup_started:
@@ -115,7 +180,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.task_mgr.init_native_panel()
         self.rv_tools = rVtools()
         self.rv_mgr = RVManager(self)
-        # CGS016: 不在启动关键路径上同步扫描 —— 与导入风暴重叠会因 GIL 争用拖出秒级卡顿
+        # 不在启动关键路径上同步扫描 —— 与导入风暴重叠会因 GIL 争用拖出秒级卡顿
         self.rv_mgr.schedule_startup_scan()
         self.browser_zoom_factor = 1.0  # WebEngine 用户缩放率，生命周期同 SpiderGUI
         self.textBrowser.clear()
@@ -158,6 +223,42 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         past = time.time() - self.st
         delay_ms = int((0 if past >= self.splashWait else self.splashWait - past) * 1000)
         safe_single_shot(delay_ms, self.splashScreen.finish)
+        safe_single_shot(delay_ms + 260, self._maybe_auto_start_tour)
+        safe_single_shot(delay_ms + 380, self._run_env_preflight)
+        if os.environ.get("CGS_STARTUP_PROBE") != "1":
+            # 错峰到 4.5s，避开启动前 4 秒的 import / RV 扫库窗口；
+            # 只排队一次后台页缓存顺序预读，不导入 QtWebEngine、不阻塞主线程。
+            safe_single_shot(4500, self.schedule_webengine_pread)
+
+    def _run_env_preflight(self):
+        from utils import conf_dir
+        from utils.env_probe import collect_env_fingerprint
+
+        report = collect_env_fingerprint(conf_dir, conf.sv_path)
+        self.log.info(report.fingerprint)
+        if getattr(self, "_closing", False) or os.environ.get("CGS_STARTUP_PROBE") == "1" or not self.isVisible():
+            return report
+        if report.low_integrity:
+            notify.show(
+                "warning",
+                title="",
+                content=t("检测到当前进程处于 Windows 低完整性（沙箱）权限，配置文件和下载目录可能无法写入，请以正常权限重新启动"),
+                parent=self.infobar_surface(),
+                position=InfoBarPosition.TOP,
+                duration=8000,
+                category="env_preflight",
+            )
+        elif not report.sv_probe.writable:
+            notify.show(
+                "warning",
+                title="",
+                content=t("当前存储路径不可写（%s），下载将无法保存，请在配置中重新选择目录", report.sv_probe.error or report.sv_probe.reason),
+                parent=self.infobar_surface(),
+                position=InfoBarPosition.TOP,
+                duration=8000,
+                category="env_preflight",
+            )
+        return report
 
     def _start_import_warmup(self):
         """Background-import what startup deferred (providers + scrapy stack)."""
@@ -192,6 +293,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.shares = Shares(self)
         self.download_state = DownloadStateStore()
         self.dl_mgr = DownloadRuntimeManager(self)
+        self.task_mgr.repair_action.bind_download_manager()
         self.sel_mgr = SelectionFlowManager(self)
         self.mid_mgr = CGSMidManagerGUI(self)
         self.login_mgr = LoginManager(self)
@@ -222,20 +324,22 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         if self.conf_dia is None:
             from GUI.conf_dialog import ConfDialog
             self.conf_dia = ConfDialog(self)
+            self._last_synced_proxies = list(conf.proxies or [])
             if not self._conf_accept_bound:
-                self.conf_dia.acceptBtn.clicked.connect(self.set_completer)
+                self.conf_dia.confSaved.connect(self.set_completer)
+                self.conf_dia.confSaved.connect(self._on_conf_saved_sync)
                 self._conf_accept_bound = True
             update_notifier = getattr(self, "update_notifier", None)
             if update_notifier is not None:
                 update_notifier.refresh_badges()
         return self.conf_dia
 
-    def ensure_toolWorkspaceWindow(self):
+    def ensure_toolWorkspaceWindow(self, initial_tab: str | None = None):
         window = getattr(self, "toolWorkspaceWindow", None)
         if window is not None:
             return window
         from GUI.tools.workspace import ToolWorkspaceWindow
-        self.toolWorkspaceWindow = ToolWorkspaceWindow(self)
+        self.toolWorkspaceWindow = ToolWorkspaceWindow(self, initial_tab=initial_tab)
         # sauce 已改由 addonsInterface 的 sauceCell 承载（按站点 R18 条件可见）。
         self.toolWorkspaceWindow.addons_interface.set_sauce_visible(self._pending_rv_sauce_visible)
         self.toolWorkspaceWindow.ensure_pending_pages(self._pending_tool_pages)
@@ -243,8 +347,10 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         return self.toolWorkspaceWindow
 
     def infobar_surface(self):
-        """本窗的提示承载面：内容区 showArea（见 async_task.resolve_infobar_host）。"""
-        return self.showArea
+        """本窗的提示承载面：常态为 showArea，紧凑折叠态回退 centralwidget。"""
+        if self.showArea.isVisible():
+            return self.showArea
+        return self.centralwidget
 
     def request_tool_page(self, page_key: str) -> None:
         """登记工具页挂载意图：窗已存在则立刻挂页，否则等首次建窗补挂。"""
@@ -254,14 +360,16 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             window.ensure_pending_pages((page_key,))
 
     def open_subscribe_window(self) -> None:
-        window = self.ensure_toolWorkspaceWindow()
-        was_visible = window.isVisible()
+        existing = getattr(self, "toolWorkspaceWindow", None)
+        # 页已构造才是「重开」：首次进页由 showEvent 自行 hydrate，再刷一遍是白付一遍。
+        was_open = existing is not None and existing.subscribe_interface is not None
+        window = self.ensure_toolWorkspaceWindow(initial_tab="subscribeInterface")
         window.show_page("subscribeInterface")
-        if was_visible:
+        if was_open:
             window.refresh_library()
 
     def open_subscribe_with_books(self, books) -> None:
-        self.ensure_toolWorkspaceWindow().receive_pushed_books(list(books or []))
+        self.ensure_toolWorkspaceWindow(initial_tab="subscribeInterface").receive_pushed_books(list(books or []))
 
     def update_search_ui(self, *, session=_UNSET, request=_UNSET, controls_blocked=_UNSET):
         if session is not _UNSET:
@@ -311,10 +419,66 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.confBtn.setEnabled(True)
         self._set_page_frame_enabled(bool(page_enabled))
 
+    def _apply_page_frame_theme(self, _theme=None):
+        is_dark = theme_mgr.is_dark
+        if is_dark:
+            qss = (
+                "QToolButton#previousPageBtn, QToolButton#nextPageBtn, QToolButton#pageJumpBtn {"
+                " background-color: rgba(255, 255, 255, 0.08);"
+                " border: 1px solid rgba(255, 255, 255, 0.14);"
+                " border-radius: 5px;"
+                " }"
+                "QToolButton#previousPageBtn:hover, QToolButton#nextPageBtn:hover, QToolButton#pageJumpBtn:hover {"
+                " background-color: rgba(255, 255, 255, 0.15);"
+                " border-color: rgba(255, 255, 255, 0.22);"
+                " }"
+                "QToolButton#previousPageBtn:pressed, QToolButton#nextPageBtn:pressed, QToolButton#pageJumpBtn:pressed {"
+                " background-color: rgba(255, 255, 255, 0.05);"
+                " }"
+                "QToolButton#previousPageBtn:disabled, QToolButton#nextPageBtn:disabled, QToolButton#pageJumpBtn:disabled {"
+                " background-color: rgba(255, 255, 255, 0.03);"
+                " border-color: rgba(255, 255, 255, 0.07);"
+                " }"
+            )
+        else:
+            qss = (
+                "QToolButton#previousPageBtn, QToolButton#nextPageBtn, QToolButton#pageJumpBtn {"
+                " background-color: rgba(255, 255, 255, 0.88);"
+                " border: 1px solid rgba(0, 0, 0, 0.12);"
+                " border-radius: 5px;"
+                " }"
+                "QToolButton#previousPageBtn:hover, QToolButton#nextPageBtn:hover, QToolButton#pageJumpBtn:hover {"
+                " background-color: rgba(0, 0, 0, 0.05);"
+                " border-color: rgba(0, 0, 0, 0.18);"
+                " }"
+                "QToolButton#previousPageBtn:pressed, QToolButton#nextPageBtn:pressed, QToolButton#pageJumpBtn:pressed {"
+                " background-color: rgba(0, 0, 0, 0.09);"
+                " }"
+                "QToolButton#previousPageBtn:disabled, QToolButton#nextPageBtn:disabled, QToolButton#pageJumpBtn:disabled {"
+                " background-color: rgba(0, 0, 0, 0.04);"
+                " border-color: rgba(0, 0, 0, 0.08);"
+                " }"
+            )
+        self.pageFrame.setStyleSheet(qss)
+        if QApplication.instance() is None:
+            return
+        cache = getattr(self, "_page_icon_cache", None)
+        if cache is None:
+            cache = {}
+            self._page_icon_cache = cache
+        for attr, resource_path in _PAGE_BTN_ICON_RESOURCES:
+            btn = getattr(self, attr, None)
+            if isinstance(btn, QToolButton):
+                key = (resource_path, is_dark)
+                icon = cache.get(key)
+                if icon is None:
+                    icon = _build_tinted_page_icon(resource_path, is_dark)
+                    cache[key] = icon
+                btn.setIcon(icon)
+
     def _set_page_frame_enabled(self, enabled: bool):
         self.pageFrame.setEnabled(enabled)
-        color = "rgb(255, 255, 255)" if enabled else "rgb(127, 127, 127)"
-        self.pageFrame.setStyleSheet(f"QToolButton {{ background-color: {color}; }}")
+        self._apply_page_frame_theme()
 
     def _create_gui_site_runtime(self, site_index: int):
         from utils.website.registry import create_gui_site_runtime
@@ -331,12 +495,15 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.BrowserWindow = None
 
     def _chooseBox_changed_handle(self, index):
+        self._pending_tool_pages.clear()
         if index <= 0:
             self.search_ui_state = SearchUiState()
             self.web_is_r18 = False
             self.flow_stage = GUIFlowStage.IDLE
             self.login_mgr.on_site_changed(0)
             self.preview_mgr.handle_choosebox_changed(index, None)
+            self.siteLatencyCapsule.clear_site()
+            self.presetChipsBar.set_site_presets(0, [])
             self.refresh_lifecycle_state()
             return
 
@@ -362,33 +529,56 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.dl_mgr.start_runtime(index)
         self.chooseBox_changed_tips(index)
         if self.web_is_r18:
-            self.sv_path = conf.sv_path.joinpath(res.SPIDER.ERO_BOOK_FOLDER)
+            self.sv_path = conf.sv_path.joinpath(t("_本子"))
         else:
             self.sv_path = conf.sv_path
         self.rv_mgr.sync_context()
         self.set_completer()
+        self.siteLatencyCapsule.probe_site(index, gui_site_runtime=self.gui_site_runtime)
         self.flow_stage = GUIFlowStage.IDLE
         self.preprocess_mgr.handle_choosebox_changed(index, self.gui_site_runtime)
+        # 趁预处理 / 用户输入空档，把 Qt6WebEngineCore.dll 顺序扫进系统页缓存。
+        self.schedule_webengine_pread()
         self.refresh_lifecycle_state()
 
     def chooseBox_changed_tips(self, index):
         self.pageEdit.setEnabled(index != Spider.EHENTAI)
         match index:
             case 1:
-                self.pageEdit.setStatusTip(self.pageEdit.statusTip() + f"  {self.res.copymaga_page_status_tip}")
-                self.say(font_color(self.res.copymaga_tips, cls='theme-highlight'))
+                self.pageEdit.setStatusTip(
+                    self.pageEdit.statusTip() + f"  {t('拷贝漫画的翻页数使用的offset/序号，一页30条，想翻到第3页就填60(输出60-89)，类推')}"
+                )
+                self.say(font_color(t("拷贝已解锁章节，例如福利连<br>可用 recordTool 的 `显示记录` 进行快速操作"), cls='theme-highlight'))
             case 3:
                 if not conf.proxies:
-                    self.say(font_color(self.res.wnacg_desc, cls='theme-highlight'), ignore_http=True)
+                    self.say(
+                        font_color(
+                            t("wancg 国内源偶尔会很慢抽风，报错的优先排查日志 <br>网络问题重启重试几次后还是一直出现同一种错误的话 加群反映/提issue<br>蓝色的`域名管理`按钮可换域名"),
+                            cls='theme-highlight',
+                        ),
+                        ignore_http=True,
+                    )
             case 4:
-                self.say(font_color(res.EHentai.GUIDE, cls='theme-highlight'))
+                self.say(
+                    font_color(
+                        t("exhentai使用指引（里站，非表站）<br>1. 确保你有一个能访问`exhentai.org`的账号<br> - 配置需设置`cookies-eh`的值，值生成参考配置详情里该字段说明。<br>2. (国内)确保你有一个可以使用的代理（不支持无代理直连）<br> - 可使用全局代理，或者配置代理"),
+                        cls='theme-highlight',
+                    )
+                )
             case _:
                 if self.gui_site_runtime is not None:
-                    desc = getattr(self.res, f"{self.gui_site_runtime.name}_desc", None)
-                    if isinstance(desc, str) and desc:
+                    site_descs = {
+                        "jm": t("支持多车号输入，例如`123456，654321，114514`（逗号分隔）<br>支持章节下载，点击下方区域卡片即可<br>设置cookies能解锁游客隐藏，解决无效车号等，但CGS暂不会自动更新cookie，按需时粘贴curl用"),
+                        "mangabz": t("Māngabz 使用源为iphone网页版，逆天章节只有数字，例如第一卷和第一话都是1，需要根据相邻章节自己鉴别"),
+                        "hitomi": t("除预设外，输入请使用 hitomi-tools ，<a href='https://img-cgs.101114105.xyz/file/1764957586207_hitomi-tools-usage.gif'>📹参考用法</a><br>1.不建议使用搜索，你的关键字极大可能无效 <br>2.hitomi无法使用映射<br>【国内Tip】不用代理也能跑哦(￣﹃￣)震惊吧，不过预览时访问链接涉及官网域名的就不行了"),
+                        "h_comic": t("h-comic 为前端渲染站，建议优先使用简短关键词（如作品名核心词）进行搜索；搜索结果为空时可换同义词重试"),
+                        "dm5": t("dm5 热门版权漫画几率不提供阅读"),
+                    }
+                    desc = site_descs.get(self.gui_site_runtime.name)
+                    if desc:
                         self.say(font_color(desc, cls='theme-highlight'), ignore_http=True)
         if index in Spider.mangas():
-            self.say(font_color(self.res.manga_fav_tip, cls='theme-tip'))
+            self.say(font_color(t("点击卡片右上角 ★ 加进本地收藏"), cls='theme-tip'))
 
     def set_shortcut(self):
         shortcut_pairs = (
@@ -404,36 +594,120 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             else:
                 _safe_disconnect(shortcut.activated)
             shortcut.activated.connect(slot)
+        self._install_shortcut_cheatsheet_hotkeys()
 
-    def open_scriptWin(self, *, script_entry_state: dict | None = None):
-        """scriptWin 唯一入口：由 PreprocessManager 的 script 入口流（acggrCell）调用。"""
-        from GUI.script import ScriptWindow
-        from utils.script.entry_descriptor import SCRIPT_ENTRY_DESCRIPTORS
-        # 工具页都在工作区窗内，开 ScriptWindow 前先收起它。
-        tool_workspace_window = getattr(self, "toolWorkspaceWindow", None)
-        if tool_workspace_window is not None and tool_workspace_window.isVisible():
-            tool_workspace_window.close()
-        # Keep main window visible until ScriptWindow is ready: import/construct can block the
-        # GUI thread for seconds; hide-first looks like a total freeze with only a taskbar ghost.
-        self.script_window = ScriptWindow(
-            self,
-            script_entry_state=script_entry_state,
-            feedback_dispatcher=self.exception_feedback_dispatcher,
+    def _install_shortcut_cheatsheet_hotkeys(self) -> None:
+        """Bind ``?`` and ``Ctrl+/`` via C++-side ``QShortcut`` (zero eventFilter)."""
+        shortcut_specs = (
+            ("cheatsheetSingleKeyShort", "?", True),
+            ("cheatsheetCtrlSlashShort", "Ctrl+/", False),
         )
-        self.script_window.destroyed.connect(lambda *_args: setattr(self, "script_window", None))
-        for descriptor in SCRIPT_ENTRY_DESCRIPTORS:
-            interface = getattr(self.script_window, descriptor.attr_name, None)
-            if interface is not None:
-                setupTheme(interface)
-        self.script_window.show()
-        self.script_window.raise_()
-        self.script_window.activateWindow()
-        self.hide()
-        self.log.info(
-            f"[ScriptWindow] shown geometry=[{self.script_window.x()}, {self.script_window.y()}, "
-            f"{self.script_window.width()}, {self.script_window.height()}] "
-            f"mounted={sorted(self.script_window._mounted_keys)}"
+        self._cheatsheet_shortcuts = []
+        for attr_name, key, from_single_key in shortcut_specs:
+            shortcut = getattr(self, attr_name, None)
+            if shortcut is None:
+                shortcut = QShortcut(QKeySequence(key), self)
+                shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
+                setattr(self, attr_name, shortcut)
+            else:
+                _safe_disconnect(shortcut.activated)
+            shortcut.activated.connect(
+                lambda single=from_single_key: self.toggle_shortcut_cheatsheet(from_single_key=single)
+            )
+            self._cheatsheet_shortcuts.append(shortcut)
+
+    def _any_tour_running(self) -> bool:
+        for owner in (self, getattr(self, "BrowserWindow", None), getattr(self, "toolWorkspaceWindow", None)):
+            overlay = getattr(owner, "_tour_overlay", None) if owner is not None else None
+            if overlay is not None and overlay.isVisible():
+                return True
+        return False
+
+    def _resolve_cheatsheet_host(self):
+        from PySide6.QtWidgets import QDialog
+        from shiboken6 import isValid
+        from GUI.uic.qfluent.components.in_window_dialog import InWindowModalLayer
+
+        existing = getattr(self, "_shortcut_cheatsheet", None)
+        active_modal = QApplication.activeModalWidget()
+        if active_modal is not None and active_modal is not existing:
+            return None
+        active_win = QApplication.activeWindow()
+        host = self if self.isVisible() else None
+        for candidate in (
+            getattr(self, "conf_dia", None),
+            getattr(self, "BrowserWindow", None),
+            getattr(self, "toolWorkspaceWindow", None),
+        ):
+            if candidate is not None and candidate is active_win and candidate.isVisible():
+                host = candidate
+                break
+        if host is None:
+            return None
+        direct_layers = (
+            *host.findChildren(InWindowModalLayer, options=Qt.FindChildOption.FindDirectChildrenOnly),
+            *(
+                d
+                for d in host.findChildren(QDialog, options=Qt.FindChildOption.FindDirectChildrenOnly)
+                if isValid(d) and d.isModal()
+            ),
         )
+        if any(d is not existing and isValid(d) and d.isVisible() for d in direct_layers):
+            return None
+        return host
+
+    def toggle_shortcut_cheatsheet(self, *, from_single_key: bool = False) -> bool:
+        """Open or close the read-only keyboard shortcut cheatsheet overlay."""
+        from shiboken6 import isValid
+        from GUI.uic.qfluent.components.shortcut_cheatsheet import (
+            ShortcutCheatsheetDialog,
+            is_editable_focus_widget,
+        )
+
+        existing = getattr(self, "_shortcut_cheatsheet", None)
+        if existing is not None:
+            if isValid(existing):
+                if existing.isVisible() and not getattr(existing, "_closing", False):
+                    existing.accept()
+                    return False
+                if getattr(existing, "_closing", False):
+                    self._shortcut_cheatsheet = None
+            else:
+                self._shortcut_cheatsheet = None
+        if from_single_key and is_editable_focus_widget(QApplication.focusWidget()):
+            return False
+        if self._any_tour_running():
+            return False
+        host = self._resolve_cheatsheet_host()
+        if host is None:
+            return False
+        prev_focus = QApplication.focusWidget()
+        dialog = ShortcutCheatsheetDialog(host)
+        self._shortcut_cheatsheet = dialog
+        shortcuts = tuple(getattr(self, "_cheatsheet_shortcuts", ()))
+        for sc in shortcuts:
+            if isValid(sc):
+                sc.setEnabled(False)
+
+        def _on_closed(_code: int = 0, dlg=dialog, prev=prev_focus) -> None:
+            for sc in shortcuts:
+                if isValid(sc):
+                    sc.setEnabled(True)
+            self._forget_shortcut_cheatsheet(dlg)
+            if prev is not None and isValid(prev) and prev.isVisible():
+                prev.setFocus(Qt.FocusReason.OtherFocusReason)
+
+        dialog.finished.connect(_on_closed)
+        dialog.open()
+        return True
+
+    def _forget_shortcut_cheatsheet(self, dialog) -> None:
+        from shiboken6 import isValid
+
+        if getattr(self, "_shortcut_cheatsheet", None) is dialog:
+            self._shortcut_cheatsheet = None
+        if isValid(dialog):
+            dialog.deleteLater()
 
     @property
     def server_mode_switch_requested(self) -> bool:
@@ -442,9 +716,9 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
     def request_server_mode_switch(self, conf_dialog):
         blockers = self.server_mode_switch_blockers()
         if blockers:
-            InfoBar.warning(
-                title="", content=f"请先停止或完成当前任务：{', '.join(blockers)}",
-                isClosable=True, position=InfoBarPosition.TOP, duration=5000, parent=conf_dialog,
+            notify.show(
+                "warning", title="", content=t("请先停止或完成当前任务：%s", ", ".join(blockers)),
+                position=InfoBarPosition.TOP, duration=5000, parent=conf_dialog,
             )
             return False
         conf_dialog.save_conf(raise_on_invalid=True)
@@ -464,52 +738,27 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         tool_workspace_window = getattr(self, "toolWorkspaceWindow", None)
         if tool_workspace_window is not None:
             blockers.extend(tool_workspace_window.server_mode_switch_blockers())
-        if self.script_window is not None:
-            blockers.extend(self.script_window.server_mode_switch_blockers())
         blockers.extend(self.publish_mgr.server_mode_switch_blockers())
         blockers.extend(self.clip_mgr.server_mode_switch_blockers())
         blockers.extend(self.ags_mgr.server_mode_switch_blockers())
         return list(dict.fromkeys(blockers))
 
+    def show_history_completer(self):
+        self.suggest.show_history()
+
     def _set_search_context_menu(self):
-        def show_preset_completer():
-            if not self.searchinput.text().strip():
-                self.searchinput.setText(" ")
-            self.searchinput._showCompleterMenu()
+        """Attach search-input right-click menu (online favorites + standard edit actions).
 
-        def show_history_completer():
-            history_terms = cgs_cfg.search.get_history()
-            if not history_terms:
-                return
-            history_menu = CompleterMenu(self.searchinput)
-            history_menu.setItems(history_terms)
-            history_menu.setMaxVisibleItems(max(len(history_terms), 10))
-            history_menu.activated.connect(
-                lambda selected_text: self.searchinput.setCursorPosition(len(selected_text or ""))
-            )
-            self.searchinput.setFocus(Qt.OtherFocusReason)
-            history_menu.popup()
-
-        preset_action = Action(
-            FIF.ALIGNMENT,
-            text=self.searchinput.tr(self.res.Uic.menu_show_completer),
-            triggered=show_preset_completer,
-        )
-        history_terms = cgs_cfg.search.get_history()
-        history_action = Action(
-            FIF.HISTORY,
-            text=self.searchinput.tr(self.res.Uic.menu_show_history),
-            triggered=show_history_completer,
-        )
-        history_action.setEnabled(bool(history_terms))
+        Presets and history are now exposed directly in ``SearchSuggestMenu``'s Pivot panel.
+        """
         online_fav_action = Action(
             FIF.HEART,
-            text=self.searchinput.tr(self.res.menu_fetch_online_fav),
+            text=t("拉取线上收藏"),
             triggered=lambda: self._fetch_online_favorites(),
         )
         FluentMonkeyPatch.rbutton_menu_lineEdit(
             self.searchinput,
-            extra_actions=[preset_action, history_action, online_fav_action],
+            extra_actions=[online_fav_action],
         )
 
     def _fetch_online_favorites(self):
@@ -524,24 +773,24 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         表现为菜单点了没反应 / browser 不弹 (用户实测根因)。
         """
         if self.gui_site_runtime is None:
-            self.say(font_color("请先选择站点并等待预处理完成", cls="theme-warning"), ignore_http=True)
+            self.say(font_color(t("请先选择站点并等待预处理完成"), cls="theme-warning"), ignore_http=True)
             return
         provider_name = self.gui_site_runtime.name
         site_index = self.chooseBox.currentIndex()
         from utils.website.account import resolve_favorites_spec, run_fetch_favorites
 
         if resolve_favorites_spec(provider_name) is None:
-            self.say(font_color("当前站点不支持拉取线上收藏", cls="theme-warning"), ignore_http=True)
+            self.say(font_color(t("当前站点不支持拉取线上收藏"), cls="theme-warning"), ignore_http=True)
             return
         if not conf.cookies.get(provider_name):
-            self.say(font_color("请先点击登录按钮保存该站点 cookies", cls="theme-warning"), ignore_http=True)
+            self.say(font_color(t("请先点击登录按钮保存该站点 cookies"), cls="theme-warning"), ignore_http=True)
             return
 
         # Same chrome loader path as search_initial (open browser shell + loading bar).
         from GUI.manager.preview.loading import PreviewLoadingReason
 
         self.preview_mgr.loading.begin(PreviewLoadingReason.SEARCH_INITIAL)
-        self.say(font_color(f"正在拉取 {provider_name} 线上收藏…", cls="theme-highlight"), ignore_http=True)
+        self.say(font_color(t("正在拉取 %s 线上收藏…", provider_name), cls="theme-highlight"), ignore_http=True)
 
         def worker():
             try:
@@ -561,17 +810,17 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         runtime = self.gui_site_runtime
         if runtime is None or runtime.name != provider_name:
             self.preview_mgr.loading.end(PreviewLoadingReason.SEARCH_INITIAL)
-            self.say(font_color("站点已切换，已丢弃线上收藏结果", cls="theme-warning"), ignore_http=True)
+            self.say(font_color(t("站点已切换，已丢弃线上收藏结果"), cls="theme-warning"), ignore_http=True)
             return
         if self.chooseBox.currentIndex() != site_index:
             self.preview_mgr.loading.end(PreviewLoadingReason.SEARCH_INITIAL)
-            self.say(font_color("站点已切换，已丢弃线上收藏结果", cls="theme-warning"), ignore_http=True)
+            self.say(font_color(t("站点已切换，已丢弃线上收藏结果"), cls="theme-warning"), ignore_http=True)
             return
         if not books:
             self.preview_mgr.loading.end(PreviewLoadingReason.SEARCH_INITIAL)
             self.say(
                 font_color(
-                    "未拉取到线上收藏（登录态失效 / CF 拦截 / 收藏为空）",
+                    t("未拉取到线上收藏（登录态失效 / CF 拦截 / 收藏为空）"),
                     cls="theme-warning",
                 ),
                 ignore_http=True,
@@ -593,7 +842,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
                 bool(tf_path),
             )
             self.say(
-                font_color("线上收藏已解析但预览窗口未打开，请看日志", cls="theme-err"),
+                font_color(t("线上收藏已解析但预览窗口未打开，请看日志"), cls="theme-err"),
                 ignore_http=True,
             )
             return
@@ -604,41 +853,59 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         with_cover = sum(1 for book in books if getattr(book, "img_preview", None))
         self.say(
             font_color(
-                f"线上收藏已打开预览（{len(books)} 本，封面 {with_cover}）",
+                t("线上收藏已打开预览（%s 本，封面 %s）", len(books), with_cover),
                 cls="theme-success",
             ),
             ignore_http=True,
         )
 
     def set_completer(self):
+        """Refresh the suggest popup's preset cache for the selected site.
+
+        Name kept: six call sites across preview managers and the conf dialog
+        treat this as the stable boundary for "presets changed".
+        """
         idx = self.chooseBox.currentIndex()
         if idx == 0:
+            self.suggest.set_presets([])
+            self.presetChipsBar.set_site_presets(0, [])
             return
-        this_completer = conf.completer[idx] if idx in conf.completer else DEFAULT_COMPLETER[idx]
-        completer = QCompleter(list(map(lambda x: f" {x}", this_completer)))
-        completer.setFilterMode(Qt.MatchStartsWith)
-        completer.setCompletionMode(QCompleter.PopupCompletion)
-        self.searchinput.setCompleter(completer)
-        completer.activated.connect(lambda: self.searchinput.setCursorPosition(len(self.searchinput.text())))
+        this_completer = list(conf.completer[idx] if idx in conf.completer else DEFAULT_COMPLETER[idx])
+        self.suggest.set_presets(this_completer)
+        self.presetChipsBar.set_site_presets(idx, this_completer)
 
     def btn_logic_bind(self):
         self.retrybtn.clicked.connect(self.retry_schedule)
         self.confBtn.clicked.connect(lambda: self.ensure_conf_dialog().show_self())
         self.clipBtn.clicked.connect(self.clip_mgr.read_clip)
-        self.rvBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow().show_page("rvInterface"))
-        self.aggrBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow().show_page("asInterface"))
-        self.htBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow().show_page("htInterface"))
-        self.openPBtn.clicked.connect(lambda: curr_os.open_folder(self.sv_path))
+        self.rvBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow().present_workspace())
+        self.aggrBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow(initial_tab="asInterface").show_page("asInterface"))
+        self.htBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow(initial_tab="htInterface").show_page("htInterface"))
+        self.openPBtn.clicked.connect(self._open_save_folder)
         self.shareBtn.clicked.connect(self.shares.upload)
         self.shares.changed.connect(self._sync_share_btn_visible)
         self._sync_share_btn_visible()
         self.domainBtn.clicked.connect(self.do_publish)
         self.login_mgr.bind()
+        _safe_disconnect(self.siteLatencyCapsule.proxyModeChanged, self._on_capsule_proxy_mode_changed)
+        self.siteLatencyCapsule.proxyModeChanged.connect(self._on_capsule_proxy_mode_changed)
 
         _safe_disconnect(self.mpreviewBtn.clicked)
         self.mpreviewBtn.clicked.connect(self.show_preview)
 
+        # 搜索框回车 = 点「搜索并预览」；弹层高亮态由 _on_search_enter 归候选填入。
+        _safe_disconnect(self.searchinput.returnPressed)
+        self.searchinput.returnPressed.connect(self._on_search_enter)
+
         self.page_turn_frame()
+
+    def _on_search_enter(self):
+        # 候选弹层有高亮时回车归候选填入（弹层事件过滤器自处理，不发 returnPressed）；
+        # 无高亮时提交输入框当前文本并写历史（与原行为一致）。
+        if self.suggest.has_highlighted_candidate():
+            return
+        self.suggest.close_popup()
+        self.mpreviewBtn.click()
 
     def _sync_share_btn_visible(self):
         self.shareBtn.setVisible(not self.shares.is_empty())
@@ -682,29 +949,15 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.BrowserWindow.move(self.BrowserWindow.x(), max(0,self.BrowserWindow.y() - 20))
         self.refresh_lifecycle_state()
 
-    def schedule_preview_warmup(self):
-        if self._preview_warmup_pending or self.BrowserWindow:
-            return
-        if self.chooseBox.currentIndex() not in SPIDERS:
-            return
-        self._preview_warmup_pending = True
+    def schedule_webengine_pread(self) -> bool:
+        """把 Qt6WebEngineCore.dll 顺序预读进系统页缓存（非阻塞、只接线）。
 
-        def _warmup():
-            self._preview_warmup_pending = False
-            if self.BrowserWindow or self.chooseBox.currentIndex() not in SPIDERS:
-                return
-            gui_site_runtime = self.gui_site_runtime
-            skip_env_mode = not bool(
-                gui_site_runtime and (
-                    gui_site_runtime.peek_cached_domain()
-                    or getattr(gui_site_runtime.provider_cls, "domain", None)
-                )
-            )
-            self.log.debug(f"[preview.perf] warmup BrowserWindow start skip_env_mode={skip_env_mode}")
-            self.set_preview(skip_env_mode=skip_env_mode)
-            self.log.debug("[preview.perf] warmup BrowserWindow done")
+        真正的读盘/扫页缓存跑在 utils.cold_pread 的后台线程里；本方法绝不在主线程做 IO，
+        也绝不导入 QtWebEngine（避免重置/选站时误拉起 195MB WebEngine）。
+        """
+        from utils.cold_pread import pread_webengine_async
 
-        safe_single_shot(0, _warmup)
+        return pread_webengine_async()
 
     def present_browser(
         self, *,
@@ -787,7 +1040,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.setup_sleep_widget(image)
 
     def reset_search_context(self):
-        reset_tip = font_color(f"{self.res.reboot_tip}", cls='theme-highlight', size=4)
+        reset_tip = font_color(t("♻️ 正在重置当前搜索上下文..."), cls='theme-highlight', size=4)
         self.textBrowser.append(reset_tip)
         if hasattr(self, 'preprocess_mgr'):
             self.preprocess_mgr.cleanup()
@@ -798,8 +1051,11 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.timeline_tip_mgr.close()
         self.clean_temp_file()
         self._destroy_browser_window()
-        from GUI.browser_window import BrowserWindow as BrowserWindowCls
-        BrowserWindowCls.clear_proxies()
+        # 只有本次会话真加载过 BrowserWindow 才去清代理；否则一次 reset 会硬导入
+        # Qt6WebEngineCore.dll（195MB），而用户根本没开过浏览器窗口。
+        if "GUI.browser_window" in sys.modules:
+            from GUI.browser_window import BrowserWindow as BrowserWindowCls
+            BrowserWindowCls.clear_proxies()
         self.clip_mgr.reset()
         self.ags_mgr.reset()
         # self.tf = None
@@ -821,6 +1077,9 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.chooseBox.blockSignals(True)
         self.chooseBox.setCurrentIndex(0)
         self.chooseBox.blockSignals(False)
+        self.siteLatencyCapsule.clear_site()
+        self.presetChipsBar.set_site_presets(0, [])
+        self._pending_tool_pages.clear()
         self.aggrBtn.setVisible(False)
         self.htBtn.setVisible(False)
         self.clipBtn.setVisible(False)
@@ -845,8 +1104,8 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.shares.download(share_id)
             return
         if not kw:
-            return InfoBar.info(
-                title='', content='先输入搜索词吧', isClosable=True,
+            return notify.show(
+                "info", title='', content=t("先输入搜索词吧"),
                 position=InfoBarPosition.BOTTOM, duration=2000, parent=self.textBrowser,
             )
         site = self.chooseBox.currentIndex()
@@ -887,6 +1146,116 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.log.debug(f'book_num remain: {self.sel_mgr.book_num}')
         self.log.info("===--→ crawl finish\n")
 
+    def _open_save_folder(self):
+        target = pathlib.Path(self.sv_path)
+        target.mkdir(parents=True, exist_ok=True)
+        curr_os.open_folder(target)
+
+    def _on_conf_saved_sync(self):
+        base_sv = pathlib.Path(conf.sv_path)
+        self.sv_path = base_sv.joinpath(t("_本子")) if getattr(self, "web_is_r18", False) else base_sv
+        browser = self.BrowserWindow
+        if browser is not None:
+            browser.dedup_status.sync()
+            if getattr(self, "preview_mgr", None) is not None:
+                self.preview_mgr.apply_dedup_state(bool(conf.isDeduplicate))
+        cur_proxies = list(conf.proxies or [])
+        prev_proxies = getattr(self, "_last_synced_proxies", None)
+        if prev_proxies is None:
+            self._last_synced_proxies = cur_proxies
+        elif cur_proxies != prev_proxies:
+            self._last_synced_proxies = cur_proxies
+            self._sync_proxy_runtime_from_conf(cur_proxies)
+
+    def _sync_proxy_runtime_from_conf(self, proxies: list[str]):
+        from urllib.parse import urlparse
+        from GUI.browser_window import BrowserWindow as BrowserWindowCls
+
+        if proxies:
+            first = str(proxies[0]).strip()
+            host_port = first
+            if "://" in first:
+                parsed = urlparse(first)
+                host_port = f"{parsed.hostname}:{parsed.port}" if parsed.hostname and parsed.port else ""
+            if host_port and ":" in host_port:
+                BrowserWindowCls.set_proxies(host_port)
+        else:
+            BrowserWindowCls.clear_proxies()
+        idx = self.chooseBox.currentIndex()
+        browser = self.BrowserWindow
+        if idx in SPIDERS:
+            self.gui_site_runtime = self._create_gui_site_runtime(idx)
+            capsule = getattr(self, "siteLatencyCapsule", None)
+            if capsule is not None:
+                capsule._gui_site_runtime = self.gui_site_runtime
+                if capsule._site_index > 0:
+                    capsule.retest()
+            if idx in (Spider.JM, Spider.WNACG) and hasattr(self, "domainBtn"):
+                self.domainBtn.setVisible(not bool(proxies))
+            if getattr(self, "preview_mgr", None) is not None:
+                self.preview_mgr.gui_site_runtime = self.gui_site_runtime
+                if self.preview_mgr.worker is not None:
+                    self.preview_mgr.create_worker(self.gui_site_runtime)
+        if browser is not None:
+            browser.apply_standard_environment()
+
+    def _on_capsule_proxy_mode_changed(self, enabled: bool):
+        from GUI.browser_window import BrowserWindow as BrowserWindowCls
+
+        surface = self.infobar_surface()
+        notify.close_all(surface)
+        if surface is not self.showArea:
+            notify.close_all(self.showArea)
+        proxies = list(conf.proxies or [])
+        self._last_synced_proxies = proxies
+        if enabled and proxies:
+            BrowserWindowCls.set_proxies(str(proxies[0]).strip())
+        else:
+            BrowserWindowCls.clear_proxies()
+        idx = self.chooseBox.currentIndex()
+        browser = self.BrowserWindow
+        if idx in SPIDERS:
+            self.gui_site_runtime = self._create_gui_site_runtime(idx)
+            self.siteLatencyCapsule._gui_site_runtime = self.gui_site_runtime
+            if idx in (Spider.JM, Spider.WNACG):
+                self.domainBtn.setVisible(not bool(conf.proxies))
+            need_repreprocess = (
+                bool(self.search_ui_state.controls_blocked)
+                or bool(self.preprocess_mgr.last_failed)
+                or (
+                    self.flow_stage == GUIFlowStage.IDLE
+                    and self.search_ui_state.request != PreviewRequestState.Running
+                )
+            )
+            if need_repreprocess:
+                self.update_search_ui(controls_blocked=False)
+                self.preprocess_mgr.handle_choosebox_changed(idx, self.gui_site_runtime)
+                notify.show(
+                    "info",
+                    title="",
+                    content=t("已开启代理，正在重新检测站点…") if enabled else t("已切换直连，正在重新检测站点…"),
+                    position=InfoBarPosition.TOP,
+                    duration=2500,
+                    parent=surface,
+                )
+            else:
+                if getattr(self, "preview_mgr", None) is not None:
+                    self.preview_mgr.gui_site_runtime = self.gui_site_runtime
+                    if self.preview_mgr.worker is not None:
+                        self.preview_mgr.create_worker(self.gui_site_runtime)
+                if browser is not None:
+                    browser.apply_standard_environment()
+                notify.show(
+                    "info",
+                    title="",
+                    content=t("已开启代理，后续请求生效") if enabled else t("已切换直连，后续请求生效"),
+                    position=InfoBarPosition.TOP,
+                    duration=2500,
+                    parent=surface,
+                )
+        elif browser is not None:
+            browser.apply_standard_environment()
+
     def crawl_end(self, imgs_path):
         self.refresh_lifecycle_state()
         self.say(font_color("…… (*￣▽￣)(￣▽:;.…::;.:.:::;..::;.:..."))
@@ -899,7 +1268,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             ignore_http = True
         if not ignore_http and 'http' in string:
             if self.web_is_r18:
-                fin_s = self.res.textbrowser_load_if_http % string
+                fin_s = t('<font color="black"> 或者 </font><a href="%s" ><b style="font-size:20px;">浏览器查看结果</b></a>', string)
         else:
             fin_s = string
         if fin_s:
@@ -913,14 +1282,89 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
     def processbar_load(self, i):
         self.progressBar.setValue(i)
 
+    def _ensure_tour_overlay(self):
+        if self._tour_overlay is None:
+            from GUI.uic.qfluent.components.tour import CoachmarkTourOverlay
+            self._tour_overlay = CoachmarkTourOverlay(self)
+        return self._tour_overlay
+
+    def start_tour(self, *, replay: bool = False) -> bool:
+        from GUI.manager.tour import (
+            build_main_tour_steps,
+            mark_main_tour_seen,
+            should_auto_start_main_tour,
+        )
+        if not replay and not should_auto_start_main_tour():
+            return False
+        overlay = self._ensure_tour_overlay()
+        return overlay.start(
+            build_main_tour_steps(self),
+            on_complete=lambda _reason: mark_main_tour_seen(),
+        )
+
+    def _maybe_auto_start_tour(self):
+        if self._closing or not self.isVisible():
+            return
+        self.start_tour(replay=False)
+
+    def replay_browser_tour(self) -> bool:
+        """Replay the BrowserWindow tour on an open preview window or an ephemeral mock window."""
+        from shiboken6 import isValid
+
+        existing = getattr(self, "BrowserWindow", None)
+        if existing is not None and isValid(existing) and existing.isVisible():
+            existing.raise_()
+            existing.activateWindow()
+            return existing.start_tour(replay=True)
+
+        demo = getattr(self, "_tour_browser_window", None)
+        if demo is not None and isValid(demo):
+            demo.close()
+        self._tour_browser_window = None
+
+        from GUI.browser_window import BrowserWindow as BrowserWindowCls
+        demo = BrowserWindowCls(self, skip_env_mode=True, persistent_profile=False)
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            w = min(1080, max(1040, avail.width() - 40))
+            h = min(700, max(560, avail.height() - 60))
+            demo.resize(w, h)
+        else:
+            demo.resize(1080, 700)
+        self._tour_browser_window = demo
+        demo.show()
+        demo.raise_()
+        demo.activateWindow()
+
+        def _close_demo(_reason: str) -> None:
+            if isValid(demo):
+                demo.close()
+
+        return demo.start_tour(replay=True, on_finished=_close_demo)
+
+    def replay_tool_tour(self) -> bool:
+        """Open or raise ToolWorkspaceWindow and replay its 13-step guided tour."""
+        window = self.ensure_toolWorkspaceWindow()
+        window.show()
+        window.raise_()
+        window.activateWindow()
+        return window.start_tour(replay=True)
+
     def closeEvent(self, event):
+        from shiboken6 import isValid
+
+        if self._tour_overlay is not None and self._tour_overlay.is_running:
+            self._tour_overlay.dismiss()
+        demo_browser = getattr(self, "_tour_browser_window", None)
+        if demo_browser is not None and isValid(demo_browser):
+            demo_browser.close()
+        self._tour_browser_window = None
         tool_workspace_window = getattr(self, "toolWorkspaceWindow", None)
         if tool_workspace_window is not None and not tool_workspace_window.close():
             event.ignore()
             return
         self._closing = True
-        if self.script_window is not None:
-            self.script_window.close()
         self.toolWorkspaceWindow = None
         if hasattr(self, 'rv_mgr'):
             self.rv_mgr.stop_scan()
@@ -930,8 +1374,6 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.preprocess_mgr.cleanup()
         if getattr(self, "preview_mgr", None):
             self.preview_mgr.shutdown()
-        from utils.script.aria2 import stop_engine
-        stop_engine()
         event.accept()
         self.destroy()  # 窗口关闭销毁
         if self.dl_mgr is not None:
@@ -946,7 +1388,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         exception = str("".join(traceback.format_exception(exc_type, exc_value, exc_traceback)))
         self.log.error(exception)
         headline = font_color(rf"{type(exc_value)}{exc_value}", cls='theme-err', size=4)
-        guidance = font_color(rf"<br>{self.res.global_err_hook} <br>[{conf.log_path}\GUI.log]<br>", cls='theme-err', size=3)
+        guidance = font_color(rf"<br>{t('刚才操作导致 GUI 发生异常, 详细查阅 GUI 日志')} <br>[{conf.log_path}\GUI.log]<br>", cls='theme-err', size=3)
         if QThread.currentThread() is self.thread():
             self._show_exception_feedback(headline, guidance)
             return
@@ -961,8 +1403,8 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         provider_cls = gui_site_runtime.provider_cls
         publish_candidates = provider_cls.candidate_publish_urls()
         static_first = publish_candidates[0] if publish_candidates else ""
-        # 发布页地址写入输入框：用户设置优先，回退静态候选首位。
-        publish_addr = cgs_cfg.publish.get_url(gui_site_runtime.name) or static_first
+        # 发布页地址写入输入框：用户设置优先（自愈已退役旧址），回退静态候选首位。
+        publish_addr = provider_cls.resolve_user_publish_url() or static_first
         self.tf = TmpFormatHtml.created_temp_html(
             "publish",
             bs_theme=bs_theme(),
@@ -1018,11 +1460,12 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
     def _show_skip_info(self, skip_info: dict):
         tips = []
         if skip_info.get("running"):
-            tips.append(f"进行中 {skip_info['running']}")
+            tips.append(t("跳过 %s 个下载中", skip_info['running']))
         if skip_info.get("downloaded"):
-            tips.append(f"已下载 {skip_info['downloaded']}")
+            tips.append(t("跳过 %s 个已下载", skip_info['downloaded']))
         if tips:
-            self.say(font_color(f"已跳过：{'，'.join(tips)}", cls='theme-tip'), ignore_http=True)
+            sep = "，" if get_language() == "zh_CN" else ", "
+            self.say(font_color(sep.join(tips), cls='theme-tip'), ignore_http=True)
 
     def publish_share_books(self, books):
         self.preview_mgr.publish_share_books(books)

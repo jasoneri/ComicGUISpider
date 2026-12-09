@@ -19,6 +19,8 @@ stay stable; module-level helpers only forward to the owners above.
 """
 from __future__ import annotations
 
+import contextlib
+import os
 import re
 from pathlib import Path
 from typing import Any, Callable, Protocol
@@ -30,15 +32,24 @@ from utils.subscription.schema import SubscriptionConfig, VALID_CATCHUP_PRESETS
 
 DEFAULT_CUSTOMNAME = "default"
 SUBSCRIPTION_DIR = conf_dir.joinpath("subscription")
-SUBSCRIPTION_DIR.mkdir(parents=True, exist_ok=True)
 
-_CUSTOMNAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-_YAML_NAME_RE = re.compile(r"^subscription_(?P<name>[A-Za-z0-9_-]+)\.yml$")
+_CUSTOMNAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")
+_YAML_NAME_RE = re.compile(r"^subscription_(?P<name>[A-Za-z0-9_-]{1,64})\.yml\Z")
+_WINDOWS_RESERVED_STEM_RE = re.compile(
+    r"^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9\xb9\xb2\xb3])\Z",
+    re.IGNORECASE,
+)
 
 
 def require_customname(value: str) -> str:
-    name = str(value or "").strip() or DEFAULT_CUSTOMNAME
-    if name in {".", ".."} or not _CUSTOMNAME_RE.fullmatch(name):
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"invalid subscription customname: {value!r}")
+    name = (value or "").strip() or DEFAULT_CUSTOMNAME
+    if (
+        name in {".", ".."}
+        or not _CUSTOMNAME_RE.fullmatch(name)
+        or _WINDOWS_RESERVED_STEM_RE.fullmatch(name)
+    ):
         raise ValueError(f"invalid subscription customname: {value!r}")
     return name
 
@@ -75,12 +86,73 @@ class BindingRepository:
     """File gateway for ``subscription_{name}.yml`` — no domain rules."""
 
     def __init__(self, directory: Path | None = None) -> None:
-        self.directory = Path(directory) if directory is not None else SUBSCRIPTION_DIR
-        self.directory.mkdir(parents=True, exist_ok=True)
+        self._directory = Path(directory) if directory is not None else None
+        if self._directory is not None:
+            self._directory.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def directory(self) -> Path:
+        return self._directory if self._directory is not None else SUBSCRIPTION_DIR
 
     def path_for(self, customname: str) -> Path:
         name = require_customname(customname)
-        return self.directory / f"subscription_{name}.yml"
+        return self._contained(self.directory / f"subscription_{name}.yml")
+
+    def _contained(self, path: Path) -> Path:
+        """Normalize and verify ``path`` is a direct, safe child of ``self.directory``.
+
+        Second path-level gate behind ``require_customname`` (the regex
+        allowlist, which remains the primary barrier). Normalizes ``path`` with
+        ``os.path.abspath`` and enforces a ``startswith`` prefix barrier plus
+        direct-parent equality and Windows filename hygiene (rejecting NTFS
+        ADS colons, trailing dots/spaces, drive-relative paths, device/UNC
+        namespace prefixes, and reserved DOS device stems).
+
+        It deliberately uses ``abspath`` rather than ``realpath``/``resolve``:
+        a user's symlinked ``subscription_<name>.yml`` or symlinked binding
+        directory stays readable without traversing parent escapes.
+        """
+        if not isinstance(path, (str, Path)):
+            raise ValueError(f"invalid subscription path type: {type(path).__name__}")
+        raw_text = os.fspath(path)
+        if not raw_text or "\x00" in raw_text or raw_text.endswith(("/", "\\")):
+            raise ValueError(f"invalid subscription filename: {path}")
+        base = os.path.abspath(self.directory)
+        if raw_text.startswith(("\\\\?\\", "\\\\.\\", "//?/", "//./")) and not base.startswith(
+            ("\\\\?\\", "\\\\.\\")
+        ):
+            raise ValueError(f"subscription path escapes binding directory: {path}")
+        raw_drive, raw_tail = os.path.splitdrive(raw_text)
+        if raw_drive and not raw_tail.startswith(("/", "\\")):
+            raise ValueError(f"subscription path escapes binding directory: {path}")
+        raw_leaf = re.split(r"[\\/]", raw_tail)[-1]
+        if (
+            not raw_leaf
+            or raw_leaf in {".", ".."}
+            or ":" in raw_leaf
+            or (os.name == "nt" and ":" in raw_tail)
+            or raw_leaf[-1] in {".", " "}
+            or raw_leaf[0] == " "
+        ):
+            raise ValueError(f"invalid subscription filename: {path}")
+        base_prefix = base if base.endswith(os.sep) else base + os.sep
+        allowed_prefixes: str | tuple[str, ...] = base_prefix
+        if len(base_prefix) >= 2 and base_prefix[1] == ":" and base_prefix[0].isalpha():
+            allowed_prefixes = (base_prefix, base_prefix[0].swapcase() + base_prefix[1:])
+        normalized = os.path.abspath(path)
+        if not normalized.startswith(allowed_prefixes):
+            if os.name != "nt" or os.path.normcase(os.path.dirname(normalized)) != os.path.normcase(base):
+                raise ValueError(f"subscription path escapes binding directory: {path}")
+            normalized = os.path.abspath(os.path.join(base, os.path.basename(normalized)))
+            if not normalized.startswith(base_prefix):
+                raise ValueError(f"subscription path escapes binding directory: {path}")
+        if os.path.normcase(os.path.dirname(normalized)) != os.path.normcase(base):
+            raise ValueError(f"subscription path escapes binding directory: {path}")
+        leaf = os.path.basename(normalized)
+        stem = leaf.split(".", 1)[0]
+        if not leaf or ":" in leaf or _WINDOWS_RESERVED_STEM_RE.fullmatch(stem):
+            raise ValueError(f"invalid subscription filename: {path}")
+        return Path(normalized)
 
     def exists(self, customname: str) -> bool:
         return self.path_for(customname).exists()
@@ -117,14 +189,20 @@ class BindingRepository:
         if not isinstance(payload, dict):
             raise ValueError("subscription payload must be a mapping")
         path = self.path_for(customname)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path = path.with_name(f"{path.name}.tmp")
+        self.directory.mkdir(parents=True, exist_ok=True)
+        temporary_path = self._contained(
+            path.with_name(f"{path.name}.{os.getpid()}.{os.urandom(6).hex()}.tmp")
+        )
+        created = False
         try:
-            with open(temporary_path, "w", encoding="utf-8") as handle:
+            with open(temporary_path, "x", encoding="utf-8") as handle:
+                created = True
                 yaml.safe_dump(payload, handle, allow_unicode=True, sort_keys=False)
             temporary_path.replace(path)
-        except Exception:
-            temporary_path.unlink(missing_ok=True)
+        except BaseException:
+            if created:
+                with contextlib.suppress(OSError):
+                    temporary_path.unlink(missing_ok=True)
             raise
 
 
@@ -243,7 +321,10 @@ class BindingProfileCatalog:
         return self._repository.list_names(include_default=include_default)
 
     def active_name(self) -> str:
-        return require_customname(self._active_reader())
+        try:
+            return require_customname(self._active_reader())
+        except ValueError:
+            return DEFAULT_CUSTOMNAME
 
     def set_active_name(self, customname: str) -> str:
         name = require_customname(customname)

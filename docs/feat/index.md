@@ -88,10 +88,9 @@
       <td style="text-align: left;">把本地库通过树选择上传到 WebDAV</td>
     </tr>
     <tr>
-      <td style="text-align: center; vertical-align: middle;" rowspan="4">addons<br><small>格子页</small></td>
+      <td style="text-align: center; vertical-align: middle;" rowspan="3">addons<br><small>格子页</small></td>
       <td style="text-align: left;"><strong>rV</strong>: 下载/清除<code>锚点</code>/<code>锚点</code>定位&运行<br>新增格都是以这种模式出现</td>
     </tr>
-    <tr><td style="text-align: left;"><strong>acggr</strong>: 进 scriptWin（danbooru / pawchive / Cbg）</td></tr>
     <tr><td style="text-align: left;"><strong>以图搜索</strong>: 借用 saucenao，按 CGS 内指示操作即可，仅 R18 站点出现</td></tr>
     <tr><td style="text-align: left;"><strong>+ / 🗑</strong>: 新增自定义格（执行文件 / 命令行）；<br>🗑 进入清理模式，无法清除前三项内置格子</td></tr>
   </tbody>

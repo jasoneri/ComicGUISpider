@@ -7,16 +7,15 @@ import copy
 from datetime import datetime, timedelta
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from urllib.parse import quote, urlparse, urlunparse
+from urllib.parse import quote, urlparse, urlsplit, urlunparse
 
 import httpx
 import asyncio
 import aiofiles
 from curl_cffi import requests as curl_requests
 
-from assets import res
 from utils.network.doh import build_http_transport
-from utils import temp_p, get_loop, ori_path, conf
+from utils import i18n, temp_p, get_loop, ori_path, conf
 from utils.config.qc import cgs_cfg
 from utils.website.contracts import BrowserCookiePayload
 from utils.website.runtime_context import PreviewTransportConfig
@@ -38,7 +37,9 @@ def build_proxy_transport(proxy_policy, proxies, is_async=True, **transport_kw):
     retries = transport_kw.pop("retries", 0)
     if proxy_policy == "direct" or not proxies:
         return cls(retries=retries, **transport_kw), False
-    return cls(proxy=f"http://{proxies[0]}", retries=retries + 1, **transport_kw), False
+    first_proxy = str(proxies[0]).strip()
+    proxy_url = first_proxy if "://" in first_proxy else f"http://{first_proxy}"
+    return cls(proxy=proxy_url, retries=retries + 1, **transport_kw), False
 
 class Cache:
     def __init__(self, cache_f):
@@ -670,6 +671,7 @@ class DomainUtils(Utils):
     domain = None
     forever_url = ""
     publish_urls: tuple[str, ...] = ()
+    retired_publish_hosts: tuple[str, ...] = ()
     status_forever = True
     status_publish = True
     publish_headers = {}
@@ -678,10 +680,42 @@ class DomainUtils(Utils):
     publish_race_timeout = 20.0
 
     @classmethod
+    def _is_retired_publish_url(cls, url: str) -> bool:
+        if not url or not cls.retired_publish_hosts:
+            return False
+        try:
+            raw_host = urlsplit(str(url).strip()).hostname
+        except ValueError:
+            return False
+        host = (raw_host or "").casefold().rstrip(".")
+        if not host:
+            return False
+        return any(
+            host == retired or host.endswith(f".{retired}")
+            for raw_retired in cls.retired_publish_hosts
+            if (retired := str(raw_retired or "").casefold().strip("."))
+        )
+
+    @classmethod
+    def resolve_user_publish_url(cls, *, clear_retired: bool = True) -> str:
+        saved = str(cgs_cfg.publish.get_url(cls.name) or "").strip()
+        if not saved:
+            return ""
+        if cls._is_retired_publish_url(saved):
+            if clear_retired:
+                try:
+                    cgs_cfg.publish.set_url(cls.name, "")
+                except OSError:
+                    # Read-only or sandboxed config storage must not block self-healing fallback.
+                    pass
+            return ""
+        return saved
+
+    @classmethod
     def candidate_publish_urls(cls) -> tuple[str, ...]:
         """发布页候选：用户设置 > 远端清单（预留）> 静态默认，保序去重的一维序列。"""
         return tuple(dict.fromkeys(filter(None, (
-            cgs_cfg.publish.get_url(cls.name), *cls._peek_remote_publish_urls(), *cls.publish_urls,
+            cls.resolve_user_publish_url(), *cls._peek_remote_publish_urls(), *cls.publish_urls,
         ))))
 
     @classmethod
@@ -741,7 +775,7 @@ class DomainUtils(Utils):
             await asyncio.gather(*tasks, return_exceptions=True)
         cls.status_publish = False
         raise ConnectionError(
-            res.SPIDER.PUBLISH_INVALID % (candidates[0], str(ori_path.joinpath(f'__temp/{cls.name}_domain.txt')))
+            i18n.t('<a href="%s">发布页</a>访问失效，<br>参考<a href="https://cgs.101114105.xyz/faq/extra">📒域名相关</a>处理[%s]', candidates[0], str(ori_path.joinpath(f'__temp/{cls.name}_domain.txt')))
         )
 
     @classmethod
@@ -763,11 +797,15 @@ class DomainUtils(Utils):
         def _():
             try:
                 asyncio.get_running_loop()
-                import concurrent.futures
-                with concurrent.futures.ThreadPoolExecutor() as executor:
-                    return executor.submit(cls._get_domain_thread).result()
             except RuntimeError:
-                return cls._get_domain_thread()
+                has_running_loop = False
+            else:
+                has_running_loop = True
+            if has_running_loop:
+                import concurrent.futures
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                    return executor.submit(cls._get_domain_thread).result()
+            return cls._get_domain_thread()
 
         cached = cls.peek_cached_domain()
         if cached:
@@ -777,14 +815,28 @@ class DomainUtils(Utils):
 
     @classmethod
     def _get_domain_thread(cls):
-        loop = get_loop()
-        try:
-            domain = loop.run_until_complete(cls.by_publish()) or loop.run_until_complete(cls.by_forever())
-            if not domain and not cls.status_forever and not cls.status_publish:
-                raise ConnectionError(f"无法获取 {cls.name} domain，方法均失效了，需要查看")
+        async def _resolve():
+            publish_err = None
+            try:
+                domain = await cls.by_publish()
+            except ConnectionError as exc:
+                publish_err = exc
+                domain = None
+            if not domain:
+                domain = await cls.by_forever()
+            if not domain:
+                if publish_err is not None:
+                    raise publish_err
+                if not cls.status_forever and not cls.status_publish:
+                    raise ConnectionError(f"无法获取 {cls.name} domain，方法均失效了，需要查看")
             return domain
-        finally:
-            loop.close()
+
+        coro = _resolve()
+        try:
+            return asyncio.run(coro)
+        except BaseException:
+            coro.close()
+            raise
 
     @classmethod
     async def test_aviable_domain(cls, domain):

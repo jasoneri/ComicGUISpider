@@ -16,6 +16,7 @@ from typing import Iterable, Optional
 
 from utils.config import conf_dir
 from utils.subscription.schema import BookEntry
+from utils.zh_conv import zh_match
 from variables import SPIDERS
 
 LIBRARY_DIR = conf_dir.joinpath("library")
@@ -334,6 +335,29 @@ class LocalLibraryStore:
 
     def iter_all_books(self) -> list[tuple[int, object]]:
         return self._repo.iter_all()
+
+    def search_books(self, query: str, *, site_index: int | None = None) -> list[tuple[int, object]]:
+        """Search local library books with NFKC + Traditional/Simplified matching."""
+        rows = self.iter_all_books() if site_index is None else [(int(site_index), b) for b in self.load(int(site_index))]
+        if not str(query or "").strip():
+            return rows
+        matched: list[tuple[int, object]] = []
+        for idx, book in rows:
+            haystack = " ".join(
+                str(part)
+                for part in (
+                    LibraryBookView.title(book),
+                    getattr(book, "artist", ""),
+                    " ".join(getattr(book, "tags", None) or ()),
+                    getattr(book, "sub_dir", ""),
+                    LibraryBookView.unique_url(book),
+                    LibraryBookView.site(book, site_index=idx),
+                )
+                if part
+            )
+            if zh_match(haystack, query):
+                matched.append((idx, book))
+        return matched
 
     def book_entries(self, *, yaml_books: Optional[Iterable[BookEntry]] = None) -> list[BookEntry]:
         return YamlBookOverlay.merge(self.iter_all_books(), yaml_books)

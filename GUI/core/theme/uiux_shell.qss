@@ -1,0 +1,116 @@
+/* @tokens light */
+SURFACE_BG = rgba(255, 255, 255, 0.96);
+SURFACE_ALT = rgba(244, 244, 245, 0.92);
+BORDER_SUBTLE = rgba(0, 0, 0, 0.12);
+TEXT_PRIMARY = #1f2328;
+TEXT_MUTED = #57606a;
+ACCENT_BG = rgba(37, 99, 235, 0.10);
+ACCENT_TEXT = #1d4ed8;
+OK_TEXT = #15803d;
+WARN_TEXT = #b45309;
+CHIP_BG = rgba(241, 245, 249, 0.95);
+CHIP_HOVER = rgba(226, 232, 240, 0.95);
+/* @endtokens */
+
+/* @tokens dark */
+SURFACE_BG = rgba(42, 42, 46, 0.98);
+SURFACE_ALT = rgba(53, 53, 58, 0.94);
+BORDER_SUBTLE = rgba(255, 255, 255, 0.14);
+TEXT_PRIMARY = #f1f5f9;
+TEXT_MUTED = #a1a1aa;
+ACCENT_BG = rgba(61, 174, 255, 0.18);
+ACCENT_TEXT = #60a5fa;
+OK_TEXT = #4ade80;
+WARN_TEXT = #fbbf24;
+CHIP_BG = rgba(63, 63, 70, 0.85);
+CHIP_HOVER = rgba(82, 82, 91, 0.95);
+/* @endtokens */
+
+/* @section preset_chips */
+QWidget#presetChipsBar {
+    background: transparent;
+}
+QScrollArea#presetChipsScroll, QWidget#presetChipsViewport {
+    background: transparent;
+    border: none;
+}
+QFrame#presetChipItem {
+    background-color: ${CHIP_BG};
+    border: 1px solid ${BORDER_SUBTLE};
+    border-radius: 13px;
+    min-height: 26px;
+}
+QFrame#presetChipItem:hover {
+    background-color: ${CHIP_HOVER};
+}
+QPushButton#presetChipLabelBtn {
+    border: none;
+    background: transparent;
+    color: ${TEXT_PRIMARY};
+    padding: 1px 6px 2px 8px;
+    font-size: 12px;
+}
+/* @endsection */
+
+/* @section cookie_card */
+QFrame#cookieCardWidget {
+    background-color: ${SURFACE_ALT};
+    border: 1px solid ${BORDER_SUBTLE};
+    border-radius: 8px;
+}
+QLabel#cookieCardStatusOk {
+    color: ${OK_TEXT};
+    font-weight: 600;
+}
+QLabel#cookieCardStatusWarn {
+    color: ${WARN_TEXT};
+    font-weight: 600;
+}
+QLabel#cookieCardStatusMuted {
+    color: ${TEXT_MUTED};
+}
+/* @endsection */
+
+/* @section search_suggest_panel */
+QFrame#searchSuggestPanel {
+    background-color: ${SURFACE_BG};
+    border: 1px solid ${BORDER_SUBTLE};
+    border-radius: 10px;
+}
+QWidget#searchSuggestPivotHost {
+    background: transparent;
+}
+QFrame#searchSuggestPivotDivider, QFrame#searchHelpPresetDivider {
+    background-color: ${BORDER_SUBTLE};
+    border: none;
+    max-height: 1px;
+    min-height: 1px;
+}
+QWidget#searchSuggestPresetPage, QFrame#searchSuggestPresetSection {
+    background: transparent;
+    border: none;
+}
+QPushButton#searchHelpItemBtn {
+    text-align: left;
+    background-color: ${CHIP_BG};
+    color: ${TEXT_PRIMARY};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 5px 8px;
+}
+QPushButton#searchHelpItemBtn:hover {
+    background-color: ${ACCENT_BG};
+    border-color: ${BORDER_SUBTLE};
+}
+QListWidget#searchSuggestListWidget {
+    background: transparent;
+    border: none;
+}
+QLabel#suggestSiteBadge {
+    padding: 1px 5px;
+    border-radius: 6px;
+    background-color: ${CHIP_BG};
+    color: ${TEXT_MUTED};
+    font-size: 11px;
+}
+/* @endsection */

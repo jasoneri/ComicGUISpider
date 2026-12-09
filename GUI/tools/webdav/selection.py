@@ -2,17 +2,22 @@ import sqlite3
 from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
+
+from GUI.core import notify
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QTreeWidgetItem, QVBoxLayout, QWidget
-from qfluentwidgets import (FluentIcon as FIF, InfoBar, InfoBarPosition, PushButton, SearchLineEdit, TogglePushButton,
+from qfluentwidgets import (FluentIcon as FIF, InfoBarPosition, PushButton, SearchLineEdit, TogglePushButton,
                             ToolButton, TreeWidget)
 
-from .entries import (MODE_DOUJIN, STATUS_TOOLTIP, UploadState, UploadStatus, map_snapshot)
+from utils.i18n import t
+from .entries import (MODE_DOUJIN, UploadState, UploadStatus, map_snapshot, status_tooltip)
 
 
 class WebdavLibraryTree(QWidget):
     selection_changed = Signal()
     # 读库失败（锁 / 损坏）：由宿主（WebdavInterface）落日志 + InfoBar.error，树按空降级不静默。
     history_failed = Signal(str)
+    # 冲突预演汇总 (missing, modified)：宿主更新标题行常驻徽标；持久状态不弹 InfoBar。
+    conflicts_detected = Signal(int, int)
 
     def __init__(self, parent, history_store=None):
         super().__init__(parent)
@@ -29,21 +34,25 @@ class WebdavLibraryTree(QWidget):
         self._missing = set()
         self._uploaded_groups = set()
         self._uploaded_only = False
-        self.show_uploaded_btn = TogglePushButton(FIF.VIEW, "仅展示已上传书籍", self)
-        self.show_uploaded_btn.setToolTip("按书判定：书内有任一话上传记录，整本仍可见（含未上传章节）")
-        self.show_uploaded_btn.setAccessibleName("仅展示已上传书籍")
+        # 逐条 stat 结果的去重缓存（R-7）：只在换库 / 新扫描结果到达时失效。
+        self._fs_checked_key = None
+        self._fs_checked_keys = ()
+        self._fs_checked_probe = {}
+        self.show_uploaded_btn = TogglePushButton(FIF.VIEW, t("仅展示已上传书籍"), self)
+        self.show_uploaded_btn.setToolTip(t("按书判定：书内有任一话上传记录，整本仍可见（含未上传章节）"))
+        self.show_uploaded_btn.setAccessibleName(t("仅展示已上传书籍"))
         self.filter_edit = SearchLineEdit(self)
-        self.filter_edit.setPlaceholderText("筛选漫画 / 章节")
-        self.filter_edit.setAccessibleName("筛选漫画和章节")
-        self.select_btn = PushButton(FIF.CHECKBOX, "勾选筛选结果", self)
+        self.filter_edit.setPlaceholderText(t("筛选漫画 / 章节"))
+        self.filter_edit.setAccessibleName(t("筛选漫画 / 章节"))
+        self.select_btn = PushButton(FIF.CHECKBOX, t("勾选筛选结果"), self)
         self.clear_btn = ToolButton(FIF.CLOSE, self)
-        self.clear_btn.setToolTip("清空勾选")
-        self.clear_btn.setAccessibleName("清空勾选")
+        self.clear_btn.setToolTip(t("清空勾选"))
+        self.clear_btn.setAccessibleName(t("清空勾选"))
         self.show_uploaded_btn.hide()
         self.select_btn.hide()
         self.clear_btn.hide()
         self.tree = TreeWidget(self)
-        self.tree.setHeaderLabels(["漫画 / 章节", "格式", "状态"])
+        self.tree.setHeaderLabels([t("漫画 / 章节"), t("格式"), t("状态")])
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tree.setDragEnabled(False)
@@ -73,19 +82,27 @@ class WebdavLibraryTree(QWidget):
         layout.addWidget(self.tree, 1)
 
     def set_snapshot(self, snapshot, mode):
-        self.tree.setHeaderLabels(["本子 / 章节" if mode == MODE_DOUJIN else "漫画 / 章节", "格式", "状态"])
+        values = map_snapshot(snapshot, mode) if snapshot is not None else ()
+        self.set_entries(values, mode)
+
+    def set_entries(self, values, mode, fs_token=None):
+        """投影一批已解析条目。
+
+        `fs_token` 为数据版本令牌：同一令牌的重复投影复用上轮逐条 stat 结果（R-7），
+        传 None 表示每次都重做校验（一次性投影 / 测试场景）。
+        """
+        self.tree.setHeaderLabels([t("本子 / 章节") if mode == MODE_DOUJIN else t("漫画 / 章节"), t("格式"), t("状态")])
         current = self.tree.currentItem()
         current_key = current.data(0, Qt.ItemDataRole.UserRole) if current else None
         current_is_group = current is not None and current.parent() is None
         expanded = {key for key, item in self._groups.items() if item.isExpanded()}
         scroll = self.tree.verticalScrollBar().value()
         previous = self._checked
-        values = map_snapshot(snapshot, mode) if snapshot is not None else ()
         self.entries = {entry.local_path: entry for entry in values}
         self._checked = previous & {key for key, entry in self.entries.items() if entry.is_uploadable}
         self._statuses = {key: state for key, state in self._statuses.items() if key in self.entries}
         self._search_text = {key: f"{entry.book} {entry.ep} {key}".casefold() for key, entry in self.entries.items()}
-        self._apply_history(mode)
+        self._apply_history(mode, fs_token)
         self._sync_uploaded_filter()
         self._group_entries, self._group_leaves = {}, {}
         for entry in values:
@@ -117,10 +134,10 @@ class WebdavLibraryTree(QWidget):
         self.tree.verticalScrollBar().setValue(scroll)
         removed = len(previous - self._checked)
         if removed:
-            InfoBar.warning(title='', content=f"已移除 {removed} 项失效选择", position=InfoBarPosition.TOP,
+            notify.show("warning", title='', content=t("已移除 %s 项失效选择", removed), position=InfoBarPosition.TOP,
                             duration=4000, parent=self.window() or self)
 
-    def _apply_history(self, mode):
+    def _apply_history(self, mode, fs_token=None):
         """投影完成时的历史回填 + 冲突预演（R-H4/R-H5，纯本地 stat，零网络）。
 
         - 键 `(relative_path, mode)` 取 batch_id 最大的落地记录（限定 state='done' + 当前 mode）。
@@ -128,20 +145,29 @@ class WebdavLibraryTree(QWidget):
           cbz 且有记录时 size 不符 ⇒ LOCAL_MODIFIED；dir 只校验存在性。
         - 有条记录且无会话状态 ⇒ 恢复其终态（会话内在写优先，回填只补空缺）。
         - 读库失败 ⇒ history_failed 信号 + 按空降级（宿主可见告知），树与上传照常。
+        - 同一 `(fs_token, mode)` 复用上轮校验结果：切 tab / 切模式 / busy 抖动不重跑 stat（R-7）。
         """
         self._missing = set()
         self._uploaded_groups = set()
         if self.history is None or not self.entries:
+            self.conflicts_detected.emit(0, 0)
             return
+        cache_key = (fs_token, mode) if fs_token is not None else None
         keys = {(entry.relative_path, mode) for entry in self.entries.values()}
         try:
             records = self.history.latest_uploads(mode, keys)
         except (sqlite3.Error, OSError) as exc:
             # 读库失败必须可见（E-S1）：树内即示 InfoBar.error，信号交宿主落日志；历史按空降级。
             self.history_failed.emit(str(exc))
-            InfoBar.error(title='', content="上传历史读取失败，请查看日志", position=InfoBarPosition.TOP,
+            notify.show("error", title='', content=t("上传历史读取失败，请查看日志"), position=InfoBarPosition.TOP,
                           duration=8000, parent=self.window() or self)
+            self.conflicts_detected.emit(0, 0)
             return
+        # 逐条 stat 才是贵的部分：只缓存它。历史记录与 size_ok 判定随批次变化，必须每次重算。
+        reuse = (cache_key is not None and cache_key == self._fs_checked_key
+                 and self._fs_checked_keys == self.entries.keys())
+        if not reuse:
+            self._fs_checked_probe = {}
         missing, modified = [], []
         for key, entry in self.entries.items():
             record = records.get((entry.relative_path, mode))
@@ -149,13 +175,20 @@ class WebdavLibraryTree(QWidget):
                 # C′：筛选判定单位是父级（书）——任一话有记录，整本进「已上传」集合。
                 self._uploaded_groups.add(entry.group_key)
             batch = record.batch_id if record else 0
-            try:
-                exists = (Path(entry.local_path).is_file() if entry.kind == "cbz"
-                          else Path(entry.local_path).is_dir())
-                size_ok = (entry.kind != "cbz" or record is None or record.size is None
-                           or Path(entry.local_path).stat().st_size == record.size)
-            except OSError:
-                exists, size_ok = False, False  # stat 失败按缺失处理；推送时会给出权威错误
+            probe = self._fs_checked_probe.get(key)
+            if probe is None:
+                try:
+                    exists = (Path(entry.local_path).is_file() if entry.kind == "cbz"
+                              else Path(entry.local_path).is_dir())
+                    size = Path(entry.local_path).stat().st_size if (exists and entry.kind == "cbz") else None
+                except OSError:
+                    exists, size = False, None  # stat 失败按缺失处理；推送时会给出权威错误
+                probe = (exists, size)
+                if cache_key is not None:
+                    self._fs_checked_probe[key] = probe
+            exists, size = probe
+            size_ok = (entry.kind != "cbz" or record is None or record.size is None
+                       or not exists or size is None or size == record.size)
             if not exists:
                 self._statuses[key] = UploadState(UploadStatus.LOCAL_MISSING, batch=batch)
                 missing.append(key)
@@ -165,11 +198,13 @@ class WebdavLibraryTree(QWidget):
             elif record is not None and key not in self._statuses:
                 self._statuses[key] = UploadState(UploadStatus(record.result), batch=batch)
         self._missing = set(missing)
+        if cache_key is not None and not reuse:
+            self._fs_checked_key = cache_key
+            self._fs_checked_keys = self.entries.keys()
         if missing or modified:
-            InfoBar.warning(title='',
-                            content=(f"{len(missing)} 项本地文件已删除 · {len(modified)} 项本地已修改（与上传记录不符），"
-                                     "如为外部改动，可点右上角刷新重新扫描"),
-                            position=InfoBarPosition.TOP, duration=6000, parent=self.window() or self)
+            self.conflicts_detected.emit(len(missing), len(modified))
+        else:
+            self.conflicts_detected.emit(0, 0)
 
     def _sync_uploaded_filter(self):
         """「仅展示已上传」入口只由 SQL 落地记录决定：无记录即收起并复位开关（不是用户偏好项）。"""
@@ -192,11 +227,11 @@ class WebdavLibraryTree(QWidget):
             for key in self._group_entries[group_key]:
                 entry = self.entries[key]
                 state = self._statuses.get(key, UploadState(UploadStatus.PENDING))
-                item = QTreeWidgetItem([entry.title, "CBZ" if entry.kind == "cbz" else "目录",
+                item = QTreeWidgetItem([entry.title, "CBZ" if entry.kind == "cbz" else t("目录"),
                                         entry.error_text or state.text()])
                 item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
                 item.setData(0, Qt.ItemDataRole.UserRole, key)
-                item.setToolTip(2, state.reason or STATUS_TOOLTIP.get(state.status, ""))
+                item.setToolTip(2, state.reason or status_tooltip(state.status))
                 if entry.is_uploadable:
                     item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                     item.setCheckState(0, Qt.CheckState.Checked if key in self._checked else Qt.CheckState.Unchecked)
@@ -273,4 +308,4 @@ class WebdavLibraryTree(QWidget):
                 if item is None:
                     continue
                 item.setText(2, self.entries[key].error_text or state.text())
-                item.setToolTip(2, state.reason or STATUS_TOOLTIP.get(state.status, ""))
+                item.setToolTip(2, state.reason or status_tooltip(state.status))

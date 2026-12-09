@@ -7,7 +7,7 @@ from scrapy import Request
 from utils import conf, re, PresetHtmlEl
 from utils.processed_class import Url
 from utils.website.providers.ehentai import EHentaiKits as EK
-from assets import res
+from utils.i18n import t
 from .basecomicspider import BaseComicSpider3
 from ..items import ComicspiderItem
 
@@ -24,19 +24,22 @@ class EHentaiSpider(BaseComicSpider3):
         "DOWNLOAD_DELAY": 0.4,
         "CONCURRENT_REQUESTS": 16,
         "CONCURRENT_REQUESTS_PER_DOMAIN": 8,
-        "DOWNLOAD_TIMEOUT": 25,
+        "DOWNLOAD_TIMEOUT": 60,
         "RETRY_TIMES": 2,
     }
-    hath_image_download_timeout = 21
+    # 不得长于 DOWNLOAD_TIMEOUT,否则下载层先掐断,预算形同虚设。
+    hath_image_download_timeout = 60
     hath_image_download_timeout_fast = 15
     hath_image_retry_times = 0
+    # 每图主机不同,CONCURRENT_REQUESTS_PER_DOMAIN 不生效,图片并发需单独收口。
+    eh_image_concurrency = 4
     name = 'ehentai'
     num_of_row = 25
     domain = domain
     search_url_head = f'https://{domain}/?f_search='
     mappings = {
-        res.SPIDER.Completer.index_: f'https://{domain}',
-        res.SPIDER.Completer.popular: f'https://{domain}/popular'
+        t("首页"): f'https://{domain}',
+        t("热门"): f'https://{domain}/popular'
     }
     frame_book_format = ['title', 'book_pages', 'preview_url']  # , 'book_idx']
     turn_page_info = (r"page=\d+",)
@@ -44,7 +47,7 @@ class EHentaiSpider(BaseComicSpider3):
 
     @property
     def ua(self):
-        return {**EK.headers, "cookie": EK.to_str_(conf.cookies.get(self.name))}
+        return {**EK.headers, "cookie": EK.to_str_(EK.effective_cookies(conf.cookies.get(self.name)))}
 
     def preready(self):
         self._eh_view_ctx = {}
@@ -71,7 +74,7 @@ class EHentaiSpider(BaseComicSpider3):
         for x, book in enumerate(books):
             book.idx = x + 1
             frame_results[book.idx] = book
-        return self.say.frame_book_print(frame_results, extra=f"<br>{res.EHentai.JUMP_TIP}", url=response.url)
+        return self.say.frame_book_print(frame_results, extra=f"<br>{t('ehentai跳页情况特殊，没想好应用，暂时设限制取消`跳页`功能')}", url=response.url)
 
     def parse_section(self, response):
         self._emit_process('parse section')
@@ -136,19 +139,26 @@ class EHentaiSpider(BaseComicSpider3):
         url = response.xpath('//img[@id="img"]/@src').get() or ""
         page = response.meta.get('page')
         book = response.meta.get('book')
+        nl_match = re.search(r"return nl\('([^']*)'\)", response.text)
+        self._eh_view_ctx[(book.u_md5, str(page))] = {
+            'view_url': response.url.split('?', 1)[0],
+            'nl': nl_match.group(1) if nl_match else None,
+        }
+        item = ComicspiderItem()
+        item.update(**book.get_group_infos())
+        item['page'] = str(page)
+        if self.job_context:
+            self.job_context.total += 1
+        self.total += 1
         if url.endswith('509.gif'):
-            self.log(f'[509] https://ehgt.org/g/509.gif: [page-{page}] of [{book.name}]', level=30)
-        else:
-            nl_match = re.search(r"return nl\('([^']*)'\)", response.text)
-            self._eh_view_ctx[(book.u_md5, str(page))] = {
-                'view_url': response.url.split('?', 1)[0],
-                'nl': nl_match.group(1) if nl_match else None,
-            }
-            item = ComicspiderItem()
-            item.update(**book.get_group_infos())
-            item['page'] = str(page)
-            item['image_urls'] = [url]
-            if self.job_context:
-                self.job_context.total += 1
-            self.total += 1
+            # 带宽超限占位图不是图片:该页照旧计入 total,image_urls 留空即不产请求,
+            # 于是 processed < total,缺口交给补漏页/自动回收。
+            self.logger.warning(
+                '[eh] view page served 509 placeholder, page counted as gap | page=%s | book=%s | url=%s',
+                page, book.name, response.url,
+            )
+            item['image_urls'] = []
             yield item
+            return
+        item['image_urls'] = [url]
+        yield item

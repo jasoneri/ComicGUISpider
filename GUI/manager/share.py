@@ -1,11 +1,14 @@
 from __future__ import annotations
 
-import typing as t
+import typing
 from copy import deepcopy
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, QObject, Signal
-from qfluentwidgets import InfoBar, InfoBarPosition
+from qfluentwidgets import InfoBarPosition
+
+from utils.i18n import t
+from GUI.core import notify
 
 from GUI.manager.async_task import AsyncTaskManager
 from utils import conf
@@ -107,7 +110,7 @@ class Shares(QObject):
             self.site = ""
         self.changed.emit()
 
-    def total_pages(self, books: t.Iterable[BookInfo] | None = None) -> int:
+    def total_pages(self, books: typing.Iterable[BookInfo] | None = None) -> int:
         total = 0
         for book in self._items if books is None else books:
             total += int(getattr(book, "pages", 0) or 0)
@@ -151,8 +154,8 @@ class Shares(QObject):
             success_callback=self._on_upload_success,
             error_callback=self._on_upload_error,
             tooltip_title="discord share",
-            tooltip_content="准备上传",
-            success_message="分享上传完成",
+            tooltip_content=t("准备上传"),
+            success_message=t("分享上传完成"),
             task_id="discord_share_upload",
             show_success_info=False,
             books_snapshot=upload_books,
@@ -164,10 +167,10 @@ class Shares(QObject):
 
     async def _upload_impl(self, books_snapshot: list[BookInfo], *, progress_callback=None):
         if progress_callback is not None:
-            progress_callback("生成分享文件")
+            progress_callback(t("生成分享文件"))
         payload_bytes = serialize_books(books_snapshot)
         if progress_callback is not None:
-            progress_callback("生成封面")
+            progress_callback(t("生成封面"))
         covers: list[tuple[str, bytes]] = []
         book_names: list[str] = []
         uploaded_urls: list[str] = []
@@ -180,7 +183,7 @@ class Shares(QObject):
         if payload_size > _UPLOAD_SIZE_LIMIT_BYTES:
             raise DiscordSharePayloadTooLargeError(payload_size, limit_bytes=_UPLOAD_SIZE_LIMIT_BYTES)
         if progress_callback is not None:
-            progress_callback("上传到 Discord share")
+            progress_callback(t("上传到 Discord share"))
         api = DiscordShareAPI(self._current_api_url(), self._current_user_token())
         share_id = await api.upload_share(
             payload_bytes=payload_bytes,
@@ -198,9 +201,9 @@ class Shares(QObject):
 
     def _on_upload_success(self, result: ShareUploadResult):
         self._uploading = False
-        InfoBar.success(
-            title='', content=f"分享上传完成 {result.share_id}",
-            orient=Qt.Horizontal, isClosable=True,
+        content = f"{t('分享上传完成')} {result.share_id}" if result.share_id else t("分享上传完成")
+        notify.show(
+            "success", title='', content=content,
             position=InfoBarPosition.BOTTOM, duration=3000, parent=self.gui,
         )
         self.upload_finished.emit(result)
@@ -214,8 +217,8 @@ class Shares(QObject):
             self._download_impl,
             success_callback=self._on_download_success,
             tooltip_title="discord share",
-            tooltip_content="下载分享内容",
-            success_message="分享已载入预览",
+            tooltip_content=t("下载分享内容"),
+            success_message=t("分享已载入预览"),
             task_id=f"discord_share_download_{share_id}",
             show_success_info=False,
             share_id=share_id,
@@ -223,11 +226,11 @@ class Shares(QObject):
 
     async def _download_impl(self, share_id: str, *, progress_callback=None):
         if progress_callback is not None:
-            progress_callback("下载分享文件")
+            progress_callback(t("下载分享文件"))
         api = DiscordShareAPI(self._current_api_url(), self._current_user_token())
         payload = await api.download_share(share_id)
         if progress_callback is not None:
-            progress_callback("解析分享内容")
+            progress_callback(t("解析分享内容"))
         return deserialize_books(payload)
 
     def _on_download_success(self, books: list[BookInfo]):

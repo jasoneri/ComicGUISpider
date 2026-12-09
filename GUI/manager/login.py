@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from PySide6.QtCore import QObject, QRect, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication
 
+from utils.i18n import t
 from GUI.core.anim import PopupAnimator
 from GUI.core.font import font_color
 from utils import conf
@@ -97,7 +98,7 @@ class LoginManager(QObject):
         self.release_session()
         self._gui.say(
             font_color(
-                f"已保存 {provider_name} cookies ({cookie_count} 个)到配置",
+                t("已保存 %s cookies (%s 个)到配置", provider_name, cookie_count),
                 cls="theme-highlight",
             ),
             ignore_http=True,
@@ -158,6 +159,6 @@ class LoginManager(QObject):
         if generation != self._probe_generation:
             return
         self._gui.say(
-            font_color(f"{label} 登录态已失效，点击登录按钮重新登录", cls="theme-warning"),
+            font_color(t("%s 登录态已失效，点击登录按钮重新登录", label), cls="theme-warning"),
             ignore_http=True,
         )
