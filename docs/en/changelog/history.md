@@ -1,29 +1,39 @@
 # 🕑 Changelog
 
-## `v2.13.1`
+## `v2.14.0-beta`
 
 ### 🎁 Features
 
-+ ✨ Renamed `rvTool` to `recordTool` and reworked its bottom bar with a filter input box (right-click menu shows input history), plus a bottom-right "Send to Search" dropdown that can extract author / scanlation group / series names (best-effort accuracy; edit in the search box as needed)
-+ Redesigned the Tool Workspace window, consolidating Aggregate Search and other tools into one place, with compatibility updates for `hitomiTool` and others
-+ Added WebDAV support managed through the Tool Workspace panel and bound to the configured save directory
-+ Replaced `kemono` across the board with `pawchive`
-+ 🌐 Added support for `mangadex` (partial)
++ Built-in interactive spotlight guided tours across all four windows (Main Window / Preview Browser / Tool Workspace & Subscriptions / Settings Panel)
+  + Added a read-only shortcut cheatsheet modal (triggered by `?` / `Ctrl+/`)
++ Cached the first successful pre-check result per site within each 6-hour window (`0, 6, 12, 18`), skipping redundant pre-checks within the same window (cached independently per site)
+  + Config snapshot changes or the button next to Dark Mode can `clear cached state immediately` (shown only when cached state exists)
++ Added unified search autocomplete suggestions (with site syntax hints) and 2-row preset pills that open on a normal click
++ Added a site latency button after selecting a site (with warm-sampled calibrated thresholds and a `Proxy On/Off` state toggle)
++ Upgraded the Settings panel with auto-save, Bento spring switches, clip-reveal expand animations, dedicated Cookie management flyouts, and unified bottom-right toast notifications across all windows
++ Enhanced the Preview window with episode gap indicators:
+  + Card right-click submenu extracts author / scanlation group / series name and adds them directly to presets
+  + Hot-toggleable floating control bar at bottom-right (dedup / UUID and quick actions)
++ Renamed `rvTool` to `recordTool` and reworked its bottom bar with a filter input box (right-click shows input history)
+  + Bottom-right "Send to Search" dropdown extracts author / scanlation group / series names (best-effort accuracy; adjust in the search box as needed); added batch editing to Subscription management
++ Added Simplified/Traditional Chinese-aware live filtering and offline local covers to Aggregate Search (AGS)
++ `hitomiTool` now remembers selected tags after sending and adds tag marks; WebDAV panel gains fast-loading, OpenList path support, and status badges
++ Added a persistent title remap rules dialog to Tool Workspace → `addons`, along with cross-platform `uv`-managed installation and launch for the standalone `ACGGR` (`acggr-py`) project
++ Integrated a unified in-app updater and streamlined the update dialog flow; added account status, task repair, and diagnostics tools to `CGS Server` / MCP
++ Upgraded the download pipeline with a dedicated post-processing queue and request backoff retries
++ Added full English bilingual documentation and updated site status monitor charts on the docs site
 
 ### 🐞 Fix/Upd
 
-+ ✨ Cached the first "success" check result per site within each 6-hour window (`0, 6, 12, 18`), so re-selecting site A within the same window skips pre-checks (cached independently per site); config snapshot changes or the button next to Dark Mode can `clear cached state immediately` (button only appears when cached site state exists)
-+ ✨ `hitomiTool` now remembers selected tags after sending and restores the previous selection on re-entry
-+ ✨ Improved HDD cold-read performance; placing the app runtime on an SSD noticeably reduces startup latency
-+ ⚠️ Moved the `scriptWin` (`danbooru` / ~~`kemono`~~ `pawchive`) entry to the second tile in Tool Workspace → `addons`, and removed index `7` from the site selector. `scriptWin` will be spun off into a standalone project, and this prepares for that transition
-+ Improved publish-page domain management
-+ Improved `ehentai` downloads with automatic failover when an image CDN node fails
-+ `wnacg` search now ignores anthology collections
-+ Fixed multiple tag failures in `hitomi`, and table columns can now be sorted descending by count
-+ Reduced jitter when closing `danbooru` items with middle-click
-+ Restored the Main Window right-click `Add to Presets` action
-+ Fixed the `Index` preset across sites
-+ Fixed several runtime certificate issues from the 21st; Qt WebEngine itself still awaits an upstream update in a future release
++ ⚠️ Officially removed the built-in `scriptWin` module (`danbooru` / `pawchive` / `cbg`); its functionality now lives in the standalone `ACGGR` project, managed and launched from the Tool Workspace → `addons` card
++ Upgraded `PySide6` to `6.12.1`, resolving the Qt WebEngine runtime certificate issue left over from the previous release, and improved browser profile reuse and clean shutdown release
++ Improved cold-start speed and HDD cold-read performance (Tool Workspace lazy-loading, WebEngine pre-read warmup, main window geometry persistence); running from an SSD noticeably reduces startup latency
++ Fixed compatibility issues across 7+ site providers (`comicabc`, `ehentai`, `jcomic`, `jestful`, `kaobei`, `mangadex`, `mh1234`), and fixed `ehentai` H@H / 509 errors
++ Updated `wnacg` and `JM` publish pages, dropped dead legacy domains, and auto-retired stale cached publish URLs on upgrade
++ Hardened runtime stability and security: added startup permission/writability detection for sandboxed/low-integrity Windows environments, atomic config writes, unified log redaction, SQLite WAL fallback and read-only query hardening, subscription path containment checks, and `.cgsRule.json` lifecycle fixes
++ Adapted to Scrapy 2.17 async behavior with task auto-repair, graceful single-page failure degradation (preserving failure notices), and 429 / 5xx-only retries in asset scrapers
++ Fixed dark/light theme switching regressions, empty-page episode guards in preview, vertical squeeze in stacked page-jump controls, `SpinBox` compatibility, and modal scrim flicker
++ Upgraded to a Qt-native `QTranslator` multi-language architecture (`zh_CN` / `en_US`): switching languages shows a target-language countdown ring before auto-restarting, and the splash guide renders localized text dynamically
 
 ::: tip Alternative Update Method
 Windows portable package (`.exe`): download the [matching version tag zip](https://github.com/jasoneri/ComicGUISpider/tags)  
@@ -34,6 +44,23 @@ macOS / terminal `uv`: download `{tag}.zip` as above, extract it, and run `uv ru
 ---
 
 > [!Info] The historical records below omit routine bug-fix entries unless they provide useful guidance.
+
+::: details v2.13.0
+
++ Redesigned the Tool Workspace window, consolidating Aggregate Search and other tools into one place, with compatibility updates for `hitomiTool` and others
++ Added WebDAV support managed through the Tool Workspace panel and bound to the configured save directory
++ Replaced `kemono` across the board with `pawchive`
++ 🌐 Added support for `mangadex` (partial)
++ ⚠️ Moved the `scriptWin` (`danbooru` / ~~`kemono`~~ `pawchive`) entry to the second tile in Tool Workspace → `addons`, and removed index `7` from the site selector. `scriptWin` will be spun off into a standalone project, and this prepares for that transition
++ Improved publish-page domain management
++ Improved `ehentai` downloads with automatic failover when an image CDN node fails
++ `wnacg` search now ignores anthology collections
++ Fixed multiple tag failures in `hitomi`, and table columns can now be sorted descending by count
++ Reduced jitter when closing `danbooru` items with middle-click
++ Restored the Main Window right-click `Add to Presets` action
++ Fixed the `Index` preset across sites
++ Fixed several runtime certificate issues from the 21st; Qt WebEngine itself still awaits an upstream update in a future release
+:::
 
 ::: details v2.12.1
 
