@@ -1,13 +1,149 @@
 import io
+import os
 import random
-from PySide6.QtCore import QSize
-from PySide6.QtGui import QIcon, QMovie, QPixmap
+import sys
+from pathlib import Path
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import (
+    QColor, QFont, QFontDatabase, QFontMetricsF, QIcon, QMovie, QPainter, QPainterPath, QPen, QPixmap
+)
 from qfluentwidgets import (
     ImageLabel, SplashScreen
 )
 from utils import ori_path, conf
+from utils.i18n import normalize_language, t
 
 cus_p = ori_path.joinpath(r"custom")
+
+_GUIDE_FONT_FAMILIES = (
+    "Microsoft YaHei",
+    "PingFang SC",
+    "Noto Sans CJK SC",
+    "Noto Sans CJK",
+    "Segoe UI",
+    "DejaVu Sans",
+    "Sans Serif",
+)
+_GUIDE_STROKE_RADIUS = 3.0
+_GUIDE_RENDER_SCALE = 2.0
+_GUIDE_SIDE_MARGIN = 12.0
+_GUIDE_MIN_PIXEL_SIZE = 14
+_GUIDE_FONT_CHECKED = False
+
+
+def _ensure_guide_font_loaded() -> None:
+    """Register an OS sans-serif font when Qt's platform plugin loads none (e.g. Windows offscreen)."""
+    global _GUIDE_FONT_CHECKED
+    if _GUIDE_FONT_CHECKED:
+        return
+    _GUIDE_FONT_CHECKED = True
+    if QFontDatabase.families():
+        return
+
+    if sys.platform == "win32":
+        fonts_dir = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+        candidates = (
+            fonts_dir / "msyhbd.ttc",
+            fonts_dir / "msyh.ttc",
+            fonts_dir / "segoeui.ttf",
+        )
+    elif sys.platform == "darwin":
+        candidates = (
+            Path("/System/Library/Fonts/PingFang.ttc"),
+            Path("/System/Library/Fonts/Hiragino Sans GB.ttc"),
+            Path("/System/Library/Fonts/Helvetica.ttc"),
+        )
+    else:
+        candidates = (
+            Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
+            Path("/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        )
+
+    for font_path in candidates:
+        if font_path.is_file() and QFontDatabase.addApplicationFont(str(font_path)) != -1:
+            return
+
+
+def _fit_guide_text_path(text: str, target_px: int, max_width: float) -> tuple[QPainterPath, QFont]:
+    """Build a bold glyph path sized to fit within ``max_width`` without clipping."""
+    font = QFont()
+    font.setFamilies(list(_GUIDE_FONT_FAMILIES))
+    font.setStyleHint(QFont.StyleHint.SansSerif)
+    font.setWeight(QFont.Weight.Bold)
+
+    path = QPainterPath()
+    for size in range(target_px, _GUIDE_MIN_PIXEL_SIZE - 1, -1):
+        font.setPixelSize(size)
+        path = QPainterPath()
+        path.addText(0.0, 0.0, font, text)
+        if path.boundingRect().width() <= max_width:
+            break
+    return path, font
+
+
+def _render_guide_pixmap(lang: str | None = None) -> QPixmap:
+    """Composite localized notice lines with 3px white stroke onto the text-free ``:/guide.png`` base."""
+    base = QPixmap(":/guide.png")
+    if base.isNull():
+        return base
+
+    _ensure_guide_font_loaded()
+    target_lang = normalize_language(conf.lang if lang is None else lang)
+    line1 = t("CGS 是一款免费开源软件", lang=target_lang)
+    line2 = t("仅作为测试编程交流学习之用，切勿用作商业用途", lang=target_lang)
+
+    w, h = base.width(), base.height()
+    scale = _GUIDE_RENDER_SCALE
+    canvas = QPixmap(int(round(w * scale)), int(round(h * scale)))
+    canvas.setDevicePixelRatio(scale)
+    canvas.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(canvas)
+    painter.setRenderHints(
+        QPainter.RenderHint.Antialiasing
+        | QPainter.RenderHint.TextAntialiasing
+        | QPainter.RenderHint.SmoothPixmapTransform
+    )
+    painter.drawPixmap(QRect(0, 0, w, h), base)
+
+    max_width = max(1.0, w - 2.0 * _GUIDE_SIDE_MARGIN)
+    stroke_pen = QPen(
+        QColor(255, 255, 255),
+        _GUIDE_STROKE_RADIUS * 2.0,
+        Qt.PenStyle.SolidLine,
+        Qt.PenCapStyle.RoundCap,
+        Qt.PenJoinStyle.RoundJoin,
+    )
+    fill_color = QColor(0, 0, 0)
+
+    for text, target_px, center_y in ((line1, 31, 390.0), (line2, 31, 431.0)):
+        if not text:
+            continue
+        path, font = _fit_guide_text_path(text, target_px, max_width)
+        br = path.boundingRect()
+        if br.isEmpty():
+            continue
+        fm = QFontMetricsF(font)
+        cap_h = fm.capHeight() if fm.capHeight() > 0 else br.height()
+        tx = (w - br.width()) / 2.0 - br.left()
+        ty = center_y + cap_h / 2.0
+        actual_bottom = ty + br.bottom() + _GUIDE_STROKE_RADIUS
+        if actual_bottom > h - 2.0:
+            ty -= actual_bottom - (h - 2.0)
+        path.translate(tx, ty)
+        painter.strokePath(path, stroke_pen)
+        painter.fillPath(path, fill_color)
+
+    painter.end()
+    return canvas
+
+
+def _default_guide_icon(lang: str | None = None) -> QIcon:
+    pixmap = _render_guide_pixmap(lang)
+    if not pixmap.isNull():
+        return QIcon(pixmap)
+    return QIcon(":/guide.png")
 
 
 class BgMgr:
@@ -109,7 +245,7 @@ class CustomSplashScreen(SplashScreen):
         if self.gui.bg_mgr.start_bg_f:
             ico = QIcon()
         else:
-            ico = QIcon(":/guide.png")
+            ico = _default_guide_icon()
 
         super(CustomSplashScreen, self).__init__(ico, parent, enableShadow)
         self.titleBar.minBtn.hide()
@@ -136,7 +272,9 @@ class CustomSplashScreen(SplashScreen):
             """将QPixmap缩放到指定尺寸"""
             if pixmap.isNull():
                 return pixmap
-            return pixmap.scaled(target_width, target_height, aspectRatioMode=1)
+            return pixmap.scaled(
+                target_width, target_height, Qt.AspectRatioMode.KeepAspectRatio
+            )
 
         self.iconWidget = ImageLabel(self)
         self.iconWidget.setScaledContents(True)

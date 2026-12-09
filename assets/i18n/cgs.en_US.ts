@@ -381,6 +381,11 @@ Click Rescan at top-right if changed externally</translation>
         <translation>&lt;font color="black"&gt; or &lt;/font&gt;&lt;a href="%s" &gt;&lt;b style="font-size:20px;"&gt;View in Browser&lt;/b&gt;&lt;/a&gt;</translation>
     </message>
     <message>
+        <location filename="../../GUI/uic/qfluent/components/splash_screen.py" line="93"/>
+        <source>CGS 是一款免费开源软件</source>
+        <translation>CGS is Free &amp; Open-Source Software</translation>
+    </message>
+    <message>
         <location filename="../../GUI/tools/domain.py" line="93"/>
         <source>CGS将在%s秒后重置当前搜索上下文以应用有效更改</source>
         <translation>CGS will reset the current search context in %s seconds to apply valid changes</translation>
@@ -851,6 +856,11 @@ Including fields:
         <location filename="../../GUI/manager/preview/__init__.py" line="434"/>
         <source>什么意思？唔……就是你搜的在放✈(飞机)&lt;br&gt;翻页的话就是这页之后没列表了，非翻页的话看看浏览器链接是否也没 / 重开换种姿势再搜</source>
         <translation>No results found. Possible causes:&lt;br&gt;1. Server blocking 2. End of results 3. Verify URL in browser</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/uic/qfluent/components/splash_screen.py" line="94"/>
+        <source>仅作为测试编程交流学习之用，切勿用作商业用途</source>
+        <translation>For Testing &amp; Learning Only — Non-Commercial Use</translation>
     </message>
     <message>
         <location filename="../../GUI/tools/webdav/selection.py" line="41"/>
