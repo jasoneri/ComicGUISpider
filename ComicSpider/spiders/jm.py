@@ -7,7 +7,7 @@ from utils.website import JmBookInfo, BookInfo, Episode
 from ComicSpider.items import ComicspiderItem
 from .basecomicspider import BaseComicSpider2, font_color, scrapy
 
-domain = "18comic-zzz.xyz"
+domain = "18comic.vip"
 
 
 class JmSpider(BaseComicSpider2):
