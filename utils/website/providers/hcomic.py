@@ -31,8 +31,18 @@ class _HComicContract:
     book_hea = headers
     uuid_regex = re.compile(r"[?&]id=(\d+)")
     book_url_regex = r"^https://h-comic\.com/comics/.+\?id=\d+"
-    payload_regex = re.compile(r"data:\s*\[null,\s*(\{.*?\})\s*],\s*form:", re.S)
-    object_key_regex = re.compile(r'([{\[,]\s*)([A-Za-z_]\w*)\s*:')  # JS object -> JSON
+    payload_start_regex = re.compile(r"\bdata\s*:\s*\[\s*null\s*,\s*(?=\{)")
+    # Match strings first so colons/brackets inside titles (`[HIGH:LAND]`, `[Re:...]`) stay untouched.
+    _jsobj_token_regex = re.compile(
+        r'("(?:\\.|[^"\\]+)*")'
+        r"|('(?:\\.|[^'\\]+)*')"
+        r"|([{\[,]\s*)([A-Za-z_$][\w$]*)\s*:"
+        r"|,\s*([}\]])"
+        r"|\b(?:undefined|void\s+0)\b",
+        re.S,
+    )
+    _str_escape_regex = re.compile(r'\\(.)|"')
+    _raw_json_decoder = json.JSONDecoder(strict=False)
 
 
 class HComicParser(_HComicContract):
@@ -48,15 +58,38 @@ class HComicParser(_HComicContract):
 
     @classmethod
     def _jsobj_to_dict(cls, js_obj_text):
-        json_ready = cls.object_key_regex.sub(r'\1"\2":', js_obj_text)
-        return json.loads(json_ready)
+        """Convert a SvelteKit JS object literal into a dict without mutating quoted strings."""
+        def _replace(m):
+            if m.group(1) is not None:
+                return cls._str_escape_regex.sub(
+                    lambda q: "'" if q.group(1) == "'" else q.group(0),
+                    m.group(1),
+                )
+            if m.group(2) is not None:
+                inner = cls._str_escape_regex.sub(
+                    lambda q: r'\"' if q.group(0) == '"' else ("'" if q.group(1) == "'" else q.group(0)),
+                    m.group(2)[1:-1],
+                )
+                return f'"{inner}"'
+            if m.group(4) is not None:
+                return f'{m.group(3)}"{m.group(4)}":'
+            if m.group(5) is not None:
+                return m.group(5)
+            return "null"
+
+        json_ready = cls._jsobj_token_regex.sub(_replace, js_obj_text)
+        obj, _ = cls._raw_json_decoder.raw_decode(json_ready.lstrip())
+        return obj
 
     @classmethod
     def _extract_payload_data(cls, resp_text):
-        m = cls.payload_regex.search(resp_text)
+        m = cls.payload_start_regex.search(resp_text)
         if not m:
             raise ValueError("h-comic payload not found")
-        payload_obj = cls._jsobj_to_dict(m.group(1))
+        start = m.end()
+        script_end = resp_text.find("</script>", start)
+        snippet = resp_text[start : script_end if script_end != -1 else None]
+        payload_obj = cls._jsobj_to_dict(snippet)
         if not isinstance(payload_obj, dict):
             raise ValueError("h-comic payload root is not an object")
         data = payload_obj.get("data")
@@ -118,11 +151,15 @@ class HComicParser(_HComicContract):
         return book
 
     @classmethod
-    def parse_search(cls, resp_text):
+    def _extract_payload_or_raise(cls, resp_text, *, context: str):
         try:
-            data = cls._extract_payload_data(resp_text)
+            return cls._extract_payload_data(resp_text)
         except (ValueError, json.JSONDecodeError, TypeError) as exc:
-            raise HComicParseError(f"h-comic 搜索页解析失败: {exc}") from exc
+            raise HComicParseError(f"{context}: {exc}") from exc
+
+    @classmethod
+    def parse_search(cls, resp_text):
+        data = cls._extract_payload_or_raise(resp_text, context="h-comic 搜索页解析失败")
         targets = data.get("comics")
         if not isinstance(targets, list):
             raise HComicParseError("h-comic 搜索页解析失败: `comics` 字段不是列表")
@@ -138,15 +175,18 @@ class HComicParser(_HComicContract):
 
     @classmethod
     def parse_book(cls, resp_text):
-        data = cls._extract_payload_data(resp_text)
+        data = cls._extract_payload_or_raise(resp_text, context="h-comic 详情页解析失败")
         comic = data.get("comic")
-        if not comic:
-            raise ValueError("h-comic comic payload missing")
-        return cls.parse_search_item(comic)
+        if not isinstance(comic, dict) or not comic:
+            raise HComicParseError("h-comic 详情页解析失败: `comic` 字段缺失")
+        try:
+            return cls.parse_search_item(comic)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HComicParseError(f"h-comic 详情页解析失败: {exc}") from exc
 
     @classmethod
     def parse_preview_books(cls, text):
-        data = cls._extract_payload_data(text)
+        data = cls._extract_payload_or_raise(text, context="h-comic 预览页解析失败")
         targets = data.get("comics")
         if not isinstance(targets, list):
             return []
@@ -183,7 +223,7 @@ class HComicReqer(_HComicContract, Req):
         owner = self._require_preview_owner()
         owner_type = type(owner)
         site_kw = self.preview_site_kwargs()
-        domain = site_kw.get("domain") or getattr(self, "domain", None) or owner_type.domain
+        domain = owner_type.domain
         spec = owner_type.build_basic_search_request(
             keyword,
             page=max(1, int(page or 1)),
