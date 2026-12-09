@@ -3,15 +3,19 @@
 </div><br>
 
 <div align="center">
+  <a href="https://cgs.101114105.xyz" target="_blank">
+    <img src="https://img-cgs.101114105.xyz/file/cgs/1796668108626_cgs-logo-anim-readme.webp" alt="gif">
+  </a><br>
+  
+  <a href="https://rv.101114105.xyz/contribute/feed">
+  <img src="https://img-cgs.101114105.xyz/file/cgs/1796670329869_deg.webp" alt="gif" height="180px"/></a>
   <a href="https://img-cgs.101114105.xyz/file/cgs/1777320602636_normal.webm" target="_blank">
-    <img src="https://img-cgs.101114105.xyz/file/cgs/1772889192994_fake-play.png" alt="logo" height="140">
+    <img src="https://img-cgs.101114105.xyz/file/cgs/1772889192994_fake-play.png" alt="logo" height="160">
   </a>
   <a href="https://img-cgs.101114105.xyz/file/rv/1783171021752_app.webm" target="_blank">
-    <img src="https://img-cgs.101114105.xyz/file/rv/1783000491990_app_cover.png" alt="logo" height="160">
+    <img src="https://img-cgs.101114105.xyz/file/rv/1783000491990_app_cover.png" alt="logo" height="180">
   </a>
-  <a href="https://cgs.101114105.xyz" target="_blank">
-    <img src="https://img-cgs.101114105.xyz/file/cgs/1779095744969_cgs-logo.png" alt="logo" height="160">
-  </a>
+  
 <br clear="center">
    &emsp;
   <img src="https://img.shields.io/github/license/jasoneri/ComicGUISpider" alt="tag">
@@ -19,7 +23,8 @@
   <img src="https://img.shields.io/badge/-%3E3.12-brightgreen.svg?logo=python" alt="tag">
   <a href="https://github.com/jasoneri/ComicGUISpider/releases" target="_blank">
     <img src="https://img.shields.io/github/downloads/jasoneri/ComicGUISpider/total?style=social&logo=github" alt="tag">
-  </a>&nbsp; &emsp; 
+  </a>
+  <br>
   <a href="https://cgs.101114105.xyz">🏠主页</a> | 
   <a href="https://cgs.101114105.xyz/deploy/quick-start">🚀快速上手</a> | 
   <a href="https://cgs.101114105.xyz/faq">❓常见问题</a> | 
@@ -31,10 +36,11 @@
 
 ## ✨功能特性
 
+- 已内置超详细引导，看不懂请告诉喵C改进的地方
 - 多种使用方式，多开同时操作不同网站，各站点特有功能，任务面板等
 - 无感翻页提交，已下载记录等提示
 - 预设，去重，加标识符等各种自定义配置
-- v2.13.1 起 [ScriptTool](https://cgs.101114105.xyz/script/) 切离为 单独项目 [ACGGR](https://github.com/jasoneri/ACGGR)
+- v2.14.0 起 [ScriptTool](https://cgs.101114105.xyz/script/) (danbooru,pawchive等)切离为 单独项目 [ACGGR](https://github.com/jasoneri/ACGGR/tree/pyapp) &nbsp;&nbsp; <a href="https://github.com/jasoneri/ACGGR/tree/pyapp" target="_blank"><img src="https://img-cgs.101114105.xyz/file/acggr/1796713165392_cgs-showoff.svg" alt="ACGGR" height="56" align="absmiddle"></a>
 
 **更多移步查阅 [🎸功能文档](https://cgs.101114105.xyz/feat/)**
 
@@ -48,7 +54,6 @@
 | [绅士漫画(wnacg)](https://www.wnacg.com/) | :cn: |
 | [ExHentai](https://exhentai.org/) | 🌏 | 代理 |
 | [Hitomi](https://hitomi.la/) | 🌏 | |
-| Script | 🌏 | v2.13.1 起切离为 单独项目 [ACGGR](https://github.com/jasoneri/ACGGR) |
 | [HComic](https://h-comic.com/) | 🌏 | 代理 |
 | [Nhentai](https://nhentai.net/) | 🌏 | 代理 |
 | [jestful](https://jestful.net/) | 🌏 | 表漫/生肉 |

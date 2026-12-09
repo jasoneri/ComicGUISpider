@@ -1,6 +1,6 @@
 # 🕑 Changelog
 
-## `v2.14.0-beta`
+## `v2.14.0-beta.2`
 
 ### 🎁 Features
 
