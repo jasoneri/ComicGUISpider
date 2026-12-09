@@ -24,6 +24,7 @@ class _JmContract:
     domain = "18comic.vip"  # REMARK(CGS001): Keep a static fallback domain so GUI/runtime can bind before jm_domain.txt is rebuilt.
     forever_url = "https://jm-uu.cc/3YeBdF"
     publish_urls = ("https://jmcomicvv.site", "https://jmcomicne.net")
+    retired_publish_hosts = ("jmcomicws.cc",)
     status_forever = True
     status_publish = True
     cookies_field = COOKIES_SUPPORT[name]

@@ -25,6 +25,7 @@ class _WnacgContract:
     publish_domain = "wnacglink.com"
     publish_domain_old = ["wnacglink.net"]
     publish_urls = (f"https://{publish_domain}", *(f"https://{d}" for d in publish_domain_old))
+    retired_publish_hosts = ("wnacg01.link", "wnacg.date", "wn01.link")
     status_publish = True
     publish_headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:147.0) Gecko/20100101 Firefox/147.0",

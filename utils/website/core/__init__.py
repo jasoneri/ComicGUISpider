@@ -7,7 +7,7 @@ import copy
 from datetime import datetime, timedelta
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from urllib.parse import quote, urlparse, urlunparse
+from urllib.parse import quote, urlparse, urlsplit, urlunparse
 
 import httpx
 import asyncio
@@ -671,6 +671,7 @@ class DomainUtils(Utils):
     domain = None
     forever_url = ""
     publish_urls: tuple[str, ...] = ()
+    retired_publish_hosts: tuple[str, ...] = ()
     status_forever = True
     status_publish = True
     publish_headers = {}
@@ -679,10 +680,42 @@ class DomainUtils(Utils):
     publish_race_timeout = 20.0
 
     @classmethod
+    def _is_retired_publish_url(cls, url: str) -> bool:
+        if not url or not cls.retired_publish_hosts:
+            return False
+        try:
+            raw_host = urlsplit(str(url).strip()).hostname
+        except ValueError:
+            return False
+        host = (raw_host or "").casefold().rstrip(".")
+        if not host:
+            return False
+        return any(
+            host == retired or host.endswith(f".{retired}")
+            for raw_retired in cls.retired_publish_hosts
+            if (retired := str(raw_retired or "").casefold().strip("."))
+        )
+
+    @classmethod
+    def resolve_user_publish_url(cls, *, clear_retired: bool = True) -> str:
+        saved = str(cgs_cfg.publish.get_url(cls.name) or "").strip()
+        if not saved:
+            return ""
+        if cls._is_retired_publish_url(saved):
+            if clear_retired:
+                try:
+                    cgs_cfg.publish.set_url(cls.name, "")
+                except OSError:
+                    # Read-only or sandboxed config storage must not block self-healing fallback.
+                    pass
+            return ""
+        return saved
+
+    @classmethod
     def candidate_publish_urls(cls) -> tuple[str, ...]:
         """发布页候选：用户设置 > 远端清单（预留）> 静态默认，保序去重的一维序列。"""
         return tuple(dict.fromkeys(filter(None, (
-            cgs_cfg.publish.get_url(cls.name), *cls._peek_remote_publish_urls(), *cls.publish_urls,
+            cls.resolve_user_publish_url(), *cls._peek_remote_publish_urls(), *cls.publish_urls,
         ))))
 
     @classmethod

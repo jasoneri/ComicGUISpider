@@ -1403,8 +1403,8 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         provider_cls = gui_site_runtime.provider_cls
         publish_candidates = provider_cls.candidate_publish_urls()
         static_first = publish_candidates[0] if publish_candidates else ""
-        # 发布页地址写入输入框：用户设置优先，回退静态候选首位。
-        publish_addr = cgs_cfg.publish.get_url(gui_site_runtime.name) or static_first
+        # 发布页地址写入输入框：用户设置优先（自愈已退役旧址），回退静态候选首位。
+        publish_addr = provider_cls.resolve_user_publish_url() or static_first
         self.tf = TmpFormatHtml.created_temp_html(
             "publish",
             bs_theme=bs_theme(),
