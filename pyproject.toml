@@ -1,6 +1,6 @@
 [project]
 name = "ComicGUISpider"
-version = "2.13.0"
+version = "2.14.0-beta"
 description = "GUI Comic Downloader"
 readme = "README.md"
 requires-python = ">=3.12"
