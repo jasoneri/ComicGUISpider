@@ -9,8 +9,9 @@ from urllib.parse import urlparse
 
 import yaml
 from PySide6 import QtCore, QtWidgets
-from PySide6.QtWidgets import QSizePolicy, QFileDialog, QCompleter
+from PySide6.QtWidgets import QApplication, QSizePolicy, QFileDialog, QCompleter
 from PySide6.QtCore import QRect, QStringListModel
+from shiboken6 import isValid
 from qframelesswindow import FramelessDialog
 from qfluentwidgets import (
     Action, FluentIcon as FIF, PushButton, PrimaryPushButton, PrimarySplitPushButton,
@@ -24,7 +25,8 @@ from variables import SPIDERS, SPIDERS_LABELS, COOKIES_PLACEHOLDER, COOKIES_SUPP
 from utils import conf, convert_punctuation as cp, exc_p, curr_os, ori_path
 from utils.config.rule import CgsRuleMgr
 from utils.env_probe import probe_dir_writable
-from utils.i18n import t
+from utils.i18n import compile_qm_async, get_language, normalize_language, t
+from utils import restart as restart_utils
 from GUI.thread import ProjUpdateThread
 from GUI.uic.conf_dia import Ui_Dialog as Ui_ConfDialog
 from GUI.manager import Updater
@@ -188,6 +190,10 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self._dirty_fields: set[str] = set()
         self._last_invalid_signature: tuple[str, ...] | None = None
         self._autosave_toast = None
+        self._running_lang = normalize_language(get_language())
+        self._language_restart_timer = None
+        self._language_restart_bar = None
+        self._language_compile_thread = None
         self._site_choice_tip = None
         self._tour_overlay = None
         self.puThread = None
@@ -424,16 +430,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.pypiSourceBox.currentIndexChanged.connect(self._on_discrete_changed)
         self.concurr_numEdit.valueChanged.connect(self._on_discrete_changed)
         self.clip_read_numEdit.valueChanged.connect(self._on_discrete_changed)
-        def _on_lang_changed(idx: int):
-            if self._hydrating or idx < 0:
-                return
-            new_lang = self.langBox.itemData(idx)
-            changed = new_lang != conf.lang
-            if self._auto_save_immediate(announce_autosave=not changed) and changed:
-                self._present_autosave_toast(
-                    t("⚠️ui语言设置已自动保存，重启程序后生效"), level="success", duration_ms=4000,
-                )
-        self.langBox.currentIndexChanged.connect(_on_lang_changed)
+        self.langBox.currentIndexChanged.connect(self._on_lang_changed)
         def _on_dled_handle_changed(idx: int):
             if self._hydrating or idx < 0:
                 return
@@ -662,14 +659,134 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         return handled, result
 
     def closeEvent(self, event):
+        self._retire_language_countdown()
         self.flush_auto_save(notify_invalid=True)
         super().closeEvent(event)
 
     def hideEvent(self, event):
         if self._tour_overlay is not None and self._tour_overlay.is_running:
             self._tour_overlay.dismiss()
+        self._retire_language_countdown()
         self.flush_auto_save(notify_invalid=True)
         super().hideEvent(event)
+
+    def done(self, result):
+        self._retire_language_countdown()
+        super().done(result)
+
+    def _dismiss_autosave_toast(self) -> None:
+        existing = self._autosave_toast
+        self._autosave_toast = None
+        if notify.is_toast_live(existing):
+            existing.hide()
+            existing.close()
+
+    def _on_lang_changed(self, idx: int) -> None:
+        if self._hydrating or idx < 0:
+            return
+        raw_lang = self.langBox.itemData(idx)
+        if not raw_lang:
+            return
+        new_lang = normalize_language(str(raw_lang))
+        if not self._auto_save_immediate(announce_autosave=False):
+            return
+        if new_lang == self._running_lang:
+            self._retire_language_countdown()
+            self._present_autosave_toast(t("已自动保存"), level="success")
+            return
+        self._retire_language_countdown()
+        self._dismiss_autosave_toast()
+        bar = notify.show_bottom_right_toast(
+            self,
+            t("即将进行重启", lang=new_lang),
+            level="warning",
+            duration=-1,
+            is_closable=True,
+        )
+        ring = notify.ToastCountdownRing(bar)
+        ring.start(notify.RESTART_DELAY_MS)
+        self._start_language_countdown(bar, ring, new_lang)
+
+    def _start_language_countdown(self, bar, ring, new_lang: str) -> None:
+        """Relaunch CGS in ``new_lang`` when the countdown finishes; closing the toast cancels."""
+        self._retire_language_countdown()
+
+        compile_thread = compile_qm_async(new_lang)
+        self._language_compile_thread = compile_thread
+
+        cancelled = {"v": False}
+        timer = QtCore.QTimer(self)
+        timer.setInterval(notify.RESTART_DELAY_MS)
+        timer.setSingleShot(True)
+
+        def _fire():
+            if isValid(timer):
+                timer.stop()
+            ring.stop()
+            if self._language_restart_timer is timer:
+                self._language_restart_timer = None
+            if cancelled["v"]:
+                return
+            if compile_thread is not None and compile_thread.is_alive():
+                compile_thread.join(timeout=3.0)
+            try:
+                restart_utils.spawn_replacement()
+            except OSError:
+                if self._language_restart_bar is bar:
+                    self._language_restart_bar = None
+                if isValid(bar):
+                    bar.hide()
+                    bar.close()
+                err_toast = notify.show_bottom_right_toast(
+                    self,
+                    t("自动重启失败，请手动关闭并重新打开 CGS 以应用语言", lang=new_lang),
+                    level="error",
+                    duration=-1,
+                    is_closable=True,
+                )
+                self._autosave_toast = err_toast
+                err_toast.closedSignal.connect(
+                    lambda: setattr(self, "_autosave_toast", None)
+                    if self._autosave_toast is err_toast else None
+                )
+                return
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+
+        def _cancel():
+            cancelled["v"] = True
+            if isValid(timer):
+                timer.stop()
+            ring.stop()
+            if self._language_restart_timer is timer:
+                self._language_restart_timer = None
+            if self._language_restart_bar is bar:
+                self._language_restart_bar = None
+
+        bar.closedSignal.connect(_cancel)
+        bar.destroyed.connect(lambda _obj=None, _bar=bar: self._forget_language_bar(_bar))
+        self._language_restart_timer = timer
+        self._language_restart_bar = bar
+        timer.timeout.connect(_fire)
+        timer.start()
+
+    def _retire_language_countdown(self) -> None:
+        """Cancel any pending language restart countdown and close its toast safely."""
+        timer = self._language_restart_timer
+        bar = self._language_restart_bar
+        self._language_restart_timer = None
+        self._language_restart_bar = None
+        if timer is not None and isValid(timer):
+            timer.stop()
+        if bar is not None and isValid(bar):
+            bar.hide()
+            bar.close()
+
+    def _forget_language_bar(self, bar) -> None:
+        """Drop handle to ``bar`` once Qt deletes it."""
+        if self._language_restart_bar is bar:
+            self._language_restart_bar = None
 
     def _on_sv_path_changed(self, folder: str):
         if self._hydrating:

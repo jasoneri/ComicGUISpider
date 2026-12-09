@@ -12,9 +12,9 @@ import time
 from typing import Optional
 import weakref
 
-from qfluentwidgets import FluentIcon, HyperlinkButton, InfoBar, InfoBarIcon, InfoBarPosition
+from qfluentwidgets import FluentIcon, HyperlinkButton, InfoBar, InfoBarIcon, InfoBarPosition, ProgressRing
 from qfluentwidgets.components.widgets.info_bar import InfoBarManager
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt, QTimer, QVariantAnimation
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import isValid
 
@@ -23,6 +23,7 @@ _MAX_VISIBLE_PER_KIND = 2
 SLIDE_OUT_DISTANCE = 220
 SLIDE_OUT_MS = 180
 AUTOSAVE_TOAST_MS = 1600
+RESTART_DELAY_MS = 2500
 
 # (position, duration, icon) 按级别默认值；调用点显式实参原样透传（AC6）。
 _LEVEL_DEFAULTS = {
@@ -284,6 +285,41 @@ def is_toast_live(info_bar) -> bool:
     )
 
 
+def realign_bottom_right_toast(info_bar: InfoBar) -> None:
+    """Recompute toast size and anchor it flush inside its parent's right/bottom edges."""
+    if not isValid(info_bar) or getattr(info_bar, "_cgs_leaving", False):
+        return
+    if getattr(info_bar, "textLayout", None) is not None:
+        info_bar.textLayout.invalidate()
+        info_bar.textLayout.activate()
+    if info_bar.layout() is not None:
+        info_bar.layout().invalidate()
+        info_bar.layout().activate()
+    info_bar.adjustSize()
+
+    parent = info_bar.parent()
+    if parent is None:
+        return
+    manager = InfoBarManager.make(InfoBarPosition.BOTTOM_RIGHT)
+    bars = manager.infoBars.get(parent)
+    if bars is not None and info_bar in bars:
+        target_pos = manager._pos(info_bar)
+    else:
+        target_pos = QPoint(
+            parent.width() - info_bar.width() - manager.margin,
+            parent.height() - info_bar.height() - manager.margin,
+        )
+    slide_ani = info_bar.property("slideAni")
+    if isinstance(slide_ani, QPropertyAnimation) and slide_ani.state() == QPropertyAnimation.Running:
+        start_val = slide_ani.startValue()
+        if isinstance(start_val, QPoint):
+            slide_ani.setStartValue(QPoint(target_pos.x(), start_val.y()))
+        slide_ani.setEndValue(target_pos)
+        info_bar.move(target_pos.x(), info_bar.pos().y())
+    else:
+        info_bar.move(target_pos)
+
+
 def refresh_bottom_right_toast(
     info_bar: InfoBar,
     content: str,
@@ -307,28 +343,7 @@ def refresh_bottom_right_toast(
             style.polish(info_bar)
         info_bar.closeButton.setVisible(level == "error")
         info_bar.update()
-    info_bar.adjustSize()
-
-    parent = info_bar.parent()
-    if parent is not None:
-        manager = InfoBarManager.make(InfoBarPosition.BOTTOM_RIGHT)
-        bars = manager.infoBars.get(parent)
-        if bars is not None and info_bar in bars:
-            target_pos = manager._pos(info_bar)
-        else:
-            target_pos = QPoint(
-                parent.width() - info_bar.width() - manager.margin,
-                parent.height() - info_bar.height() - manager.margin,
-            )
-        slide_ani = info_bar.property("slideAni")
-        if isinstance(slide_ani, QPropertyAnimation) and slide_ani.state() == QPropertyAnimation.Running:
-            start_val = slide_ani.startValue()
-            if isinstance(start_val, QPoint):
-                slide_ani.setStartValue(QPoint(target_pos.x(), start_val.y()))
-            slide_ani.setEndValue(target_pos)
-            info_bar.move(target_pos.x(), info_bar.pos().y())
-        else:
-            info_bar.move(target_pos)
+    realign_bottom_right_toast(info_bar)
 
     if duration_ms >= 0:
         _arm_exit_timer(info_bar, duration_ms)
@@ -363,3 +378,79 @@ def show_bottom_right_toast(
     if duration >= 0:
         _arm_exit_timer(bar, duration)
     return bar
+
+
+class ToastCountdownRing(QWidget):
+    """Determinate ring that drains linearly over a toast countdown.
+
+    Inserted at index 0 of ``info_bar.textLayout`` and immediately re-aligns
+    bottom-right toasts so the widened InfoBar never clips past the parent edge.
+    """
+
+    SIZE = 22
+    STROKE_WIDTH = 3
+
+    def __init__(self, info_bar: InfoBar):
+        super().__init__(info_bar)
+        self._info_bar = info_bar
+        self.setFixedSize(self.SIZE, self.SIZE)
+        # ``useAni=False`` prevents qfluentwidgets' internal 150 ms smoothing
+        # animation from fighting our linear drain animation frame by frame.
+        self.ring = ProgressRing(self, useAni=False)
+        self.ring.setTextVisible(False)
+        self.ring.setRange(0, 100)
+        self.ring.setValue(100)
+        self.ring.setStrokeWidth(self.STROKE_WIDTH)
+        self.ring.setFixedSize(self.SIZE, self.SIZE)
+
+        info_bar.textLayout.insertWidget(0, self, 0, Qt.AlignVCenter)
+        # Child widgets inserted into an already-visible InfoBar start hidden
+        # until explicitly shown, so show before recalculating size & right edge.
+        self.ring.show()
+        self.show()
+        self._realigning = False
+        info_bar.installEventFilter(self)
+        realign_bottom_right_toast(info_bar)
+
+        self._ani = QVariantAnimation(self)
+        self._ani.setEasingCurve(QEasingCurve.Linear)
+        self._ani.valueChanged.connect(self._on_value_changed)
+
+    def eventFilter(self, obj, event):
+        if (
+            obj is self._info_bar
+            and event.type() == QEvent.Type.Resize
+            and not self._realigning
+            and not getattr(self._info_bar, "_cgs_leaving", False)
+        ):
+            self._realigning = True
+            try:
+                realign_bottom_right_toast(self._info_bar)
+            finally:
+                self._realigning = False
+        return super().eventFilter(obj, event)
+
+    def _on_value_changed(self, value) -> None:
+        if isValid(self.ring):
+            self.ring.setValue(int(value))
+
+    def start(self, duration_ms: int) -> None:
+        """Drain from 100 to 0 across ``duration_ms`` milliseconds of real time."""
+        total_ms = max(0, int(duration_ms))
+        self._ani.stop()
+        if total_ms <= 0:
+            self.ring.setValue(0)
+            return
+        self.ring.setValue(100)
+        self._ani.setDuration(total_ms)
+        self._ani.setStartValue(100.0)
+        self._ani.setEndValue(0.0)
+        self._ani.start()
+
+    def stop(self) -> None:
+        """Freeze the ring safely even if the parent toast was already deleted."""
+        try:
+            if isValid(self._ani):
+                self._ani.stop()
+        except RuntimeError:
+            pass

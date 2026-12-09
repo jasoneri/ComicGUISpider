@@ -599,11 +599,6 @@ Including fields:
         <translation>♻️ resetting current search context...</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="434"/>
-        <source>⚠️ui语言设置已自动保存，重启程序后生效</source>
-        <translation>⚠️UI language auto-saved; restart the app to take effect</translation>
-    </message>
-    <message>
         <location filename="../../GUI/tools/webdav/entries.py" line="43"/>
         <source>⚠️本地已修改</source>
         <translation>⚠️Modified locally</translation>
@@ -639,17 +634,17 @@ Including fields:
         <translation>[batch.%s] %s · Pushed %s · Skipped %s · Failed %s · %s</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="462"/>
+        <location filename="../../GUI/conf_dialog.py" line="458"/>
         <source>「去重模式」已自动保存，重置搜索后生效</source>
         <translation>Dedup mode auto-saved, takes effect after resetting search</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="463"/>
+        <location filename="../../GUI/conf_dialog.py" line="459"/>
         <source>「增加标识」已自动保存，重置搜索后生效</source>
         <translation>AddUuid auto-saved, takes effect after resetting search</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="464"/>
+        <location filename="../../GUI/conf_dialog.py" line="460"/>
         <source>「展示拷贝单行本」已自动保存，重置搜索后生效
 注意章节选择时的序号变化</source>
         <translation>Show tankobon auto-saved, takes effect after resetting search</translation>
@@ -864,7 +859,7 @@ Including fields:
         <translation>Uploaded Books Only</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="240"/>
+        <location filename="../../GUI/conf_dialog.py" line="245"/>
         <source>代理</source>
         <translation>Proxy</translation>
     </message>
@@ -918,7 +913,7 @@ Including fields:
         <translation>Artist: Demo Artist</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="320"/>
+        <location filename="../../GUI/conf_dialog.py" line="325"/>
         <source>使用手册</source>
         <translation>Doc</translation>
     </message>
@@ -1139,7 +1134,7 @@ Including fields:
         <translation>Clipboard db not found - check related guides</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="304"/>
+        <location filename="../../GUI/conf_dialog.py" line="309"/>
         <source>剪贴板db</source>
         <translation>ClipDB</translation>
     </message>
@@ -1185,7 +1180,7 @@ Including fields:
         <translation>Select books or episodes to upload</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="252"/>
+        <location filename="../../GUI/conf_dialog.py" line="257"/>
         <source>华为源</source>
         <translation>Huawei Mirror</translation>
     </message>
@@ -1198,6 +1193,11 @@ Including fields:
         <location filename="../../GUI/manager/tour.py" line="1839"/>
         <source>卡片右键菜单与加入预设</source>
         <translation>Card Context Menu &amp; Add to Presets</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/conf_dialog.py" line="700"/>
+        <source>即将进行重启</source>
+        <translation>Restarting CGS</translation>
     </message>
     <message>
         <location filename="../../GUI/tools/addons/interface.py" line="355"/>
@@ -1312,7 +1312,7 @@ Including fields:
         <translation>Background will copy [%s] items to clipboard</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="243"/>
+        <location filename="../../GUI/conf_dialog.py" line="248"/>
         <source>后处理</source>
         <translation>Post-processing</translation>
     </message>
@@ -1359,25 +1359,25 @@ Including fields:
         <translation>Home</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="326"/>
+        <location filename="../../GUI/conf_dialog.py" line="331"/>
         <location filename="../../GUI/manager/tour.py" line="1019"/>
         <source>回放指引 · 主界面</source>
         <translation>Replay Guide · Main</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="341"/>
+        <location filename="../../GUI/conf_dialog.py" line="346"/>
         <location filename="../../GUI/manager/tour.py" line="1022"/>
         <source>回放指引 · 工具箱</source>
         <translation>Replay Guide · Toolbox</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="331"/>
+        <location filename="../../GUI/conf_dialog.py" line="336"/>
         <location filename="../../GUI/manager/tour.py" line="1020"/>
         <source>回放指引 · 配置窗</source>
         <translation>Replay Guide · Settings</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="336"/>
+        <location filename="../../GUI/conf_dialog.py" line="341"/>
         <location filename="../../GUI/manager/tour.py" line="1021"/>
         <source>回放指引 · 预览窗</source>
         <translation>Replay Guide · Preview</translation>
@@ -1504,7 +1504,7 @@ Including fields:
         <translation>Subdirectory</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="124"/>
+        <location filename="../../GUI/conf_dialog.py" line="126"/>
         <source>存储路径</source>
         <translation>Save path</translation>
     </message>
@@ -1689,12 +1689,12 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Proxy enabled; re-probing site...</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="488"/>
+        <location filename="../../GUI/conf_dialog.py" line="484"/>
         <source>已开启任务面板按站点分组</source>
         <translation>Grouped task panel by site</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="474"/>
+        <location filename="../../GUI/conf_dialog.py" line="470"/>
         <source>已开启紧凑悬浮舱模式</source>
         <translation>Compact Mini Deck enabled</translation>
     </message>
@@ -1719,7 +1719,7 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Cleared custom publish URL; reverted to built-in default</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="531"/>
+        <location filename="../../GUI/conf_dialog.py" line="527"/>
         <source>已清除站点预处理状态，下次选择站点将重新检测</source>
         <translation>Site preprocess state cleared. Next site selection will re-run detection</translation>
     </message>
@@ -1729,15 +1729,16 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Removed %s invalid selections</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="178"/>
-        <location filename="../../GUI/conf_dialog.py" line="399"/>
-        <location filename="../../GUI/conf_dialog.py" line="417"/>
-        <location filename="../../GUI/conf_dialog.py" line="476"/>
-        <location filename="../../GUI/conf_dialog.py" line="493"/>
-        <location filename="../../GUI/conf_dialog.py" line="500"/>
-        <location filename="../../GUI/conf_dialog.py" line="511"/>
-        <location filename="../../GUI/conf_dialog.py" line="828"/>
-        <location filename="../../GUI/conf_dialog.py" line="1016"/>
+        <location filename="../../GUI/conf_dialog.py" line="180"/>
+        <location filename="../../GUI/conf_dialog.py" line="404"/>
+        <location filename="../../GUI/conf_dialog.py" line="422"/>
+        <location filename="../../GUI/conf_dialog.py" line="472"/>
+        <location filename="../../GUI/conf_dialog.py" line="489"/>
+        <location filename="../../GUI/conf_dialog.py" line="496"/>
+        <location filename="../../GUI/conf_dialog.py" line="507"/>
+        <location filename="../../GUI/conf_dialog.py" line="694"/>
+        <location filename="../../GUI/conf_dialog.py" line="939"/>
+        <location filename="../../GUI/conf_dialog.py" line="1127"/>
         <source>已自动保存</source>
         <translation>Saved</translation>
     </message>
@@ -1767,12 +1768,12 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <translation>Quick Toggles &amp; Site Cache</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="244"/>
+        <location filename="../../GUI/conf_dialog.py" line="249"/>
         <source>并发数</source>
         <translation>ConcurrNum</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="281"/>
+        <location filename="../../GUI/conf_dialog.py" line="286"/>
         <source>序号对应：%s</source>
         <translation>Site index mapping: %s</translation>
     </message>
@@ -1861,7 +1862,7 @@ Switch site or choose "All"</translation>
         <translation>Reset to Default</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="680"/>
+        <location filename="../../GUI/conf_dialog.py" line="791"/>
         <source>所选存储路径不可写（%s），已保留原路径</source>
         <translation>Selected save path is not writable (%s); kept previous path</translation>
     </message>
@@ -2112,7 +2113,7 @@ Switch site or choose "All"</translation>
         <translation>Log Folder &amp; DoH</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="239"/>
+        <location filename="../../GUI/conf_dialog.py" line="244"/>
         <source>日志等级</source>
         <translation>LogLevel</translation>
     </message>
@@ -2356,9 +2357,9 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Format needs fix</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="109"/>
-        <location filename="../../GUI/conf_dialog.py" line="808"/>
-        <location filename="../../GUI/conf_dialog.py" line="1025"/>
+        <location filename="../../GUI/conf_dialog.py" line="111"/>
+        <location filename="../../GUI/conf_dialog.py" line="919"/>
+        <location filename="../../GUI/conf_dialog.py" line="1136"/>
         <source>格式错误，请看清楚最新gif的操作重新复制</source>
         <translation>Format error - review latest GIF instructions and retry</translation>
     </message>
@@ -2368,7 +2369,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Profile name</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="345"/>
+        <location filename="../../GUI/conf_dialog.py" line="350"/>
         <source>检查更新</source>
         <translation>Update</translation>
     </message>
@@ -2486,7 +2487,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Add custom cell</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="250"/>
+        <location filename="../../GUI/conf_dialog.py" line="255"/>
         <source>清华源</source>
         <translation>Tsinghua Mirror</translation>
     </message>
@@ -2557,7 +2558,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Comic / Episode</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="349"/>
+        <location filename="../../GUI/conf_dialog.py" line="354"/>
         <source>潘多拉之盒</source>
         <translation>Pandora box</translation>
     </message>
@@ -2592,7 +2593,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Click a field to copy raw value</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="378"/>
+        <location filename="../../GUI/conf_dialog.py" line="383"/>
         <location filename="../../GUI/uic/qfluent/components/cust.py" line="445"/>
         <location filename="../../GUI/uic/qfluent/components/cust.py" line="626"/>
         <source>点击展开其他设置</source>
@@ -2621,7 +2622,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>popular</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="348"/>
+        <location filename="../../GUI/conf_dialog.py" line="353"/>
         <location filename="../../GUI/tools/webdav/selection.py" line="55"/>
         <location filename="../../GUI/tools/webdav/selection.py" line="94"/>
         <source>状态</source>
@@ -2919,6 +2920,11 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Generate ComicInfo.xml</translation>
     </message>
     <message>
+        <location filename="../../GUI/conf_dialog.py" line="736"/>
+        <source>自动重启失败，请手动关闭并重新打开 CGS 以应用语言</source>
+        <translation>Could not restart automatically. Close and reopen CGS to apply the language.</translation>
+    </message>
+    <message>
         <location filename="../../GUI/tools/addons/dialog.py" line="73"/>
         <source>自定义图片…</source>
         <translation>Custom image...</translation>
@@ -2998,7 +3004,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Subscription select mode</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="150"/>
+        <location filename="../../GUI/conf_dialog.py" line="152"/>
         <source>设置存储路径失败，点击右侧查阅规则</source>
         <translation>set Save Path failed, read rule by right-button</translation>
     </message>
@@ -3150,7 +3156,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Read clipboard</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="242"/>
+        <location filename="../../GUI/conf_dialog.py" line="247"/>
         <source>读取条数</source>
         <translation>ClipEntries</translation>
     </message>
@@ -3217,9 +3223,9 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Search History</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="932"/>
-        <location filename="../../GUI/conf_dialog.py" line="941"/>
-        <location filename="../../GUI/conf_dialog.py" line="950"/>
+        <location filename="../../GUI/conf_dialog.py" line="1043"/>
+        <location filename="../../GUI/conf_dialog.py" line="1052"/>
+        <location filename="../../GUI/conf_dialog.py" line="1061"/>
         <source>输入格式错误，请鼠标移到输入框查看规则提示</source>
         <translation>Input format error - hover over field for rules</translation>
     </message>
@@ -3291,7 +3297,7 @@ Select cards in preview and click "Add to Subscribe"</translation>
         <translation>Exit subscription select</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="452"/>
+        <location filename="../../GUI/conf_dialog.py" line="448"/>
         <source>适配平台例如：ComicRack, Komga, kavita
 已自动保存，重置搜索后生效</source>
         <translation>match: ComicRack, Komga, kavita
@@ -3354,8 +3360,8 @@ auto-saved, active after resetting search</translation>
         <translation>Pick a Comic Site &amp; Latency Pill</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="124"/>
-        <location filename="../../GUI/conf_dialog.py" line="142"/>
+        <location filename="../../GUI/conf_dialog.py" line="126"/>
+        <location filename="../../GUI/conf_dialog.py" line="144"/>
         <location filename="../../GUI/tools/addons/dialog.py" line="133"/>
         <location filename="../../GUI/tools/addons/interface.py" line="254"/>
         <location filename="../../GUI/tools/addons/interface.py" line="599"/>
@@ -3373,7 +3379,7 @@ auto-saved, active after resetting search</translation>
         <translation>Select Aggregated Search Task File</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="350"/>
+        <location filename="../../GUI/conf_dialog.py" line="355"/>
         <source>选站显隐</source>
         <translation>Site Visibility</translation>
     </message>
@@ -3399,7 +3405,7 @@ auto-saved, active after resetting search</translation>
         <translation>Partial failure (remaining tasks in the Tasks-Dialog can still be processed)</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="238"/>
+        <location filename="../../GUI/conf_dialog.py" line="243"/>
         <location filename="../../GUI/mainwindow.py" line="172"/>
         <location filename="../../GUI/mainwindow.py" line="173"/>
         <source>配置</source>
@@ -3440,7 +3446,7 @@ auto-saved, active after resetting search</translation>
         <translation>Reset Filters</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="251"/>
+        <location filename="../../GUI/conf_dialog.py" line="256"/>
         <source>阿里源</source>
         <translation>Aliyun Mirror</translation>
     </message>
@@ -3513,7 +3519,7 @@ auto-saved, active after resetting search</translation>
         <translation>Multi-select via cover clicks in preview-window.</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="241"/>
+        <location filename="../../GUI/conf_dialog.py" line="246"/>
         <location filename="../../GUI/uic/qfluent/components/search_suggest_controller.py" line="324"/>
         <source>预设</source>
         <translation>Preset</translation>
@@ -3560,7 +3566,7 @@ auto-saved, active after resetting search</translation>
         <translation>🍼 Feed Page</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="856"/>
+        <location filename="../../GUI/conf_dialog.py" line="967"/>
         <source>📋 导入</source>
         <translation>📋 Import</translation>
     </message>
@@ -3575,12 +3581,12 @@ auto-saved, active after resetting search</translation>
         <translation>🚧 Close main process for update, restart then look at version to determine whether update is success or not</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="854"/>
+        <location filename="../../GUI/conf_dialog.py" line="965"/>
         <source>🟡 缺字段</source>
         <translation>🟡 Missing</translation>
     </message>
     <message>
-        <location filename="../../GUI/conf_dialog.py" line="852"/>
+        <location filename="../../GUI/conf_dialog.py" line="963"/>
         <source>🟢 已就绪</source>
         <translation>🟢 Ready</translation>
     </message>
