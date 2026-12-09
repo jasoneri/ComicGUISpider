@@ -13,8 +13,9 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-OK_THRESHOLD_MS = 400
-WARN_THRESHOLD_MS = 1200
+OK_THRESHOLD_MS = 700
+WARN_THRESHOLD_MS = 1600
+JITTER_WARN_THRESHOLD_MS = 400
 
 SITE_DEFAULT_PROBE_URLS: dict[int, str] = {
     int(Spider.MANGA_COPY): "https://www.mangacopy.com",
@@ -89,7 +90,7 @@ def classify_latency(
         return "bad"
     if latency_ms > WARN_THRESHOLD_MS or loss_rate > 0.5:
         return "bad"
-    if loss_rate > 0.0 or latency_ms >= OK_THRESHOLD_MS or jitter_ms >= 200:
+    if loss_rate > 0.0 or latency_ms >= OK_THRESHOLD_MS or jitter_ms >= JITTER_WARN_THRESHOLD_MS:
         return "warn"
     return "ok"
 
@@ -175,21 +176,46 @@ def probe_site_latency(
     latencies: list[int] = []
     timeouts = 0
     last_error = ""
+    shield_error = ""
     degraded_error = ""
     last_failed_elapsed: int | None = None
 
+    def _record_sample(elapsed_ms: int, status_code: int) -> None:
+        nonlocal last_error, shield_error, degraded_error, last_failed_elapsed
+        if status_code >= 500:
+            last_error = f"http_{status_code}"
+            last_failed_elapsed = elapsed_ms
+        elif status_code == 403:
+            shield_error = "http_403"
+            latencies.append(elapsed_ms)
+        elif status_code == 429:
+            degraded_error = "http_429"
+            latencies.append(elapsed_ms)
+        else:
+            latencies.append(elapsed_ms)
+
+    def _timed_probe_request(
+        send_head: Callable[[], object],
+        send_get_range: Callable[[], object],
+        use_get_range: bool,
+    ) -> tuple[int, int, bool]:
+        t0 = time.perf_counter()
+        if use_get_range:
+            resp = send_get_range()
+        else:
+            resp = send_head()
+            if int(getattr(resp, "status_code", 200)) == 405:
+                use_get_range = True
+                t0 = time.perf_counter()
+                resp = send_get_range()
+        elapsed_ms = max(1, int(round((time.perf_counter() - t0) * 1000)))
+        return elapsed_ms, int(getattr(resp, "status_code", 200)), use_get_range
+
     def _run_one(sample_fn: Callable[[], tuple[int, int]]) -> None:
-        nonlocal timeouts, last_error, degraded_error, last_failed_elapsed
+        nonlocal timeouts, last_error
         try:
             elapsed_ms, status_code = sample_fn()
-            if status_code >= 500:
-                last_error = f"http_{status_code}"
-                last_failed_elapsed = elapsed_ms
-            elif status_code in (403, 429):
-                degraded_error = f"http_{status_code}"
-                latencies.append(elapsed_ms)
-            else:
-                latencies.append(elapsed_ms)
+            _record_sample(elapsed_ms, status_code)
         except (httpx.TimeoutException, TimeoutError):
             timeouts += 1
             last_error = "timeout"
@@ -197,7 +223,7 @@ def probe_site_latency(
             last_error = type(exc).__name__
 
     def _run_curl_probe() -> bool:
-        nonlocal timeouts, last_error, degraded_error
+        nonlocal timeouts, last_error
         try:
             from curl_cffi import requests as curl_requests
             from curl_cffi.curl import CurlError
@@ -223,22 +249,16 @@ def probe_site_latency(
         if curl_session is None:
             return False
 
+        use_get_range = False
         try:
             for _ in range(total_samples):
                 try:
-                    t0 = time.perf_counter()
-                    resp = curl_session.head(target, allow_redirects=True)
-                    if int(getattr(resp, "status_code", 200)) == 405:
-                        resp = curl_session.get(target, headers={"Range": "bytes=0-0"}, allow_redirects=True)
-                    elapsed_ms = max(1, int(round((time.perf_counter() - t0) * 1000)))
-                    code = int(getattr(resp, "status_code", 200))
-                    if code >= 500:
-                        last_error = f"http_{code}"
-                    elif code in (403, 429):
-                        degraded_error = f"http_{code}"
-                        latencies.append(elapsed_ms)
-                    else:
-                        latencies.append(elapsed_ms)
+                    elapsed_ms, code, use_get_range = _timed_probe_request(
+                        lambda: curl_session.head(target, allow_redirects=True),
+                        lambda: curl_session.get(target, headers={"Range": "bytes=0-0"}, allow_redirects=True),
+                        use_get_range,
+                    )
+                    _record_sample(elapsed_ms, code)
                 except (CurlError, RequestException, TimeoutError, OSError, ValueError) as exc:
                     msg = str(exc).lower()
                     if isinstance(exc, TimeoutError) or getattr(exc, "code", None) == 28 or "timed out" in msg or "timeout" in msg:
@@ -273,13 +293,16 @@ def probe_site_latency(
             kwargs["proxy"] = proxy
         try:
             with factory(**kwargs) as client:
+                use_get_range = False
+
                 def _cli_sample() -> tuple[int, int]:
-                    t0 = time.perf_counter()
-                    resp = client.head(target)
-                    if getattr(resp, "status_code", 200) == 405:
-                        resp = client.get(target, headers={"Range": "bytes=0-0"})
-                    elapsed = max(1, int(round((time.perf_counter() - t0) * 1000)))
-                    return elapsed, int(getattr(resp, "status_code", 200))
+                    nonlocal use_get_range
+                    elapsed, code, use_get_range = _timed_probe_request(
+                        lambda: client.head(target),
+                        lambda: client.get(target, headers={"Range": "bytes=0-0"}),
+                        use_get_range,
+                    )
+                    return elapsed, code
 
                 for _ in range(total_samples):
                     _run_one(_cli_sample)
@@ -302,12 +325,24 @@ def probe_site_latency(
             site_index=site_index, target_url=target, status="bad", latency_ms=last_failed_elapsed,
             via_proxy=via_proxy, error=err, loss_rate=1.0, jitter_ms=0, samples=total_samples,
         )
-    avg_ms = max(1, int(round(sum(latencies) / len(latencies))))
-    jitter_ms = int(max(latencies) - min(latencies)) if len(latencies) >= 2 else 0
+    if len(latencies) >= 3:
+        warm = latencies[1:]
+        avg_ms = max(1, int(round(sum(warm) / len(warm))))
+        jitter_ms = int(max(warm) - min(warm))
+    elif len(latencies) == 2:
+        if latencies[0] > latencies[1]:
+            avg_ms = max(1, int(latencies[1]))
+            jitter_ms = 0
+        else:
+            avg_ms = max(1, int(round(sum(latencies) / 2)))
+            jitter_ms = int(latencies[1] - latencies[0])
+    else:
+        avg_ms = max(1, int(latencies[0]))
+        jitter_ms = 0
     status = classify_latency(avg_ms, ok=True, loss_rate=loss_rate, jitter_ms=jitter_ms)
-    if degraded_error:
+    if degraded_error and status != "bad":
         status = "degraded"
-    final_error = last_error if failed else degraded_error
+    final_error = last_error if failed else (degraded_error or shield_error)
     return LatencyResult(
         site_index=site_index, target_url=target, status=status, latency_ms=avg_ms,
         via_proxy=via_proxy, error=final_error, loss_rate=loss_rate, jitter_ms=jitter_ms, samples=total_samples,

@@ -156,7 +156,12 @@ class SiteLatencyCapsule(ToolButton):
         if generation != self._generation or self._site_index <= 0:
             return
         self._last_result = result
-        self._state = result.status if result.status in ("ok", "warn", "bad") else "bad"
+        if result.status == "degraded":
+            self._state = "warn"
+        elif result.status in ("ok", "warn", "bad"):
+            self._state = result.status
+        else:
+            self._state = "bad"
         self._apply_state_icon()
         self._sync_tip_status_label()
 
