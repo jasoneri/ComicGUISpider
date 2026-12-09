@@ -198,6 +198,10 @@ class SiteLatencyCapsule(ToolButton):
         self.retest()
         return enabled
 
+    @staticmethod
+    def _proxy_btn_text(enabled: bool) -> str:
+        return t("代理 On") if enabled else t("代理 Off")
+
     def _open_menu(self) -> None:
         self._close_tip()
         tip_parent = self.gui if self.gui is not None else self.window()
@@ -209,9 +213,10 @@ class SiteLatencyCapsule(ToolButton):
         retest_btn.setObjectName("latencyRetestBtn")
         retest_btn.clicked.connect(self.retest)
 
-        proxy_btn = TogglePushButton(FIF.GLOBE, t("开启代理"), tip_parent)
+        is_on = bool(conf.proxies)
+        proxy_btn = TogglePushButton(FIF.GLOBE, self._proxy_btn_text(is_on), tip_parent)
         proxy_btn.setObjectName("latencyProxyToggleBtn")
-        proxy_btn.setChecked(bool(conf.proxies))
+        proxy_btn.setChecked(is_on)
 
         def _on_proxy_toggled(checked: bool, btn=proxy_btn) -> None:
             enabled = self.toggle_proxy_mode()
@@ -221,6 +226,7 @@ class SiteLatencyCapsule(ToolButton):
             elif bool(enabled) != bool(btn.isChecked()):
                 with QSignalBlocker(btn):
                     btn.setChecked(bool(enabled))
+            btn.setText(self._proxy_btn_text(btn.isChecked()))
 
         proxy_btn.toggled.connect(_on_proxy_toggled)
 

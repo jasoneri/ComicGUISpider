@@ -365,13 +365,13 @@ Click Rescan at top-right if changed externally</translation>
         <translation>3. If same error persists, submit issue</translation>
     </message>
     <message>
-        <location filename="../../utils/website/providers/jm.py" line="177"/>
-        <location filename="../../utils/website/providers/wnacg.py" line="409"/>
+        <location filename="../../utils/website/providers/jm.py" line="273"/>
+        <location filename="../../utils/website/providers/wnacg.py" line="512"/>
         <source>&lt;a href="%s"&gt;发布页&lt;/a&gt;清洗出的域名%s访问失效，&lt;br&gt;参考&lt;a href="https://cgs.101114105.xyz/faq/extra"&gt;📒域名相关&lt;/a&gt;处理[%s]</source>
         <translation>&lt;a href="%s"&gt;Release page&lt;/a&gt; domains %s inaccessible&lt;br&gt;Refer to &lt;a href="https://cgs.101114105.xyz/en/faq/extra"&gt;📒Extra Notes&lt;/a&gt; for [%s] resolution</translation>
     </message>
     <message>
-        <location filename="../../utils/website/core/__init__.py" line="745"/>
+        <location filename="../../utils/website/core/__init__.py" line="778"/>
         <source>&lt;a href="%s"&gt;发布页&lt;/a&gt;访问失效，&lt;br&gt;参考&lt;a href="https://cgs.101114105.xyz/faq/extra"&gt;📒域名相关&lt;/a&gt;处理[%s]</source>
         <translation>&lt;a href="%s"&gt;Release page&lt;/a&gt; inaccessible&lt;br&gt;Refer to &lt;a href="https://cgs.101114105.xyz/en/faq/extra"&gt;📒Extra Notes&lt;/a&gt; for [%s] resolution</translation>
     </message>
@@ -872,6 +872,16 @@ Including fields:
         <location filename="../../GUI/conf_dialog.py" line="245"/>
         <source>代理</source>
         <translation>Proxy</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/uic/qfluent/components/site_latency.py" line="203"/>
+        <source>代理 Off</source>
+        <translation>Proxy Off</translation>
+    </message>
+    <message>
+        <location filename="../../GUI/uic/qfluent/components/site_latency.py" line="203"/>
+        <source>代理 On</source>
+        <translation>Proxy On</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/tour.py" line="1191"/>
@@ -1796,11 +1806,6 @@ scan mode will follow the current `Post-processing` setting in Settings</transla
         <location filename="../../GUI/tools/hitomi/interface.py" line="501"/>
         <source>应用屏蔽词 (-tag)</source>
         <translation>Apply Blocked (-tag)</translation>
-    </message>
-    <message>
-        <location filename="../../GUI/uic/qfluent/components/site_latency.py" line="207"/>
-        <source>开启代理</source>
-        <translation>Enable Proxy</translation>
     </message>
     <message>
         <location filename="../../GUI/core/browser/download.py" line="61"/>
