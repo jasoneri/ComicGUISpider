@@ -960,6 +960,8 @@ class TaskPanelLayoutController(QObject):
 
 
 class ExpandPanelController(QObject):
+    PANEL_MAX_SCREEN_RATIO = 0.5
+
     def __init__(self, owner: "TaskProgressManager", layout: TaskPanelLayoutController, display: TaskPanelDisplayController):
         super().__init__()
         self.owner = owner
@@ -1014,8 +1016,16 @@ class ExpandPanelController(QObject):
         window_handle = gui.windowHandle()
         screen = window_handle.screen() if window_handle is not None else None
         if screen is None:
+            screen = QGuiApplication.screenAt(gui.frameGeometry().center())
+        if screen is None:
             screen = QGuiApplication.primaryScreen()
         return screen.availableGeometry().height() if screen is not None else gui.maximumHeight()
+
+    def _max_panel_height(self) -> int:
+        screen_h = self._available_screen_height()
+        if screen_h <= 0 or screen_h >= 16777215:
+            return self.owner.gui.maximumHeight()
+        return max(self.owner.PANEL_MIN_HEIGHT, int(screen_h * self.PANEL_MAX_SCREEN_RATIO))
 
     def _layout_overhead(self) -> int:
         gui = self.owner.gui
@@ -1043,7 +1053,8 @@ class ExpandPanelController(QObject):
             max(gui.showArea.minimumHeight(), gui.showArea.minimumSizeHint().height())
             if gui.showArea.isVisible() else 0
         )
-        available = max(0, max_window - self._layout_overhead() - show_area_min)
+        window_budget = max(0, max_window - self._layout_overhead() - show_area_min)
+        available = min(window_budget, self._max_panel_height())
         return self.layout.panel_target_height(available)
 
     def _can_expand_window(self, panel_h: int) -> bool:
