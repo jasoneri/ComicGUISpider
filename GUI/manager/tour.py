@@ -926,7 +926,7 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
             preferred_placement="top",
             on_enter=_wrap_enter(),
             on_leave=_wrap_leave(),
-            target_resolver=lambda: gui.rvBtn,
+            target_resolver=lambda: gui.toolBtn,
         ),
         TourStep(
             step_id="main_toolbar",

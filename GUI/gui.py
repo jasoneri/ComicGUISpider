@@ -874,11 +874,28 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.suggest.set_presets(this_completer)
         self.presetChipsBar.set_site_presets(idx, this_completer)
 
+    def _prewarm_tool_workspace(self):
+        if getattr(self, "_closing", False) or getattr(self, "toolWorkspaceWindow", None) is not None:
+            return
+        safe_single_shot(0, self._finish_prewarm_tool_workspace)
+
+    def _finish_prewarm_tool_workspace(self):
+        if getattr(self, "_closing", False) or getattr(self, "toolWorkspaceWindow", None) is not None:
+            return
+        self.ensure_toolWorkspaceWindow()
+
+    def _present_tool_workspace(self):
+        self.ensure_toolWorkspaceWindow().present_workspace()
+
     def btn_logic_bind(self):
         self.retrybtn.clicked.connect(self.retry_schedule)
         self.confBtn.clicked.connect(lambda: self.ensure_conf_dialog().show_self())
         self.clipBtn.clicked.connect(self.clip_mgr.read_clip)
-        self.rvBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow().present_workspace())
+        if hasattr(self.toolBtn, "preloadRequested"):
+            _safe_disconnect(self.toolBtn.preloadRequested, self._prewarm_tool_workspace)
+            self.toolBtn.preloadRequested.connect(self._prewarm_tool_workspace)
+        _safe_disconnect(self.toolBtn.clicked, self._present_tool_workspace)
+        self.toolBtn.clicked.connect(self._present_tool_workspace)
         self.aggrBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow(initial_tab="asInterface").show_page("asInterface"))
         self.htBtn.clicked.connect(lambda: self.ensure_toolWorkspaceWindow(initial_tab="htInterface").show_page("htInterface"))
         self.openPBtn.clicked.connect(self._open_save_folder)
