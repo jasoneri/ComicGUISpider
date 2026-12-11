@@ -489,6 +489,7 @@ class MitmMainWindow(Ui_MainWindow):
         self.funcGroupBox.setMinimumSize(QtCore.QSize(670, 104))
         self.funcGroupBox.setMaximumSize(QtCore.QSize(9999, 104))
         self.pageFrame.setMinimumHeight(55)
+        self.pageFrame.setVisible(False)
         self.verticalLayoutPageJump.setSpacing(2)
         self.pageEdit.setFixedSize(78, 33)
         self.pageEdit.compactSpinButton.setFixedSize(26, 33)

@@ -439,30 +439,43 @@ class SiteLatencyCapsule(TransparentToolButton):
     def _proxy_btn_text(enabled: bool) -> str:
         return t("代理 On") if enabled else t("代理 Off")
 
-    def _open_menu(self) -> None:
-        self._close_tip()
-        tip_parent = self.gui if self.gui is not None else self.window()
-
+    def create_tip_controls(
+        self,
+        parent=None,
+        *,
+        proxy_enabled: bool | None = None,
+        interactive: bool = True,
+    ):
+        """Create the latency flyout controls (retest button + proxy toggle button)."""
+        tip_parent = parent if parent is not None else (self.gui if self.gui is not None else self.window())
         retest_btn = ToolButton(FIF.SYNC, tip_parent)
         retest_btn.setObjectName("latencyRetestBtn")
-        retest_btn.clicked.connect(self.retest)
+        if interactive:
+            retest_btn.clicked.connect(self.retest)
 
-        is_on = bool(conf.proxies)
+        is_on = bool(conf.proxies) if proxy_enabled is None else bool(proxy_enabled)
         proxy_btn = TogglePushButton(FIF.GLOBE, self._proxy_btn_text(is_on), tip_parent)
         proxy_btn.setObjectName("latencyProxyToggleBtn")
         proxy_btn.setChecked(is_on)
 
-        def _on_proxy_toggled(checked: bool, btn=proxy_btn) -> None:
-            enabled = self.toggle_proxy_mode()
-            if checked and not bool(conf.proxies):
-                with QSignalBlocker(btn):
-                    btn.setChecked(False)
-            elif bool(enabled) != bool(btn.isChecked()):
-                with QSignalBlocker(btn):
-                    btn.setChecked(bool(enabled))
-            btn.setText(self._proxy_btn_text(btn.isChecked()))
+        if interactive:
+            def _on_proxy_toggled(checked: bool, btn=proxy_btn) -> None:
+                enabled = self.toggle_proxy_mode()
+                if checked and not bool(conf.proxies):
+                    with QSignalBlocker(btn):
+                        btn.setChecked(False)
+                elif bool(enabled) != bool(btn.isChecked()):
+                    with QSignalBlocker(btn):
+                        btn.setChecked(bool(enabled))
+                btn.setText(self._proxy_btn_text(btn.isChecked()))
 
-        proxy_btn.toggled.connect(_on_proxy_toggled)
+            proxy_btn.toggled.connect(_on_proxy_toggled)
+        return retest_btn, proxy_btn
+
+    def _open_menu(self) -> None:
+        self._close_tip()
+        tip_parent = self.gui if self.gui is not None else self.window()
+        retest_btn, proxy_btn = self.create_tip_controls(tip_parent, interactive=True)
 
         self._tip_seq += 1
         seq = self._tip_seq

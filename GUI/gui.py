@@ -403,13 +403,13 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         else:
             show_ero = self.web_is_r18
             show_manga = not self.web_is_r18
-        page_enabled = (
-            has_search_site
-            and self.flow_stage is GUIFlowStage.SEARCHED
-            and getattr(self, "preview_mgr", None)
-            and self.preview_mgr.is_pageable
-            and not request_running
+        preview_mgr = getattr(self, "preview_mgr", None)
+        preview_pageable = bool(has_search_site and preview_mgr and preview_mgr.is_pageable)
+        preview_visible = preview_pageable and (
+            self.flow_stage is GUIFlowStage.SEARCHED
+            or (request_running and bool(getattr(self, "BrowserWindow", None)))
         )
+        page_enabled = preview_visible and self.flow_stage is GUIFlowStage.SEARCHED and not request_running
 
         self.chooseBox.setEnabled(choose_enabled)
         self.searchinput.setEnabled(search_enabled)
@@ -417,7 +417,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.mpreviewBtn.setVisible(show_manga)
         self.retrybtn.setEnabled(retry_enabled)
         self.confBtn.setEnabled(True)
-        self._set_page_frame_enabled(bool(page_enabled))
+        self._set_page_frame_enabled(bool(page_enabled), visible=bool(preview_visible))
 
     def _apply_page_frame_theme(self, _theme=None):
         is_dark = theme_mgr.is_dark
@@ -476,7 +476,9 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
                     cache[key] = icon
                 btn.setIcon(icon)
 
-    def _set_page_frame_enabled(self, enabled: bool):
+    def _set_page_frame_enabled(self, enabled: bool, *, visible: bool | None = None):
+        is_visible = bool(enabled) if visible is None else bool(visible)
+        self.pageFrame.setVisible(is_visible)
         self.pageFrame.setEnabled(enabled)
         self._apply_page_frame_theme()
 
