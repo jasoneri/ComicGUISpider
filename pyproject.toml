@@ -17,6 +17,7 @@ dependencies = [
     "PyYAML",
     "tqdm",
     "markdown",
+    "markdown-it-py>=2.2.0",
     "PyExecJS",
     "PySide6-Fluent-Widgets",
     "polib",
