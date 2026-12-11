@@ -784,20 +784,33 @@ class TaskPanelDisplayController(QObject):
         self.layout = layout
         self._sync_pending = False
         self._stick_to_bottom = False
+        self._stick_after_layout = False
         self._viewport = None
+        self._vbar = None
 
     def bind(self):
-        self._viewport = self.owner.gui.scroll_area.viewport()
+        scroll_area = self.owner.gui.scroll_area
+        self._viewport = scroll_area.viewport()
         self._viewport.installEventFilter(self)
+        self._vbar = scroll_area.verticalScrollBar()
+        self._vbar.rangeChanged.connect(self._on_vbar_range_changed)
         self._sync_pending = False
         self._stick_to_bottom = False
+        self._stick_after_layout = False
 
     def cleanup(self):
+        if self._vbar is not None:
+            try:
+                self._vbar.rangeChanged.disconnect(self._on_vbar_range_changed)
+            except (RuntimeError, TypeError):
+                pass
+            self._vbar = None
         if self._viewport is not None:
             self._viewport.removeEventFilter(self)
             self._viewport = None
         self._sync_pending = False
         self._stick_to_bottom = False
+        self._stick_after_layout = False
 
     def eventFilter(self, obj, event):
         if obj is self._viewport and event.type() == QEvent.Resize:
@@ -821,8 +834,23 @@ class TaskPanelDisplayController(QObject):
         gui = self.owner.gui
         self._sync_pending = False
         self._stick_to_bottom = False
+        self._stick_after_layout = False
         gui.scroll_content.setMinimumHeight(0)
         gui.scroll_content.resize(gui.scroll_content.width(), 0)
+
+    def _on_vbar_range_changed(self, _min: int, maximum: int):
+        if not self._stick_after_layout or self._vbar is None:
+            return
+        self._vbar.setValue(maximum)
+
+    def _flush_stick_to_bottom(self):
+        if not self._stick_after_layout or self._viewport is None:
+            return
+        self._stick_after_layout = False
+        scroll_area = self.owner.gui.scroll_area
+        if scroll_area.isVisible():
+            native_bar = scroll_area.verticalScrollBar()
+            native_bar.setValue(native_bar.maximum())
 
     def refresh(self):
         self._sync_pending = False
@@ -851,7 +879,11 @@ class TaskPanelDisplayController(QObject):
         scroll_area.widget().updateGeometry()
         viewport.update()
         if should_stick:
+            self._stick_after_layout = True
             native_bar.setValue(native_bar.maximum())
+            safe_single_shot(0, self._flush_stick_to_bottom)
+        else:
+            self._stick_after_layout = False
 
     @staticmethod
     def _is_at_bottom(scroll_bar) -> bool:
