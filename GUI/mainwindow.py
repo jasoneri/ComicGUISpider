@@ -139,8 +139,7 @@ class MitmMainWindow(Ui_MainWindow):
         self.searchinput.setTextMargins(0, 0, 28, 0)
 
         self.siteLatencyCapsule = SiteLatencyCapsule(self, self.frame)
-        if bool(self.funcGroupBox.property("compactHeader")):
-            self.siteLatencyCapsule.setFixedSize(32, 32)
+        self.siteLatencyCapsule.set_compact_mode(bool(self.funcGroupBox.property("compactHeader")))
         self.horizontalLayout_input.insertWidget(
             self.horizontalLayout_input.indexOf(self.chooseBox) + 1, self.siteLatencyCapsule,
         )
@@ -241,7 +240,7 @@ class MitmMainWindow(Ui_MainWindow):
                 pbtn.setMaximumSize(QtCore.QSize(76, 80))
                 pbtn.setToolButtonStyle(Qt.ToolButtonIconOnly)
             if self.siteLatencyCapsule is not None:
-                self.siteLatencyCapsule.setFixedSize(32, 32)
+                self.siteLatencyCapsule.set_compact_mode(True)
             if not panel_expanded:
                 self.setMinimumSize(QtCore.QSize(800, 128))
                 self.resize(self.width(), 136)
@@ -269,7 +268,7 @@ class MitmMainWindow(Ui_MainWindow):
             self.mpreviewBtn.setIconSize(m["mpreview_icon"])
             self.mpreviewBtn.setToolButtonStyle(m["mpreview_style"])
             if self.siteLatencyCapsule is not None:
-                self.siteLatencyCapsule.setFixedSize(38, 38)
+                self.siteLatencyCapsule.set_compact_mode(False)
             self.setMinimumSize(m["win_min"])
             target_h = max(350, self._saved_normal_win_h if was_compact else m["win_h"])
             if panel_expanded:

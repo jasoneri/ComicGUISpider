@@ -256,9 +256,21 @@ class PreprocessManager(QObject):
         gui_site_runtime = self.gui.gui_site_runtime
         if gui_site_runtime is None or gui_site_runtime.site_index != index:
             return
-        self.gui.gui_site_runtime = gui_site_runtime.with_domain(domain)
+        updated_runtime = gui_site_runtime.with_domain(domain)
+        self.gui.gui_site_runtime = updated_runtime
         if getattr(self.gui, "BrowserWindow", None):
             self.gui.BrowserWindow.apply_standard_environment()
+        capsule = getattr(self.gui, "siteLatencyCapsule", None)
+        if capsule is not None and getattr(capsule, "_site_index", 0) == index:
+            from utils.site_latency import resolve_site_probe_url
+
+            new_url = resolve_site_probe_url(index, gui_site_runtime=updated_runtime)
+            prev_url = getattr(capsule, "_last_probe_url", "") or (
+                capsule.last_result.target_url if capsule.last_result is not None else ""
+            )
+            capsule._gui_site_runtime = updated_runtime
+            if new_url and new_url != prev_url:
+                capsule.probe_site(index, gui_site_runtime=updated_runtime)
 
     def _clear_active_preprocess(self, index: int, generation: int):
         if self._active_preprocess == (index, generation):
