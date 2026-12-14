@@ -60,11 +60,11 @@ Click Rescan at top-right if changed externally</translation>
         <translation>%sh ago</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1098"/>
+        <location filename="../../GUI/manager/tour.py" line="1330"/>
         <source>+ 「后处理」选 .cbz 后下载完成自动打包，适配 Komga / Kavita 阅读器
-+ 绑定 Ditto / Maccy 剪贴板库后，可把复制的车号或链接批量读入</source>
++ 绑定 Ditto / Maccy 剪贴板库后，可把复制的车号或链接批量读入（见下方「其他设置」）</source>
         <translation>+ Set Post-processing to .cbz for Komga / Kavita comic readers
-+ Link a Ditto / Maccy clipboard DB to batch-read copied IDs or links</translation>
++ Link a Ditto / Maccy clipboard DB to batch-read copied IDs or links (see Other Settings below)</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/tour.py" line="1127"/>
@@ -74,11 +74,11 @@ Click Rescan at top-right if changed externally</translation>
 + All changes save and take effect automatically — no Save button needed</translation>
     </message>
     <message>
-        <location filename="../../GUI/manager/tour.py" line="1114"/>
-        <source>+ 上两栏支持 Cookies 诊断弹窗、映射与标题重映射规则；中间行设语言、PyPI 源与图片压缩（WebP/AVIF）
-+ 底部 6 宫格可切：跳过开发版、展示拷贝单行本、坏图跳过、生成 ComicInfo.xml、紧凑悬浮舱与按站点分组</source>
-        <translation>+ Top: Cookie diagnostics, custom map &amp; title remap rules; mid row: Language, PyPI &amp; WebP/AVIF conversion
-+ Bottom 6 tiles: Skip dev, Tankobon, Skip corrupt, ComicInfo.xml, Compact Mini Deck &amp; Group by Site</translation>
+        <location filename="../../GUI/manager/tour.py" line="1344"/>
+        <source>+ 中间行设语言、PyPI 源、图片压缩（WebP/AVIF）与剪贴板库（Ditto/Maccy）批量读取
++ 上两栏支持 Cookies 诊断弹窗、映射与标题重映射规则；底部 6 宫格可切：跳过开发版、展示拷贝单行本、坏图跳过、生成 ComicInfo.xml、紧凑悬浮舱与按站点分组</source>
+        <translation>+ Mid row: Language, PyPI source, WebP/AVIF conversion &amp; clipboard DB (Ditto/Maccy) batch-read
++ Top: Cookie diagnostics, custom map &amp; title remap rules; Bottom 6 tiles: Skip dev, Tankobon, Skip corrupt, ComicInfo.xml, Compact Mini Deck &amp; Group by Site</translation>
     </message>
     <message>
         <location filename="../../GUI/manager/tour.py" line="1826"/>

@@ -1329,14 +1329,12 @@ def build_conf_tour_steps(conf_dia: "ConfDialog") -> list[TourStep]:
             title=t("后处理打包与剪贴板批量"),
             body=t(
                 "+ 「后处理」选 .cbz 后下载完成自动打包，适配 Komga / Kavita 阅读器\n"
-                "+ 绑定 Ditto / Maccy 剪贴板库后，可把复制的车号或链接批量读入"
+                "+ 绑定 Ditto / Maccy 剪贴板库后，可把复制的车号或链接批量读入（见下方「其他设置」）"
             ),
             preferred_placement="bottom",
             target_resolver=lambda: (
                 conf_dia.dledHandleLabel,
                 conf_dia.dledHandleBox,
-                conf_dia.clipDbBtn,
-                conf_dia.clip_read_numEdit,
             ),
         ),
         TourStep(
@@ -1344,8 +1342,8 @@ def build_conf_tour_steps(conf_dia: "ConfDialog") -> list[TourStep]:
             icon=FIF.MORE,
             title=t("其他设置（Cookies / 格式转换 / 偏好开关）"),
             body=t(
-                "+ 上两栏支持 Cookies 诊断弹窗、映射与标题重映射规则；中间行设语言、PyPI 源与图片压缩（WebP/AVIF）\n"
-                "+ 底部 6 宫格可切：跳过开发版、展示拷贝单行本、坏图跳过、生成 ComicInfo.xml、紧凑悬浮舱与按站点分组"
+                "+ 中间行设语言、PyPI 源、图片压缩（WebP/AVIF）与剪贴板库（Ditto/Maccy）批量读取\n"
+                "+ 上两栏支持 Cookies 诊断弹窗、映射与标题重映射规则；底部 6 宫格可切：跳过开发版、展示拷贝单行本、坏图跳过、生成 ComicInfo.xml、紧凑悬浮舱与按站点分组"
             ),
             preferred_placement="top",
             on_enter=adv_mock.enter,
