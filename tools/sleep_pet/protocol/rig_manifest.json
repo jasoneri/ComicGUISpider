@@ -493,9 +493,9 @@
       "y": -185,
       "pivot_x": 110,
       "pivot_y": 110,
-      "scale_x": 0.36,
-      "scale_y": 0.36,
-      "rotation": 0,
+      "scale_x": 0.3184,
+      "scale_y": 0.3184,
+      "rotation": 2.1667,
       "sprite_size": [
         220,
         220
@@ -504,9 +504,9 @@
       "pivot_mode": "explicit",
       "sprite_overrides": {
         "fx_bubble": {
-          "dx": -138,
-          "dy": 118,
-          "scale_mul_x": 0.89,
+          "dx": -198,
+          "dy": 104.5,
+          "scale_mul_x": -0.89,
           "scale_mul_y": 0.89
         },
         "fx_gloom": {
@@ -516,14 +516,14 @@
           "scale_mul_y": 1.25
         },
         "fx_tear": {
-          "dx": -54,
-          "dy": 84,
+          "dx": -25.5,
+          "dy": 69,
           "scale_mul_x": 0.78,
           "scale_mul_y": 0.78
         },
         "fx_sweat": {
-          "dx": -26,
-          "dy": 8,
+          "dx": -3,
+          "dy": 16.5,
           "scale_mul_x": 1.05,
           "scale_mul_y": 1.05
         },
@@ -1018,7 +1018,7 @@
         "tail_speed": 0.35,
         "tail_amp": 0.35,
         "leg_speed_mul": 0.25,
-        "leg_amp_mul": 0.25,
+        "leg_amp_mul": 0,
         "hair_sway_mul": 0.45
       },
       "pose_deltas": {
@@ -1053,7 +1053,7 @@
         "ear_twitch_scale": 0.6,
         "tail_speed": 0.55,
         "tail_amp": 0.6,
-        "leg_speed_mul": 0.45,
+        "leg_speed_mul": 0.3,
         "leg_amp_mul": 0.5,
         "hair_sway_mul": 0.7
       },
@@ -1086,7 +1086,7 @@
         "ear_twitch_scale": 1,
         "tail_speed": 1,
         "tail_amp": 1,
-        "leg_speed_mul": 1,
+        "leg_speed_mul": 0.3,
         "leg_amp_mul": 1,
         "hair_sway_mul": 1
       },
@@ -1105,7 +1105,7 @@
         "ear_twitch_scale": 1.6,
         "tail_speed": 1.9,
         "tail_amp": 1.3,
-        "leg_speed_mul": 1.85,
+        "leg_speed_mul": 0.65,
         "leg_amp_mul": 1.15,
         "hair_sway_mul": 1.35
       },
@@ -1141,7 +1141,7 @@
         "ear_twitch_scale": 1.3,
         "tail_speed": 1.4,
         "tail_amp": 0.9,
-        "leg_speed_mul": 1.45,
+        "leg_speed_mul": 0.3,
         "leg_amp_mul": 0.85,
         "hair_sway_mul": 1.15
       },
@@ -1308,5 +1308,286 @@
     "corner_alpha_max": 0,
     "min_opaque_pixels": 1000,
     "max_orphan_sprites": 0
+  },
+  "atlas": {
+    "asset_name": "sleep_pet_v150_atlas.png",
+    "release_tag": "preset",
+    "sha256": "10453f8b264336070647663ce3880545bbb8e54045be489ab0a631eeb85aada9",
+    "size_bytes": 3126693,
+    "width": 2044,
+    "height": 2631,
+    "pad": 2,
+    "rects": {
+      "back_hair": [
+        942,
+        2,
+        518,
+        530
+      ],
+      "bangs": [
+        1464,
+        2,
+        472,
+        342
+      ],
+      "bangs_shadow": [
+        936,
+        1144,
+        472,
+        342
+      ],
+      "blush_normal": [
+        880,
+        2116,
+        480,
+        160
+      ],
+      "blush_shy": [
+        2,
+        2245,
+        480,
+        160
+      ],
+      "calf_L": [
+        2,
+        1909,
+        669,
+        164
+      ],
+      "calf_R": [
+        2,
+        2077,
+        590,
+        164
+      ],
+      "collar_front": [
+        325,
+        1351,
+        270,
+        234
+      ],
+      "ear_L": [
+        1892,
+        1110,
+        144,
+        195
+      ],
+      "ear_R": [
+        1885,
+        1925,
+        157,
+        212
+      ],
+      "eye_closed": [
+        2,
+        439,
+        600,
+        300
+      ],
+      "eye_dot": [
+        606,
+        536,
+        600,
+        300
+      ],
+      "eye_half": [
+        1210,
+        536,
+        600,
+        300
+      ],
+      "eye_open": [
+        2,
+        743,
+        600,
+        300
+      ],
+      "eye_shy": [
+        606,
+        840,
+        600,
+        300
+      ],
+      "eye_smile": [
+        1210,
+        840,
+        600,
+        300
+      ],
+      "eye_teary": [
+        2,
+        1047,
+        600,
+        300
+      ],
+      "forearm_L": [
+        1499,
+        1674,
+        475,
+        247
+      ],
+      "forearm_R": [
+        1412,
+        1144,
+        476,
+        305
+      ],
+      "fx_anger": [
+        880,
+        2280,
+        220,
+        220
+      ],
+      "fx_bubble": [
+        1104,
+        2280,
+        220,
+        220
+      ],
+      "fx_gloom": [
+        1689,
+        2294,
+        220,
+        220
+      ],
+      "fx_heart": [
+        1328,
+        2366,
+        220,
+        220
+      ],
+      "fx_sweat": [
+        486,
+        2405,
+        220,
+        220
+      ],
+      "fx_tear": [
+        2,
+        2409,
+        220,
+        220
+      ],
+      "head": [
+        606,
+        1144,
+        326,
+        540
+      ],
+      "knee_crease_L": [
+        1464,
+        348,
+        160,
+        140
+      ],
+      "knee_crease_R": [
+        1628,
+        348,
+        160,
+        140
+      ],
+      "mouth_cat": [
+        936,
+        1490,
+        180,
+        120
+      ],
+      "mouth_fang": [
+        1120,
+        1490,
+        180,
+        120
+      ],
+      "mouth_o": [
+        486,
+        2245,
+        180,
+        120
+      ],
+      "mouth_open_s": [
+        226,
+        2409,
+        180,
+        120
+      ],
+      "mouth_pout": [
+        710,
+        2504,
+        180,
+        120
+      ],
+      "mouth_tongue": [
+        894,
+        2504,
+        180,
+        120
+      ],
+      "ponytail": [
+        2,
+        1351,
+        319,
+        436
+      ],
+      "side_lock_L": [
+        1814,
+        348,
+        227,
+        456
+      ],
+      "side_lock_R": [
+        675,
+        1909,
+        201,
+        492
+      ],
+      "sleeve_L_front": [
+        1814,
+        808,
+        226,
+        298
+      ],
+      "sleeve_R_front": [
+        1689,
+        1925,
+        192,
+        365
+      ],
+      "tail": [
+        1451,
+        1925,
+        234,
+        437
+      ],
+      "thigh_L": [
+        1412,
+        1453,
+        559,
+        217
+      ],
+      "thigh_L_front": [
+        936,
+        1674,
+        559,
+        217
+      ],
+      "thigh_R": [
+        325,
+        1688,
+        559,
+        217
+      ],
+      "thigh_R_front": [
+        888,
+        1895,
+        559,
+        217
+      ],
+      "torso": [
+        2,
+        2,
+        936,
+        433
+      ]
+    }
   }
 }

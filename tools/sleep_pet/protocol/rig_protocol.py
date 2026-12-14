@@ -869,6 +869,36 @@ def get_tier_fallback_chain(
     return chain
 
 
+def resolve_manifest_atlas_spec(manifest: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Normalize ``manifest['atlas']`` metadata if present and containing non-empty rects."""
+    raw = manifest.get("atlas")
+    if not isinstance(raw, Mapping):
+        return None
+    raw_rects = raw.get("rects")
+    if not isinstance(raw_rects, Mapping) or not raw_rects:
+        return None
+    asset_name = str(raw.get("asset_name") or "").strip()
+    if not asset_name:
+        return None
+    rects: dict[str, tuple[int, int, int, int]] = {}
+    for sp, rect in raw_rects.items():
+        if isinstance(rect, (list, tuple)) and len(rect) >= 4:
+            x, y, w, h = int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3])
+            if w > 0 and h > 0:
+                rects[str(sp)] = (x, y, w, h)
+    if not rects:
+        return None
+    return {
+        "asset_name": asset_name,
+        "release_tag": str(raw.get("release_tag") or "preset").strip(),
+        "sha256": str(raw.get("sha256") or "").strip().lower(),
+        "size_bytes": int(raw.get("size_bytes") or 0),
+        "width": int(raw.get("width") or 0),
+        "height": int(raw.get("height") or 0),
+        "rects": rects,
+    }
+
+
 def collect_required_sprite_names(manifest: Mapping[str, Any]) -> list[str]:
     """Collect all unique sprite names referenced by ``nodes`` and ``slots``."""
     names: set[str] = set()
@@ -919,8 +949,8 @@ def resolve_tier_assets(
             search_roots.append(mp.parent.parent)
         if mp.parent not in search_roots:
             search_roots.append(mp.parent)
-    module_root = Path(__file__).resolve().parent.parent
-    if module_root not in search_roots:
+    if not search_roots:
+        module_root = Path(__file__).resolve().parent.parent
         search_roots.append(module_root)
 
     chain = get_tier_fallback_chain(tiers, chosen_tier)
@@ -933,7 +963,16 @@ def resolve_tier_assets(
         tier_dirs[tid] = tdir
         tier_scans[tid] = scan_sprite_sizes(tdir)
 
+    atlas_spec = resolve_manifest_atlas_spec(norm)
+    atlas_sizes: dict[str, tuple[int, int]] = (
+        {sp: (rect[2], rect[3]) for sp, rect in atlas_spec["rects"].items()}
+        if atlas_spec is not None
+        else {}
+    )
+
     base_sprite_sizes: dict[str, tuple[int, int]] = dict(tier_scans.get(base_tier, {}))
+    if not base_sprite_sizes and atlas_sizes:
+        base_sprite_sizes.update(atlas_sizes)
     # Ensure nodes missing from base_tier directory still fall back to node sprite_size
     for node in norm["nodes"]:
         sp = node.get("sprite")
@@ -945,6 +984,7 @@ def resolve_tier_assets(
     all_names: set[str] = set(collect_required_sprite_names(norm))
     for scan in tier_scans.values():
         all_names.update(scan.keys())
+    all_names.update(atlas_sizes.keys())
 
     sprite_paths: dict[str, Path] = {}
     sprite_sizes: dict[str, tuple[int, int]] = {}
@@ -952,6 +992,7 @@ def resolve_tier_assets(
     fallback_count = 0
 
     for name in sorted(all_names):
+        found = False
         for tid in chain:
             if name in tier_scans.get(tid, {}):
                 png_path = tier_dirs[tid] / f"{name}.png"
@@ -960,7 +1001,11 @@ def resolve_tier_assets(
                 sprite_tiers[name] = tid
                 if tid != chosen_tier:
                     fallback_count += 1
+                found = True
                 break
+        if not found and name in atlas_sizes:
+            sprite_sizes[name] = atlas_sizes[name]
+            sprite_tiers[name] = chosen_tier
 
     return TierResolution(
         active_tier=chosen_tier,

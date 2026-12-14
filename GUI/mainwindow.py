@@ -11,6 +11,7 @@ from qfluentwidgets.common.style_sheet import setCustomStyleSheet
 from GUI.uic.ui_mainwindow import Ui_MainWindow
 from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
 from GUI.uic.qfluent.components import TextBrowserLite, FlexImageLabel, ExpandButton
+from GUI.uic.qfluent.components.cutin_bubble import MascotBubbleHostMixin, StaticMascotLabel
 from GUI.uic.qfluent.components.icons import CgsIcon
 from GUI.uic.qfluent.components.preset_chips import PresetChipsBar
 from GUI.uic.qfluent.components.site_choice_combo import SiteChoiceComboController
@@ -52,7 +53,7 @@ class _MainWindowGeometryFilter(QObject):
         return False
 
 
-class MitmMainWindow(Ui_MainWindow):
+class MitmMainWindow(MascotBubbleHostMixin, Ui_MainWindow):
     # 几何落盘：与 ToolWorkspaceWindow 同款做法——拖拽/缩放停止后延时写入，避免每帧写盘。
     _geometry_persist_timer = None
     _persist_ready = False
@@ -279,12 +280,12 @@ class MitmMainWindow(Ui_MainWindow):
 
     # === bg and bubble.svg
 
-    def _mk_overlay(self, parent, name, image, *, init=None, lower=False):
+    def _mk_overlay(self, parent, name, image, *, init=None, lower=False, label_cls=ImageLabel):
         current = getattr(self, name, None)
         if current is not None:
             current.hide()
             current.deleteLater()
-        label = ImageLabel(parent)
+        label = label_cls(parent)
         label.setObjectName(name)
         label.setImage(image)
         if init:
@@ -332,7 +333,11 @@ class MitmMainWindow(Ui_MainWindow):
         self.sleepLabel, self.sleepBasePixmap = self._mk_overlay(
             self.sleepWidget, "sleepLabel", _img or str(ori_path.joinpath("docs/public/cgs_sleep.png")),
             init=lambda l: (l.setAlignment(Qt.AlignLeft | Qt.AlignBottom), l.setScaledContents(True)),
+            label_cls=StaticMascotLabel,
         )
+        if getattr(self, "l2d_stage", None) is not None and isinstance(self.sleepWidget.layout(), QStackedLayout):
+            self.l2d_stage.bind_sleep_label(self.sleepLabel)
+        self.sync_mascot_bubble_surface()
         safe_single_shot(0, self._sync_sleep_widget_geometry)
 
     def resizeEvent(self, event):

@@ -10,7 +10,7 @@ import sys
 import time
 from dataclasses import replace as _dc_replace
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from PySide6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -39,11 +39,13 @@ from protocol.rig_protocol import (  # noqa: E402
     EvaluatedLayer,
     RigAnimator,
     TierResolution,
+    collect_required_sprite_names,
     invert_affine,
     iter_split_sample_u,
     load_manifest,
     normalize_manifest,
     normalize_slot_value,
+    resolve_manifest_atlas_spec,
     resolve_tier_assets,
     smoothstep,
     transform_point,
@@ -135,19 +137,45 @@ def _resolve_bubble_font_family() -> str:
             _BUBBLE_FONT_FAMILY = fam
             return fam
 
-    win_fonts = Path(r"C:\Windows\Fonts")
-    for fname in ("msyhbd.ttc", "msyh.ttc", "simhei.ttf", "arialuni.ttf"):
-        fpath = win_fonts / fname
-        if fpath.is_file():
-            fid = QFontDatabase.addApplicationFont(str(fpath))
-            if fid >= 0:
-                loaded = QFontDatabase.applicationFontFamilies(fid)
-                if loaded:
-                    _BUBBLE_FONT_FAMILY = loaded[0]
-                    return _BUBBLE_FONT_FAMILY
+    if sys.platform == "win32":
+        win_fonts = Path(r"C:\Windows\Fonts")
+        for fname in ("msyhbd.ttc", "msyh.ttc", "simhei.ttf", "arialuni.ttf"):
+            fpath = win_fonts / fname
+            if fpath.is_file():
+                fid = QFontDatabase.addApplicationFont(str(fpath))
+                if fid >= 0:
+                    loaded = QFontDatabase.applicationFontFamilies(fid)
+                    if loaded:
+                        _BUBBLE_FONT_FAMILY = loaded[0]
+                        return _BUBBLE_FONT_FAMILY
 
     _BUBBLE_FONT_FAMILY = "Microsoft YaHei UI"
     return _BUBBLE_FONT_FAMILY
+
+
+def slice_atlas_qimages(
+    atlas_img: QImage,
+    rects: Mapping[str, Sequence[int]],
+) -> dict[str, QImage]:
+    """Slice sprite ``QImage`` instances from a single packed atlas in memory."""
+    if atlas_img.isNull():
+        return {}
+    if atlas_img.format() != QImage.Format.Format_ARGB32_Premultiplied:
+        atlas_img = atlas_img.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    sliced: dict[str, QImage] = {}
+    for name, rect in rects.items():
+        if len(rect) < 4:
+            continue
+        x, y, w, h = int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3])
+        if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > atlas_img.width() or y + h > atlas_img.height():
+            continue
+        img = atlas_img.copy(x, y, w, h)
+        if img.isNull():
+            continue
+        if img.format() != QImage.Format.Format_ARGB32_Premultiplied:
+            img = img.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        sliced[str(name)] = img
+    return sliced
 
 
 def format_option_label(key: str) -> str:
@@ -284,6 +312,7 @@ class SleepPetWidget(QWidget):
         self,
         manifest_path: str | Path | None = None,
         *,
+        atlas_path: str | Path | None = None,
         tier: str | None = None,
         scale: float = DEFAULT_SCALE,
         start_timer: bool = True,
@@ -305,6 +334,7 @@ class SleepPetWidget(QWidget):
         self.setMouseTracking(False)
 
         self._manifest_path = Path(manifest_path) if manifest_path is not None else DEFAULT_MANIFEST_PATH
+        self._atlas_path: Path | None = Path(atlas_path) if atlas_path else None
         self._tier_override: str | None = tier
         self._manifest_mtime_ns: int | None = None
         self._watch_manifest = watch_manifest
@@ -478,12 +508,29 @@ class SleepPetWidget(QWidget):
     # ------------------------------------------------------------------
     # Rig & sprite loading / hot reload / tier hot-swap
     # ------------------------------------------------------------------
+    def _resolve_atlas_candidate(self, target: Path, asset_name: str) -> Path | None:
+        candidates: list[Path] = []
+        if self._atlas_path is not None:
+            candidates.append(self._atlas_path)
+        resolved = Path(target).resolve()
+        if len(resolved.parents) > 3:
+            candidates.append(resolved.parents[3] / "__temp" / asset_name)
+        if len(resolved.parents) > 1:
+            candidates.append(resolved.parents[1] / "assets" / asset_name)
+        for cand in candidates:
+            if cand.is_file():
+                return cand
+        return None
+
     def _load_images_for_tier(self, manifest: dict[str, Any], target: Path, tier: str | None) -> tuple[TierResolution, dict[str, QImage], dict[str, QPixmap]]:
         tier_res = resolve_tier_assets(manifest, target, tier=tier)
         new_images: dict[str, QImage] = {}
         new_pixmaps: dict[str, QPixmap] = {}
 
+        # Dev-first: load individual PNGs from disk whenever present.
         for name, png_path in tier_res.sprite_paths.items():
+            if not png_path.is_file():
+                continue
             img = QImage(str(png_path))
             if img.isNull():
                 LOGGER.warning("Failed to load sprite image: %s", png_path)
@@ -492,6 +539,28 @@ class SleepPetWidget(QWidget):
                 img = img.convertToFormat(QImage.Format_ARGB32_Premultiplied)
             new_images[name] = img
             new_pixmaps[name] = QPixmap.fromImage(img)
+
+        # User-mode fallback: slice any missing sprites in memory from the single packed atlas.
+        required_names = set(collect_required_sprite_names(manifest)) | set(tier_res.sprite_sizes.keys())
+        missing_names = [name for name in sorted(required_names) if name not in new_images]
+        if missing_names:
+            atlas_spec = resolve_manifest_atlas_spec(manifest)
+            if atlas_spec is not None:
+                cand = self._resolve_atlas_candidate(target, atlas_spec["asset_name"])
+                if cand is not None:
+                    atlas_qimg = QImage(str(cand))
+                    if atlas_qimg.isNull():
+                        LOGGER.warning("Failed to load atlas image: %s", cand)
+                    else:
+                        missing_rects = {
+                            name: atlas_spec["rects"][name]
+                            for name in missing_names
+                            if name in atlas_spec["rects"]
+                        }
+                        for name, img in slice_atlas_qimages(atlas_qimg, missing_rects).items():
+                            new_images[name] = img
+                            new_pixmaps[name] = QPixmap.fromImage(img)
+
         return tier_res, new_images, new_pixmaps
 
     def reload_rig(
@@ -1436,9 +1505,9 @@ class SleepPetWidget(QWidget):
 
         menu.addSeparator()
 
-        # 4. Dynamic asset tier switcher
+        # 4. Dynamic asset tier switcher (standalone / dev mode only)
         tiers_cfg = self._manifest.get("tiers") or {}
-        if tiers_cfg:
+        if tiers_cfg and not self._embedded:
             tier_sub = menu.addMenu("资产档位 (Tier)")
             tier_group = QActionGroup(tier_sub)
             tier_group.setExclusive(True)
@@ -1459,18 +1528,17 @@ class SleepPetWidget(QWidget):
         sleep_action.toggled.connect(self.set_sleep_mode)
         menu.addAction(sleep_action)
 
-        menu.addSeparator()
-
         if not self._embedded:
+            menu.addSeparator()
+
             reset_action = QAction("重置缩放 (Reset Scale)", menu)
             reset_action.triggered.connect(lambda _checked=False: self.set_scale(DEFAULT_SCALE, keep_center=True))
             menu.addAction(reset_action)
 
-        reload_action = QAction("热重载 Manifest (Reload Rig)", menu)
-        reload_action.triggered.connect(lambda _checked=False: self.reload_rig())
-        menu.addAction(reload_action)
+            reload_action = QAction("热重载 Manifest (Reload Rig)", menu)
+            reload_action.triggered.connect(lambda _checked=False: self.reload_rig())
+            menu.addAction(reload_action)
 
-        if not self._embedded:
             menu.addSeparator()
 
             quit_action = QAction("退出 (Quit)", menu)

@@ -28,7 +28,7 @@ from GUI.core.anim import PopupAnimator
 from GUI.types import GUIFlowStage, PreviewRequestState, SearchLifecycleState, SearchUiState
 from utils.config.qc import cgs_cfg
 from variables import *
-from utils import conf, p, curr_os, select, bs_theme
+from utils import conf, p, curr_os, select, bs_theme, ori_path
 from utils.i18n import get_language, set_language, t
 _UNSET = object()
 
@@ -113,6 +113,11 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self._pending_rv_sauce_visible = False  # CGS006: 工作区窗建窗时应用（addonsInterface.sauceCell）
         self._pending_tool_pages: set[str] = set()
         self._conf_accept_bound = False
+        self._splash_finished = False
+        self._l2d_awaiting_ready_notice = False
+        self._pending_l2d_return_cue = False
+        self._pending_l2d_degrade_reason: str | None = None
+        self._l2d_infobar = None
         # self.log.debug(f'-*- 主进程id {os.getpid()}')
         self.setupUi(self)
         self.exception_feedback_requested.connect(self._show_exception_feedback, Qt.QueuedConnection)
@@ -205,13 +210,218 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
                 import sys
                 sys.excepthook(*sys.exc_info())
             self.startup_only()
+            safe_single_shot(250, self._mount_l2d_stage)
             self._startup_completed = True
+
+    def _mount_l2d_stage(self):
+        if self._closing or getattr(self, "l2d_stage", None) is not None:
+            return
+        from GUI.core.stage_scheme import is_stage_scheme_registered, register_stage_scheme
+        from GUI.manager.cutin_director import CutinDirector
+        from GUI.uic.qfluent.components.cutin_bubble import CutinDialogueController, is_sleep_widget_active
+        from GUI.uic.qfluent.components.l2d_stage_host import CgsCutinOverlay, CgsL2dStageWidget
+        if not is_stage_scheme_registered():
+            register_stage_scheme()
+        self.l2d_stage = CgsL2dStageWidget(self, mount_delay_ms=0)
+        sample_cutin_manifest = ori_path.joinpath("assets", "stage", "@cgs", "sample_cutin_manifest.json")
+        cutin_url = (
+            "cgs-stage://app/index.html?mode=cutin&manifest=cgs-stage://assets/@cgs/sample_cutin_manifest.json"
+            if sample_cutin_manifest.is_file()
+            else ""
+        )
+        self.cutin_overlay = CgsCutinOverlay(
+            self,
+            cutin_url=cutin_url,
+            mount_delay_ms=0,
+        )
+        self.cutin_director = CutinDirector(self, reduced_motion=self.l2d_stage.settings.reduced_motion, stage_enabled=self.l2d_stage.settings.stage_enabled)
+        bridge = "(function(){var b=function(){var r=window.CgsL2dStage;if(!r||window.__cgsCutinPlay)return;window.__cgsStageConfigure=c=>r.setOptions(c||{});window.__cgsStageSetPaused=p=>r.setActive(!p);window.__cgsStageSetGaze=(x,y)=>r.setGaze(x,y);window.__cgsCutinPlay=e=>Promise.resolve(r.playCutin(e)).catch(()=>{});window.__cgsCutinStop=()=>r.stopCutin();};if(window.CgsL2dStage)b();else window.addEventListener('cgs-stage-ready',b,{once:true});})();"
+        for sig, host in ((self.l2d_stage.stage_ready, self.l2d_stage), (self.cutin_overlay.overlay_ready, self.cutin_overlay)):
+            sig.connect(lambda h=host: h.web_page and h.web_page.runJavaScript(bridge))
+        if callable(getattr(self, "_on_l2d_atlas_download_started", None)):
+            self.l2d_stage.atlas_download_started.connect(self._on_l2d_atlas_download_started)
+        self.l2d_stage.stage_ready.connect(lambda: self.cutin_director.set_stage_available(True))
+        self.l2d_stage.stage_ready.connect(self.sync_mascot_bubble_surface)
+        if callable(getattr(self, "_on_l2d_stage_ready_for_guidance", None)):
+            self.l2d_stage.stage_ready.connect(self._on_l2d_stage_ready_for_guidance)
+        self.l2d_stage.degraded_to_static.connect(self._on_stage_degraded_to_static)
+        self.mid_mgr.state_changed.connect(self._on_mid_state_changed_for_stage)
+        self.dl_mgr.all_jobs_finished.connect(self._on_all_jobs_finished_for_stage)
+        self.l2d_stage.headpat_combo_triggered.connect(lambda _n: [self.cutin_director.notify_headpat() for _ in range(5)])
+        self.cutin_director.cutin_triggered.connect(lambda ev, dur: self.cutin_overlay.play_cutin(ev, duration_sec=dur))
+        self.l2d_stage.mount(self); self.cutin_overlay.mount(self)
+        if not self.l2d_stage.is_live:
+            self.refresh_sleep_label_size()
+        self.cutin_dialogue_ctrl = CutinDialogueController(self)
+        self.bind_mascot_bubble_controller(self.cutin_dialogue_ctrl)
+        if is_sleep_widget_active(self):
+            safe_single_shot(1500, self.cutin_dialogue_ctrl.maybe_sync_in_background)
+
+    def _on_mid_state_changed_for_stage(self, st, _s):
+        self.cutin_director.burst_crawl_started.emit(st)
+        l2d_stage = getattr(self, "l2d_stage", None)
+        if l2d_stage is not None:
+            state_val = str(getattr(st, "value", st)).lower()
+            if state_val == "running":
+                l2d_stage.dispatch_event("BURST_CRAWL_START")
+            elif state_val == "idle" and getattr(l2d_stage, "current_state", None) == "WORKING":
+                l2d_stage.set_state("IDLE")
+
+    def _is_conf_dialog_visible(self) -> bool:
+        from shiboken6 import isValid
+
+        dia = getattr(self, "conf_dia", None)
+        return dia is not None and isValid(dia) and dia.isVisible()
+
+    def _close_l2d_infobar(self):
+        from shiboken6 import isValid
+
+        bar = getattr(self, "_l2d_infobar", None)
+        self._l2d_infobar = None
+        if bar is not None and isValid(bar):
+            bar.close()
+
+    def _on_l2d_atlas_download_started(self):
+        self._l2d_awaiting_ready_notice = True
+        self._pending_l2d_degrade_reason = None
+        if (
+            self._splash_finished
+            and not self._closing
+            and os.environ.get("CGS_STARTUP_PROBE") != "1"
+            and self.isVisible()
+            and not self._is_conf_dialog_visible()
+            and not self.sleepWidget.isVisible()
+        ):
+            self._show_l2d_fetching_infobar()
+
+    def _show_l2d_fetching_infobar(self):
+        self._close_l2d_infobar()
+        self._l2d_infobar = notify.show(
+            "info",
+            title="",
+            content=t("正在后台下载 L2D 素材，完成后将自动切换"),
+            parent=self.infobar_surface(),
+            position=InfoBarPosition.TOP,
+            duration=3500,
+            category="l2d_stage",
+        )
+
+    def _on_l2d_stage_ready_for_guidance(self):
+        self._pending_l2d_degrade_reason = None
+        self._close_l2d_infobar()
+        if not self._l2d_awaiting_ready_notice:
+            return
+        self._l2d_awaiting_ready_notice = False
+        if self._closing or os.environ.get("CGS_STARTUP_PROBE") == "1":
+            return
+        if self._is_conf_dialog_visible() or not self._splash_finished or not self.isVisible():
+            self._pending_l2d_return_cue = True
+            return
+        self._announce_l2d_ready_on_main_window()
+
+    def _consume_pending_l2d_return_cue(self):
+        from shiboken6 import isValid
+
+        if not isValid(self) or self._closing or self._is_conf_dialog_visible() or not self._pending_l2d_return_cue:
+            return
+        l2d_stage = getattr(self, "l2d_stage", None)
+        self._pending_l2d_return_cue = False
+        if l2d_stage is not None and l2d_stage.is_live and self.isVisible():
+            self._announce_l2d_ready_on_main_window()
+
+    def _announce_l2d_ready_on_main_window(self):
+        self._close_l2d_infobar()
+        l2d_stage = getattr(self, "l2d_stage", None)
+        if l2d_stage is not None and l2d_stage.is_live:
+            l2d_stage.set_state("HAPPY")
+        self._l2d_infobar = notify.show(
+            "success",
+            title="",
+            content=t("L2D 看板娘已就绪 · 点击可互动"),
+            parent=self.infobar_surface(),
+            position=InfoBarPosition.TOP,
+            duration=3200,
+            category="l2d_stage",
+        )
+
+    def _announce_l2d_degrade_warning(self, reason: str):
+        if reason in ("disabled", "reduced_motion"):
+            return
+        self._close_l2d_infobar()
+        self._l2d_infobar = notify.show(
+            "warning",
+            title="",
+            content=t("L2D 看板娘素材下载失败，已保持静态看板图；请在配置检查代理后切换 L2D 重试"),
+            parent=self.infobar_surface(),
+            position=InfoBarPosition.TOP,
+            duration=6000,
+            category="l2d_stage",
+        )
+
+    def _retry_l2d_stage_if_needed(self):
+        l2d_stage = getattr(self, "l2d_stage", None)
+        if l2d_stage is not None and hasattr(l2d_stage, "retry_if_needed"):
+            l2d_stage.retry_if_needed()
+
+    def _on_stage_degraded_to_static(self, reason):
+        # _degrade() 只 show() sleepLabel；它被 QStackedLayout 接管期间几何被挪到 (0,0)，
+        # 不触发宿主 Resize 就没人调 refresh_sleep_label_size，静态图会顶在顶部。
+        self.refresh_sleep_label_size()
+        self.sync_mascot_bubble_surface()
+        self._l2d_awaiting_ready_notice = False
+        if reason in ("disabled", "reduced_motion"):
+            self._pending_l2d_return_cue = False
+            self._pending_l2d_degrade_reason = None
+            return
+        if self._closing or os.environ.get("CGS_STARTUP_PROBE") == "1" or not hasattr(self, "infobar_surface"):
+            return
+        if not getattr(self, "_splash_finished", False):
+            self._pending_l2d_degrade_reason = reason
+            return
+        if self.isVisible() and not self._is_conf_dialog_visible():
+            self._announce_l2d_degrade_warning(reason)
+
+    def _on_all_jobs_finished_for_stage(self):
+        es = list(self.task_mgr._entries.values())
+        if not es:
+            return
+        l2d_stage = getattr(self, "l2d_stage", None)
+        if all(e.progress.completed and e.progress.job_successful for e in es):
+            self.cutin_director.notify_all_tasks_complete(
+                {"total": len(es), "completed": len(es), "remaining": 0, "job_successful": True}
+            )
+            if l2d_stage is not None:
+                l2d_stage.dispatch_event("ALL_TASKS_COMPLETE")
+        elif any(not e.progress.job_successful for e in es):
+            if l2d_stage is not None:
+                l2d_stage.dispatch_event("DOWNLOAD_ERROR")
 
     def _restore_feedback_panel(self):
         from GUI.tools.chore import TextUtils
         self.textBrowser.clear()
         self.textBrowser.append(TextUtils.description())
         self.textBrowser.moveCursor(QTextCursor.MoveOperation.End)
+
+    def _finish_splash_and_announce_l2d(self):
+        from shiboken6 import isValid
+
+        if not isValid(self):
+            return
+        self.splashScreen.finish()
+        self._splash_finished = True
+        if self._closing or os.environ.get("CGS_STARTUP_PROBE") == "1" or not self.isVisible():
+            return
+        l2d_stage = getattr(self, "l2d_stage", None)
+        if l2d_stage is not None and l2d_stage.is_atlas_fetching:
+            self._l2d_awaiting_ready_notice = True
+            if not self.sleepWidget.isVisible():
+                self._show_l2d_fetching_infobar()
+        elif self._pending_l2d_degrade_reason:
+            reason = self._pending_l2d_degrade_reason
+            self._pending_l2d_degrade_reason = None
+            self._announce_l2d_degrade_warning(reason)
+        elif self._pending_l2d_return_cue:
+            self._consume_pending_l2d_return_cue()
 
     def startup_only(self):
         from GUI.manager import UpdateNotifier
@@ -222,7 +432,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.timeline_tip_mgr.check_on_startup()
         past = time.time() - self.st
         delay_ms = int((0 if past >= self.splashWait else self.splashWait - past) * 1000)
-        safe_single_shot(delay_ms, self.splashScreen.finish)
+        safe_single_shot(delay_ms, self._finish_splash_and_announce_l2d)
         safe_single_shot(delay_ms + 260, self._maybe_auto_start_tour)
         safe_single_shot(delay_ms + 380, self._run_env_preflight)
         if os.environ.get("CGS_STARTUP_PROBE") != "1":
@@ -498,6 +708,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
 
     def _chooseBox_changed_handle(self, index):
         self._pending_tool_pages.clear()
+        l2d_stage = getattr(self, "l2d_stage", None)
         if index <= 0:
             self.search_ui_state = SearchUiState()
             self.web_is_r18 = False
@@ -506,6 +717,12 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.preview_mgr.handle_choosebox_changed(index, None)
             self.siteLatencyCapsule.clear_site()
             self.presetChipsBar.set_site_presets(0, [])
+            if (
+                l2d_stage is not None
+                and l2d_stage.is_live
+                and getattr(l2d_stage, "current_state", None) in ("DROWSY", "WORKING")
+            ):
+                l2d_stage.set_state("IDLE")
             self.refresh_lifecycle_state()
             return
 
@@ -538,6 +755,8 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.set_completer()
         self.siteLatencyCapsule.probe_site(index, gui_site_runtime=self.gui_site_runtime)
         self.flow_stage = GUIFlowStage.IDLE
+        if l2d_stage is not None and l2d_stage.is_live:
+            l2d_stage.dispatch_event("SITE_SELECT_R18" if self.web_is_r18 else "SITE_SELECT_NORMAL")
         self.preprocess_mgr.handle_choosebox_changed(index, self.gui_site_runtime)
         # 趁预处理 / 用户输入空档，把 Qt6WebEngineCore.dll 顺序扫进系统页缓存。
         self.schedule_webengine_pread()
@@ -1217,6 +1436,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
                     self.preview_mgr.create_worker(self.gui_site_runtime)
         if browser is not None:
             browser.apply_standard_environment()
+        self._retry_l2d_stage_if_needed()
 
     def _on_capsule_proxy_mode_changed(self, enabled: bool):
         from GUI.browser_window import BrowserWindow as BrowserWindowCls
@@ -1274,6 +1494,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
                 )
         elif browser is not None:
             browser.apply_standard_environment()
+        self._retry_l2d_stage_if_needed()
 
     def crawl_end(self, imgs_path):
         self.refresh_lifecycle_state()
@@ -1393,6 +1614,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.preprocess_mgr.cleanup()
         if getattr(self, "preview_mgr", None):
             self.preview_mgr.shutdown()
+        [getattr(self, a).shutdown() for a in ("cutin_dialogue_ctrl", "l2d_stage", "cutin_overlay") if getattr(self, a, None)]
         event.accept()
         self.destroy()  # 窗口关闭销毁
         if self.dl_mgr is not None:

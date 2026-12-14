@@ -212,6 +212,9 @@ def _run_gui_app(SpiderGUI) -> bool:
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
+    from GUI.core.stage_scheme import register_stage_scheme
+
+    register_stage_scheme()
     app = QApplication(sys.argv)
     install_qt_translators(app, conf.lang)
     from GUI.core.spinbox_compat import install_spinbox_compat
