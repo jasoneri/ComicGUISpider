@@ -14,11 +14,11 @@ touching the text.
 """
 from dataclasses import dataclass
 
-from PySide6.QtCore import Qt, Signal, QSize, QPoint, QEvent
+from PySide6.QtCore import Qt, Signal, QSize, QPoint, QEvent, QTimer
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
-    QWidget, QFrame, QHBoxLayout, QVBoxLayout, QStackedWidget,
-    QPushButton, QGraphicsDropShadowEffect, QSizePolicy,
+    QAbstractButton, QWidget, QFrame, QHBoxLayout, QVBoxLayout, QStackedWidget,
+    QMenu, QPushButton, QGraphicsDropShadowEffect, QSizePolicy,
 )
 
 from qfluentwidgets import (
@@ -60,12 +60,14 @@ class SearchSuggestMenu(RoundMenu):
     itemChosen = Signal(str)
     entryRemoved = Signal(object)  # SuggestEntry
     addPresetRequested = Signal()
+    visibilityChanged = Signal(bool)
 
     def __init__(self, line_edit: LineEdit):
         super().__init__(parent=line_edit)
         self.lineEdit = line_edit
         self._entries: list = []  # SuggestEntry per row, None for section headers
         self._choosing = False
+        self._pressed_row = -1
         self._preset_bar = None
         self._preset_chip_connected = False
         self._syntax_buttons: list[QPushButton] = []
@@ -73,17 +75,33 @@ class SearchSuggestMenu(RoundMenu):
         self._last_preset_sig: tuple[int, tuple[str, ...]] | None = None
         self._syncing_pivot = False
 
+        # RoundMenu defaults to Qt.Popup, whose QApplication::openPopup grabs
+        # keyboard/mouse and breaks normal typing + IME in line_edit. Use a
+        # non-activating ToolTip surface so focus and IME remain in line_edit.
+        self.setWindowFlags(
+            Qt.ToolTip
+            | Qt.FramelessWindowHint
+            | Qt.NoDropShadowWindowHint
+            | Qt.WindowDoesNotAcceptFocus
+        )
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setFocusPolicy(Qt.NoFocus)
+
         self.view.setItemDelegate(IndicatorMenuItemDelegate())
         self.view.setObjectName('searchSuggestListWidget')
+        self.view.setFocusPolicy(Qt.NoFocus)
         self.view.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.view.setItemHeight(_ROW_HEIGHT)
         self.view.setMaxVisibleItems(_MAX_VISIBLE_HISTORY_ROWS)
+        self.view.viewport().installEventFilter(self)
 
         self.hBoxLayout.removeWidget(self.view)
         self.view.setGraphicsEffect(None)
 
         self._panel = QFrame(self)
         self._panel.setObjectName("searchSuggestPanel")
+        self._panel.setFocusPolicy(Qt.NoFocus)
         self.hBoxLayout.addWidget(self._panel, 1)
 
         self._panel_shadow = QGraphicsDropShadowEffect(self._panel)
@@ -98,6 +116,7 @@ class SearchSuggestMenu(RoundMenu):
 
         self.pivot_host = QWidget(self._panel)
         self.pivot_host.setObjectName("searchSuggestPivotHost")
+        self.pivot_host.setFocusPolicy(Qt.NoFocus)
         pivot_layout = QHBoxLayout(self.pivot_host)
         pivot_layout.setContentsMargins(10, 2, 10, 2)
         pivot_layout.setSpacing(4)
@@ -125,11 +144,13 @@ class SearchSuggestMenu(RoundMenu):
         self._pivot_divider.setVisible(False)
 
         self.stack = QStackedWidget(self._panel)
+        self.stack.setFocusPolicy(Qt.NoFocus)
         self.stack.setMinimumSize(0, 0)
         self.stack.addWidget(self.view)
 
         self.preset_page = QWidget(self._panel)
         self.preset_page.setObjectName("searchSuggestPresetPage")
+        self.preset_page.setFocusPolicy(Qt.NoFocus)
         preset_layout = QVBoxLayout(self.preset_page)
         preset_layout.setContentsMargins(12, 8, 12, 10)
         preset_layout.setSpacing(6)
@@ -189,6 +210,7 @@ class SearchSuggestMenu(RoundMenu):
         preset_layout.addLayout(syntax_header_row)
 
         self._syntax_items_host = QWidget(self.preset_page)
+        self._syntax_items_host.setFocusPolicy(Qt.NoFocus)
         self._syntax_items_layout = QVBoxLayout(self._syntax_items_host)
         self._syntax_items_layout.setContentsMargins(0, 0, 0, 0)
         self._syntax_items_layout.setSpacing(4)
@@ -219,6 +241,11 @@ class SearchSuggestMenu(RoundMenu):
             return
         self._preset_bar = preset_bar
         preset_bar.setParent(self.preset_page)
+        preset_bar.setFocusPolicy(Qt.NoFocus)
+        for sub_name in ("scroll_area", "_wrap_scroll", "pin_btn"):
+            sub = getattr(preset_bar, sub_name, None)
+            if sub is not None:
+                sub.setFocusPolicy(Qt.NoFocus)
         preset_bar.pin_btn.setVisible(False)
         preset_bar.set_wrap_mode(True)
         self._preset_bar_holder.addWidget(preset_bar)
@@ -338,6 +365,10 @@ class SearchSuggestMenu(RoundMenu):
         if not entries:
             return False
         self._choosing = False
+        self._pressed_row = -1
+        for act in list(self._actions):
+            QMenu.removeAction(self, act)
+        self._actions.clear()
         self.view.clear()
         self._entries = []
         # 行宽必须落在菜单边距之内（RoundMenu hBoxLayout 边距 12/8/12/20，
@@ -363,6 +394,7 @@ class SearchSuggestMenu(RoundMenu):
 
     def _add_section_header(self, title: str, width: int):
         host = QWidget(self)
+        host.setFocusPolicy(Qt.NoFocus)
         layout = QHBoxLayout(host)
         layout.setContentsMargins(10, 4, 10, 2)
         layout.addWidget(CaptionLabel(title, host))
@@ -372,6 +404,7 @@ class SearchSuggestMenu(RoundMenu):
 
     def _add_entry_row(self, entry: SuggestEntry, width: int):
         host = QWidget(self)
+        host.setFocusPolicy(Qt.NoFocus)
         layout = QHBoxLayout(host)
         layout.setContentsMargins(10, 0, 6, 0)
         layout.setSpacing(4)
@@ -392,6 +425,9 @@ class SearchSuggestMenu(RoundMenu):
             layout.addWidget(badge_lbl)
         if entry.deletable:
             button = TransparentToolButton(FluentIcon.CLOSE, host)
+            button.setObjectName("suggestRowDeleteBtn")
+            button.setFocusPolicy(Qt.NoFocus)
+            button.setCursor(Qt.PointingHandCursor)
             button.setFixedSize(_DELETE_BUTTON_SIZE, _DELETE_BUTTON_SIZE)
             button.setIconSize(QSize(10, 10))
             button.clicked.connect(lambda _=False, e=entry: self.entryRemoved.emit(e))
@@ -575,6 +611,15 @@ class SearchSuggestMenu(RoundMenu):
         self._reposition_clamped()
         self.show()
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.visibilityChanged.emit(True)
+
+    def hideEvent(self, e):
+        self._pressed_row = -1
+        super().hideEvent(e)
+        self.visibilityChanged.emit(False)
+
     def mousePressEvent(self, e):
         w = self.childAt(e.pos())
         if w is not None and (w is self._panel or self._panel.isAncestorOf(w)):
@@ -584,11 +629,11 @@ class SearchSuggestMenu(RoundMenu):
     # ---- keyboard ----
 
     def handle_key_press(self, e: QEvent) -> bool:
-        """Consume a KeyPress aimed at the line edit while the popup is open.
+        """Consume navigation KeyPress events forwarded from the focused line edit.
 
-        The popup is shown non-modally (show(), not exec()), so Qt.Popup's
-        keyboard grab does not apply and keys stay in the line edit; the
-        controller forwards them here (R1: navigation otherwise dead).
+        Because the popup uses Qt.ToolTip | Qt.WindowDoesNotAcceptFocus rather
+        than Qt.Popup, normal typing and IME stay directly in the line edit and
+        only navigation/accept/dismiss keys are handled here.
         Returns True when the key was consumed.
         """
         key = e.key()
@@ -620,12 +665,40 @@ class SearchSuggestMenu(RoundMenu):
             return False
         return False
 
+    def _entry_at_viewport_pos(self, pos: QPoint) -> tuple[int, SuggestEntry | None]:
+        child = self.view.viewport().childAt(pos)
+        while child is not None and child is not self.view.viewport():
+            if isinstance(child, QAbstractButton):
+                return -1, None
+            child = child.parentWidget()
+        item = self.view.itemAt(pos)
+        if item is None:
+            return -1, None
+        row = self.view.row(item)
+        if 0 <= row < len(self._entries):
+            return row, self._entries[row]
+        return -1, None
+
     def eventFilter(self, obj, e: QEvent) -> bool:
         if obj is self._preset_bar and e.type() == QEvent.Show:
             if not self._preset_bar.chip_terms():
                 self._preset_bar.setVisible(False)
                 self.preset_empty_label.setVisible(True)
                 return True
+        if obj is self.view.viewport():
+            if e.type() == QEvent.MouseButtonPress and e.button() == Qt.LeftButton:
+                row, entry = self._entry_at_viewport_pos(e.position().toPoint())
+                self._pressed_row = row if entry is not None else -1
+            elif e.type() == QEvent.MouseButtonRelease and e.button() == Qt.LeftButton:
+                pressed_row = self._pressed_row
+                self._pressed_row = -1
+                row, entry = self._entry_at_viewport_pos(e.position().toPoint())
+                if entry is not None and row == pressed_row and self.isVisible() and not self._choosing:
+                    QTimer.singleShot(
+                        0,
+                        lambda cand=entry: self._choose(cand) if (self.isVisible() and not self._choosing) else None,
+                    )
+            return super().eventFilter(obj, e)
         if e.type() == QEvent.KeyPress and self.handle_key_press(e):
             return True
         if e.type() == QEvent.MouseButtonRelease and e.button() == Qt.LeftButton:
