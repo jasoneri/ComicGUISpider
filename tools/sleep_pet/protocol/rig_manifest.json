@@ -1,0 +1,1312 @@
+{
+  "version": "1.5.0",
+  "canvas": {
+    "width": 1280,
+    "height": 720
+  },
+  "animation": {
+    "leg_speed": 1,
+    "leg_min_deg": 1,
+    "leg_max_deg": -74,
+    "thigh_follow_ratio": 0.05,
+    "blink_interval_sec": 3.8
+  },
+  "slots": {
+    "eye_slot": {
+      "default": "eye_open",
+      "options": [
+        "eye_open",
+        "eye_half",
+        "eye_closed",
+        "eye_smile",
+        "eye_shy",
+        "eye_teary",
+        "eye_dot"
+      ]
+    },
+    "blush_slot": {
+      "default": "blush_normal",
+      "options": [
+        "none",
+        "blush_normal",
+        "blush_shy"
+      ]
+    },
+    "mouth_slot": {
+      "default": "mouth_cat",
+      "options": [
+        "mouth_cat",
+        "mouth_open_s",
+        "mouth_fang",
+        "mouth_o",
+        "mouth_pout",
+        "mouth_tongue"
+      ]
+    },
+    "fx_slot": {
+      "default": "none",
+      "options": [
+        "none",
+        "fx_gloom",
+        "fx_tear",
+        "fx_sweat",
+        "fx_anger",
+        "fx_bubble",
+        "fx_heart"
+      ]
+    }
+  },
+  "nodes": [
+    {
+      "id": "torso",
+      "parent": null,
+      "sprite": "torso",
+      "slot": null,
+      "z": 20,
+      "x": 355.5,
+      "y": 502,
+      "pivot_x": 468,
+      "pivot_y": 216.5,
+      "scale_x": 0.67,
+      "scale_y": 0.67,
+      "rotation": 0,
+      "sprite_size": [
+        936,
+        433
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "tail",
+      "parent": "torso",
+      "sprite": "tail",
+      "slot": null,
+      "z": 8,
+      "x": 227,
+      "y": -54,
+      "pivot_x": 70,
+      "pivot_y": 402,
+      "scale_x": 0.56,
+      "scale_y": 0.56,
+      "rotation": -5,
+      "sprite_size": [
+        234,
+        437
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "thigh_R",
+      "parent": "torso",
+      "sprite": "thigh_R",
+      "slot": null,
+      "z": 10,
+      "x": 262,
+      "y": 23,
+      "pivot_x": 55,
+      "pivot_y": 115.5,
+      "scale_x": 0.635,
+      "scale_y": 0.635,
+      "rotation": 2.6,
+      "sprite_size": [
+        559,
+        217
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "calf_R",
+      "parent": "thigh_R",
+      "sprite": "calf_R",
+      "slot": null,
+      "z": 10.4,
+      "x": 276.23,
+      "y": 0,
+      "pivot_x": 60,
+      "pivot_y": 106,
+      "scale_x": 0.7062,
+      "scale_y": 0.7062,
+      "rotation": -1.2,
+      "sprite_size": [
+        590,
+        164
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "thigh_L",
+      "parent": "torso",
+      "sprite": "thigh_L",
+      "slot": null,
+      "z": 12,
+      "x": 254,
+      "y": 22,
+      "pivot_x": 55,
+      "pivot_y": 115.5,
+      "scale_x": 0.635,
+      "scale_y": 0.635,
+      "rotation": 4.2,
+      "sprite_size": [
+        559,
+        217
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "calf_L",
+      "parent": "thigh_L",
+      "sprite": "calf_L",
+      "slot": null,
+      "z": 12.4,
+      "x": 276.23,
+      "y": 0,
+      "pivot_x": 60,
+      "pivot_y": 106,
+      "scale_x": 0.7062,
+      "scale_y": 0.7062,
+      "rotation": 0,
+      "sprite_size": [
+        669,
+        164
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "forearm_L",
+      "parent": "torso",
+      "sprite": "forearm_L",
+      "slot": null,
+      "z": 21,
+      "x": -296.5,
+      "y": 58,
+      "pivot_x": 62,
+      "pivot_y": 106,
+      "scale_x": 0.536,
+      "scale_y": 0.542,
+      "rotation": -1.8,
+      "sprite_size": [
+        475,
+        247
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "forearm_R",
+      "parent": "torso",
+      "sprite": "forearm_R",
+      "slot": null,
+      "z": 23,
+      "x": 2,
+      "y": 104,
+      "pivot_x": 416,
+      "pivot_y": 165,
+      "scale_x": 0.635,
+      "scale_y": 0.635,
+      "rotation": 9.8,
+      "sprite_size": [
+        476,
+        305
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "head",
+      "parent": "torso",
+      "sprite": "head",
+      "slot": null,
+      "z": 30,
+      "x": -113,
+      "y": -77,
+      "pivot_x": 176,
+      "pivot_y": 434,
+      "scale_x": 0.688,
+      "scale_y": 0.686,
+      "rotation": 0,
+      "sprite_size": [
+        326,
+        540
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "ponytail",
+      "parent": "head",
+      "sprite": "ponytail",
+      "slot": null,
+      "z": 24,
+      "x": 78.5,
+      "y": -227.5,
+      "pivot_x": 42,
+      "pivot_y": 90,
+      "scale_x": 0.51333,
+      "scale_y": 0.63667,
+      "rotation": 2.5,
+      "sprite_size": [
+        274,
+        419
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "back_hair",
+      "parent": "head",
+      "sprite": "back_hair",
+      "slot": null,
+      "z": 25,
+      "x": -12.5,
+      "y": -144.5,
+      "pivot_x": 259,
+      "pivot_y": 265,
+      "scale_x": 0.579,
+      "scale_y": 0.638,
+      "rotation": 0,
+      "sprite_size": [
+        518,
+        529
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "ear_L",
+      "parent": "head",
+      "sprite": "ear_L",
+      "slot": null,
+      "z": 28,
+      "x": -79.5,
+      "y": -240,
+      "pivot_x": 75,
+      "pivot_y": 166,
+      "scale_x": 0.642,
+      "scale_y": 0.642,
+      "rotation": 0,
+      "sprite_size": [
+        144,
+        194
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "ear_R",
+      "parent": "head",
+      "sprite": "ear_R",
+      "slot": null,
+      "z": 29,
+      "x": 82,
+      "y": -200.5,
+      "pivot_x": 75,
+      "pivot_y": 180,
+      "scale_x": 0.69,
+      "scale_y": 0.69,
+      "rotation": 0,
+      "sprite_size": [
+        156,
+        212
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "blush_slot",
+      "parent": "head",
+      "sprite": "blush_shy",
+      "slot": "blush_slot",
+      "z": 31,
+      "x": -20.5,
+      "y": -86.5,
+      "pivot_x": 240,
+      "pivot_y": 80,
+      "scale_x": 0.33834,
+      "scale_y": 0.29667,
+      "rotation": 7,
+      "sprite_size": [
+        480,
+        160
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "eye_slot",
+      "parent": "head",
+      "sprite": "eye_half",
+      "slot": "eye_slot",
+      "z": 32,
+      "x": -20.5,
+      "y": -134,
+      "pivot_x": 300,
+      "pivot_y": 150,
+      "scale_x": 0.335,
+      "scale_y": 0.35,
+      "rotation": 7,
+      "sprite_size": [
+        600,
+        300
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "split_x": 268,
+      "eye_spacing": 0,
+      "sprite_overrides": {}
+    },
+    {
+      "id": "mouth_slot",
+      "parent": "head",
+      "sprite": "mouth_fang",
+      "slot": "mouth_slot",
+      "z": 33,
+      "x": -39,
+      "y": -55,
+      "pivot_x": 90,
+      "pivot_y": 60,
+      "scale_x": 0.29167,
+      "scale_y": 0.255,
+      "rotation": 8,
+      "sprite_size": [
+        180,
+        120
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {
+        "mouth_fang": {
+          "dy": 2,
+          "scale_mul_x": 1.05,
+          "scale_mul_y": 1.05
+        },
+        "mouth_o": {
+          "dy": 2,
+          "scale_mul_x": 1.05,
+          "scale_mul_y": 1.05
+        },
+        "mouth_open_s": {
+          "dy": 2,
+          "scale_mul_x": 1.08,
+          "scale_mul_y": 1.08
+        },
+        "mouth_pout": {
+          "scale_mul_x": 1.06,
+          "scale_mul_y": 1.06
+        },
+        "mouth_tongue": {
+          "dy": 2,
+          "scale_mul_x": 1.05,
+          "scale_mul_y": 1.05
+        }
+      }
+    },
+    {
+      "id": "side_lock_L",
+      "parent": "head",
+      "sprite": "side_lock_L",
+      "slot": null,
+      "z": 34,
+      "x": -110.05,
+      "y": -232.35,
+      "pivot_x": 113.5,
+      "pivot_y": 82,
+      "scale_x": 0.605,
+      "scale_y": 0.675,
+      "rotation": 0,
+      "sprite_size": [
+        227,
+        456
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "side_lock_R",
+      "parent": "head",
+      "sprite": "side_lock_R",
+      "slot": null,
+      "z": 34,
+      "x": 82.5,
+      "y": -228,
+      "pivot_x": 100,
+      "pivot_y": 88.5,
+      "scale_x": 0.58033,
+      "scale_y": 0.665,
+      "rotation": -3,
+      "sprite_size": [
+        200,
+        492
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "bangs",
+      "parent": "head",
+      "sprite": "bangs",
+      "slot": null,
+      "z": 35,
+      "x": -16.8,
+      "y": -179.5,
+      "pivot_x": 237,
+      "pivot_y": 172.5,
+      "scale_x": 0.72434,
+      "scale_y": 0.72,
+      "rotation": -0.3,
+      "sprite_size": [
+        474,
+        345
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "fx_slot",
+      "parent": "head",
+      "sprite": "none",
+      "slot": "fx_slot",
+      "z": 36,
+      "x": 102,
+      "y": -185,
+      "pivot_x": 110,
+      "pivot_y": 110,
+      "scale_x": 0.36,
+      "scale_y": 0.36,
+      "rotation": 0,
+      "sprite_size": [
+        220,
+        220
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {
+        "fx_bubble": {
+          "dx": -138,
+          "dy": 118,
+          "scale_mul_x": 0.89,
+          "scale_mul_y": 0.89
+        },
+        "fx_gloom": {
+          "dx": -125,
+          "dy": -40,
+          "scale_mul_x": 1.25,
+          "scale_mul_y": 1.25
+        },
+        "fx_tear": {
+          "dx": -54,
+          "dy": 84,
+          "scale_mul_x": 0.78,
+          "scale_mul_y": 0.78
+        },
+        "fx_sweat": {
+          "dx": -26,
+          "dy": 8,
+          "scale_mul_x": 1.05,
+          "scale_mul_y": 1.05
+        },
+        "fx_anger": {
+          "dx": -12,
+          "dy": -24,
+          "scale_mul_x": 0.94,
+          "scale_mul_y": 0.94
+        },
+        "fx_heart": {
+          "dx": 24,
+          "dy": -38,
+          "scale_mul_x": 1.15,
+          "scale_mul_y": 1.15
+        }
+      }
+    },
+    {
+      "id": "collar_front",
+      "parent": "torso",
+      "sprite": "collar_front",
+      "slot": null,
+      "z": 30.5,
+      "x": 0,
+      "y": 0,
+      "pivot_x": 288,
+      "pivot_y": 160.5,
+      "scale_x": 0.67,
+      "scale_y": 0.67,
+      "rotation": 0,
+      "sprite_size": [
+        270,
+        234
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "sleeve_L_front",
+      "parent": "torso",
+      "sprite": "sleeve_L_front",
+      "slot": null,
+      "z": 21.5,
+      "x": 0,
+      "y": 0,
+      "pivot_x": 468,
+      "pivot_y": 176.5,
+      "scale_x": 0.67,
+      "scale_y": 0.67,
+      "rotation": 0,
+      "sprite_size": [
+        226,
+        298
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "sleeve_R_front",
+      "parent": "torso",
+      "sprite": "sleeve_R_front",
+      "slot": null,
+      "z": 23.5,
+      "x": 0,
+      "y": 0,
+      "pivot_x": 74,
+      "pivot_y": 166.5,
+      "scale_x": 0.67,
+      "scale_y": 0.67,
+      "rotation": 0,
+      "sprite_size": [
+        192,
+        365
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "thigh_R_front",
+      "parent": "thigh_R",
+      "sprite": "thigh_R_front",
+      "slot": null,
+      "z": 10.8,
+      "x": 0,
+      "y": 0,
+      "pivot_x": 55,
+      "pivot_y": 115.5,
+      "scale_x": 0.635,
+      "scale_y": 0.635,
+      "rotation": 0,
+      "sprite_size": [
+        559,
+        217
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "knee_crease_R",
+      "parent": "thigh_R",
+      "sprite": "knee_crease_R",
+      "slot": null,
+      "z": 10.9,
+      "x": 276.23,
+      "y": 0,
+      "pivot_x": 80,
+      "pivot_y": 120,
+      "scale_x": 0.635,
+      "scale_y": 0.635,
+      "rotation": 0,
+      "opacity": 0,
+      "sprite_size": [
+        160,
+        140
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "thigh_L_front",
+      "parent": "thigh_L",
+      "sprite": "thigh_L_front",
+      "slot": null,
+      "z": 12.8,
+      "x": 0,
+      "y": 0,
+      "pivot_x": 55,
+      "pivot_y": 115.5,
+      "scale_x": 0.635,
+      "scale_y": 0.635,
+      "rotation": 0,
+      "sprite_size": [
+        559,
+        217
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "knee_crease_L",
+      "parent": "thigh_L",
+      "sprite": "knee_crease_L",
+      "slot": null,
+      "z": 12.9,
+      "x": 276.23,
+      "y": 0,
+      "pivot_x": 80,
+      "pivot_y": 120,
+      "scale_x": 0.635,
+      "scale_y": 0.635,
+      "rotation": 0,
+      "opacity": 0,
+      "sprite_size": [
+        160,
+        140
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    },
+    {
+      "id": "bangs_shadow",
+      "parent": "head",
+      "sprite": "bangs_shadow",
+      "slot": null,
+      "z": 31.5,
+      "x": -16.8,
+      "y": -179.5,
+      "pivot_x": 237,
+      "pivot_y": 172.5,
+      "scale_x": 0.716,
+      "scale_y": 0.72,
+      "rotation": -0.3,
+      "opacity": 1,
+      "sprite_size": [
+        474,
+        345
+      ],
+      "visible": true,
+      "pivot_mode": "explicit",
+      "sprite_overrides": {}
+    }
+  ],
+  "canonical_sprite_sizes": {
+    "back_hair": [
+      518,
+      530
+    ],
+    "bangs": [
+      472,
+      342
+    ],
+    "bangs_shadow": [
+      472,
+      342
+    ],
+    "blush_normal": [
+      480,
+      160
+    ],
+    "blush_shy": [
+      480,
+      160
+    ],
+    "calf_L": [
+      669,
+      164
+    ],
+    "calf_R": [
+      590,
+      164
+    ],
+    "collar_front": [
+      270,
+      234
+    ],
+    "ear_L": [
+      144,
+      195
+    ],
+    "ear_R": [
+      157,
+      212
+    ],
+    "eye_closed": [
+      600,
+      300
+    ],
+    "eye_dot": [
+      600,
+      300
+    ],
+    "eye_half": [
+      600,
+      300
+    ],
+    "eye_open": [
+      600,
+      300
+    ],
+    "eye_shy": [
+      600,
+      300
+    ],
+    "eye_smile": [
+      600,
+      300
+    ],
+    "eye_teary": [
+      600,
+      300
+    ],
+    "forearm_L": [
+      475,
+      247
+    ],
+    "forearm_R": [
+      476,
+      305
+    ],
+    "fx_anger": [
+      220,
+      220
+    ],
+    "fx_bubble": [
+      220,
+      220
+    ],
+    "fx_gloom": [
+      220,
+      220
+    ],
+    "fx_heart": [
+      220,
+      220
+    ],
+    "fx_sweat": [
+      220,
+      220
+    ],
+    "fx_tear": [
+      220,
+      220
+    ],
+    "head": [
+      326,
+      540
+    ],
+    "knee_crease_L": [
+      160,
+      140
+    ],
+    "knee_crease_R": [
+      160,
+      140
+    ],
+    "mouth_cat": [
+      180,
+      120
+    ],
+    "mouth_fang": [
+      180,
+      120
+    ],
+    "mouth_o": [
+      180,
+      120
+    ],
+    "mouth_open_s": [
+      180,
+      120
+    ],
+    "mouth_pout": [
+      180,
+      120
+    ],
+    "mouth_tongue": [
+      180,
+      120
+    ],
+    "ponytail": [
+      319,
+      436
+    ],
+    "side_lock_L": [
+      227,
+      456
+    ],
+    "side_lock_R": [
+      201,
+      492
+    ],
+    "sleeve_L_front": [
+      226,
+      298
+    ],
+    "sleeve_R_front": [
+      192,
+      365
+    ],
+    "tail": [
+      234,
+      437
+    ],
+    "thigh_L": [
+      559,
+      217
+    ],
+    "thigh_L_front": [
+      559,
+      217
+    ],
+    "thigh_R": [
+      559,
+      217
+    ],
+    "thigh_R_front": [
+      559,
+      217
+    ],
+    "torso": [
+      936,
+      433
+    ]
+  },
+  "active_tier": "local-1k",
+  "sprites_dir": "assets/sprites",
+  "tiers": {
+    "local-1k": {
+      "label": "Stage 1 · Local 1K (Base Rig)",
+      "sprites_dir": "assets/sprites",
+      "pixel_scale": 1,
+      "fallback": null
+    },
+    "flow-2k": {
+      "label": "Stage 2 · Flow 2K (Drop-in)",
+      "sprites_dir": "assets/flow-2k",
+      "pixel_scale": 2,
+      "fallback": "local-1k"
+    },
+    "flow-4k": {
+      "label": "Stage 3 · Flow 4K (Drop-in)",
+      "sprites_dir": "assets/flow-4k",
+      "pixel_scale": 4,
+      "fallback": "flow-2k"
+    }
+  },
+  "expressions": {
+    "sleep_deep": {
+      "label": "深度睡眠 (Sleep Deep)",
+      "eye_slot": "eye_closed",
+      "blush_slot": "blush_normal",
+      "mouth_slot": "mouth_cat",
+      "fx_slot": "fx_bubble"
+    },
+    "drowsy_wake": {
+      "label": "迷糊苏醒 (Drowsy Wake)",
+      "eye_slot": "eye_half",
+      "blush_slot": "blush_normal",
+      "mouth_slot": "mouth_open_s",
+      "fx_slot": "none"
+    },
+    "idle_calm": {
+      "label": "安静待机 (Idle Calm)",
+      "eye_slot": "eye_open",
+      "blush_slot": "blush_normal",
+      "mouth_slot": "mouth_cat",
+      "fx_slot": "none"
+    },
+    "happy_headpat": {
+      "label": "摸头开心 (Happy Headpat)",
+      "eye_slot": "eye_smile",
+      "blush_slot": "blush_shy",
+      "mouth_slot": "mouth_fang",
+      "fx_slot": "fx_heart"
+    },
+    "shy_blush": {
+      "label": "害羞脸红 (Shy Blush)",
+      "eye_slot": "eye_shy",
+      "blush_slot": "blush_shy",
+      "mouth_slot": "mouth_pout",
+      "fx_slot": "fx_sweat"
+    },
+    "playful_tease": {
+      "label": "俏皮吐舌 (Playful Tease)",
+      "eye_slot": "eye_smile",
+      "blush_slot": "blush_normal",
+      "mouth_slot": "mouth_tongue",
+      "fx_slot": "fx_heart"
+    },
+    "working_focus": {
+      "label": "专注干活 (Working Focus)",
+      "eye_slot": "eye_open",
+      "blush_slot": "blush_normal",
+      "mouth_slot": "mouth_o",
+      "fx_slot": "fx_sweat"
+    },
+    "error_teary": {
+      "label": "委屈哭泣 (Error Teary)",
+      "eye_slot": "eye_teary",
+      "blush_slot": "blush_shy",
+      "mouth_slot": "mouth_pout",
+      "fx_slot": "fx_tear"
+    },
+    "error_gloom": {
+      "label": "阴沉低落 (Error Gloom)",
+      "eye_slot": "eye_dot",
+      "blush_slot": "none",
+      "mouth_slot": "mouth_pout",
+      "fx_slot": "fx_gloom"
+    },
+    "annoyed_poke": {
+      "label": "被戳生气 (Annoyed Poke)",
+      "eye_slot": "eye_half",
+      "blush_slot": "blush_shy",
+      "mouth_slot": "mouth_fang",
+      "fx_slot": "fx_anger"
+    },
+    "site_pick_r18": {
+      "label": "狡黠选站 (Site Pick R18)",
+      "eye_slot": "eye_half",
+      "blush_slot": "blush_shy",
+      "mouth_slot": "mouth_fang",
+      "fx_slot": "none"
+    },
+    "site_pick_normal": {
+      "label": "好奇选站 (Site Pick)",
+      "eye_slot": "eye_half",
+      "blush_slot": "blush_normal",
+      "mouth_slot": "mouth_cat",
+      "fx_slot": "none"
+    }
+  },
+  "states": {
+    "SLEEP": {
+      "label": "睡眠 (SLEEP)",
+      "default_expression": "sleep_deep",
+      "transition_ms": 450,
+      "auto_return_to": null,
+      "duration_ms": null,
+      "blink_mode": "disabled",
+      "motion_profile": {
+        "breath_speed": 0.55,
+        "breath_amp": 0.65,
+        "ear_twitch_scale": 0.25,
+        "tail_speed": 0.35,
+        "tail_amp": 0.35,
+        "leg_speed_mul": 0.25,
+        "leg_amp_mul": 0.25,
+        "hair_sway_mul": 0.45
+      },
+      "pose_deltas": {
+        "head": {
+          "rot": 3.5,
+          "dy": 2.5
+        },
+        "ear_L": {
+          "rot": -7
+        },
+        "ear_R": {
+          "rot": 7
+        },
+        "tail": {
+          "rot": -6
+        },
+        "calf_L": {
+          "rot": -8
+        }
+      }
+    },
+    "DROWSY": {
+      "label": "迷糊 (DROWSY)",
+      "default_expression": "drowsy_wake",
+      "transition_ms": 380,
+      "auto_return_to": "IDLE",
+      "duration_ms": 1800,
+      "blink_mode": "slow",
+      "motion_profile": {
+        "breath_speed": 0.75,
+        "breath_amp": 0.85,
+        "ear_twitch_scale": 0.6,
+        "tail_speed": 0.55,
+        "tail_amp": 0.6,
+        "leg_speed_mul": 0.45,
+        "leg_amp_mul": 0.5,
+        "hair_sway_mul": 0.7
+      },
+      "pose_deltas": {
+        "head": {
+          "rot": -2.5,
+          "dy": 1
+        },
+        "ear_L": {
+          "rot": -3
+        },
+        "ear_R": {
+          "rot": 4.5
+        },
+        "tail": {
+          "rot": 4
+        }
+      }
+    },
+    "IDLE": {
+      "label": "待机 (IDLE)",
+      "default_expression": "idle_calm",
+      "transition_ms": 320,
+      "auto_return_to": null,
+      "duration_ms": null,
+      "blink_mode": "normal",
+      "motion_profile": {
+        "breath_speed": 1,
+        "breath_amp": 1,
+        "ear_twitch_scale": 1,
+        "tail_speed": 1,
+        "tail_amp": 1,
+        "leg_speed_mul": 1,
+        "leg_amp_mul": 1,
+        "hair_sway_mul": 1
+      },
+      "pose_deltas": {}
+    },
+    "HAPPY": {
+      "label": "开心 (HAPPY)",
+      "default_expression": "happy_headpat",
+      "transition_ms": 240,
+      "auto_return_to": "IDLE",
+      "duration_ms": 2400,
+      "blink_mode": "disabled",
+      "motion_profile": {
+        "breath_speed": 1.35,
+        "breath_amp": 1.25,
+        "ear_twitch_scale": 1.6,
+        "tail_speed": 1.9,
+        "tail_amp": 1.3,
+        "leg_speed_mul": 1.85,
+        "leg_amp_mul": 1.15,
+        "hair_sway_mul": 1.35
+      },
+      "pose_deltas": {
+        "torso": {
+          "dy": -2.5
+        },
+        "head": {
+          "rot": -3.2,
+          "dy": -3
+        },
+        "ear_L": {
+          "rot": 6.5
+        },
+        "ear_R": {
+          "rot": -6.5
+        },
+        "tail": {
+          "rot": 10
+        }
+      }
+    },
+    "WORKING": {
+      "label": "工作 (WORKING)",
+      "default_expression": "working_focus",
+      "transition_ms": 280,
+      "auto_return_to": null,
+      "duration_ms": null,
+      "blink_mode": "fast",
+      "motion_profile": {
+        "breath_speed": 1.25,
+        "breath_amp": 0.9,
+        "ear_twitch_scale": 1.3,
+        "tail_speed": 1.4,
+        "tail_amp": 0.9,
+        "leg_speed_mul": 1.45,
+        "leg_amp_mul": 0.85,
+        "hair_sway_mul": 1.15
+      },
+      "pose_deltas": {
+        "head": {
+          "rot": 2.2,
+          "dx": -2.5,
+          "dy": 1.5
+        },
+        "ear_L": {
+          "rot": 4
+        },
+        "ear_R": {
+          "rot": -4
+        },
+        "tail": {
+          "rot": -3.5
+        },
+        "forearm_L": {
+          "rot": -2
+        },
+        "forearm_R": {
+          "rot": 2
+        }
+      }
+    },
+    "ERROR": {
+      "label": "异常 (ERROR)",
+      "default_expression": "error_teary",
+      "transition_ms": 260,
+      "auto_return_to": null,
+      "duration_ms": null,
+      "blink_mode": "slow",
+      "motion_profile": {
+        "breath_speed": 0.85,
+        "breath_amp": 1.15,
+        "ear_twitch_scale": 0.35,
+        "tail_speed": 0.45,
+        "tail_amp": 0.5,
+        "leg_speed_mul": 0.35,
+        "leg_amp_mul": 0.45,
+        "hair_sway_mul": 0.65
+      },
+      "pose_deltas": {
+        "torso": {
+          "dy": 2
+        },
+        "head": {
+          "rot": 4.8,
+          "dy": 4
+        },
+        "ear_L": {
+          "rot": -11
+        },
+        "ear_R": {
+          "rot": 11
+        },
+        "tail": {
+          "rot": -12
+        }
+      }
+    }
+  },
+  "cgs_event_map": {
+    "IDLE_TIMEOUT": {
+      "state": "SLEEP",
+      "expression": "sleep_deep",
+      "description": "Idle timeout transitions pet into deep sleep"
+    },
+    "WAKE_UP": {
+      "state": "DROWSY",
+      "expression": "drowsy_wake",
+      "description": "Wakes pet into drowsy state before returning to idle"
+    },
+    "HEADPAT": {
+      "state": "HAPPY",
+      "expression": "happy_headpat",
+      "bubble_text": "喵~",
+      "description": "Single headpat triggers happy reaction"
+    },
+    "HEADPAT_COMBO": {
+      "state": "HAPPY",
+      "expression": "playful_tease",
+      "duration_ms": 2600,
+      "bubble_text": "喵呜♪",
+      "description": "5-tap headpat combo overlays playful tease celebration"
+    },
+    "BURST_CRAWL_START": {
+      "state": "WORKING",
+      "expression": "working_focus",
+      "description": "Batch crawl started switches pet into working focus"
+    },
+    "ALL_TASKS_COMPLETE": {
+      "state": "HAPPY",
+      "expression": "happy_headpat",
+      "duration_ms": 2400,
+      "bubble_text": "搞定~!",
+      "description": "All tasks complete celebrates happily"
+    },
+    "DOWNLOAD_ERROR": {
+      "state": "ERROR",
+      "expression": "error_teary",
+      "description": "Download error switches pet into teary error state"
+    },
+    "POKE_ANNOY": {
+      "state": "ERROR",
+      "expression": "annoyed_poke",
+      "duration_ms": 2200,
+      "description": "Repeated poke triggers annoyed error expression"
+    },
+    "SITE_SELECT_R18": {
+      "state": "DROWSY",
+      "expression": "site_pick_r18",
+      "duration_ms": 3400,
+      "description": "Selecting an R18 site shows half-lidded shy fang look before returning to idle"
+    },
+    "SITE_SELECT_NORMAL": {
+      "state": "DROWSY",
+      "expression": "site_pick_normal",
+      "duration_ms": 2400,
+      "description": "Selecting a standard site shows curious half-lidded look before returning to idle"
+    }
+  },
+  "hot_zones": {
+    "head": [
+      "head",
+      "bangs",
+      "bangs_shadow",
+      "ear_L",
+      "ear_R",
+      "side_lock_L",
+      "side_lock_R",
+      "back_hair",
+      "ponytail",
+      "eye_slot",
+      "mouth_slot",
+      "blush_slot"
+    ],
+    "legs": [
+      "thigh_L",
+      "calf_L",
+      "thigh_R",
+      "calf_R",
+      "thigh_L_front",
+      "thigh_R_front",
+      "knee_crease_L",
+      "knee_crease_R"
+    ],
+    "torso": [
+      "torso",
+      "collar_front",
+      "forearm_L",
+      "forearm_R",
+      "sleeve_L_front",
+      "sleeve_R_front",
+      "tail"
+    ],
+    "skip_hit": [
+      "fx_slot"
+    ]
+  },
+  "qa_thresholds": {
+    "require_rgba": true,
+    "corner_alpha_max": 0,
+    "min_opaque_pixels": 1000,
+    "max_orphan_sprites": 0
+  }
+}
