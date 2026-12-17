@@ -54,6 +54,7 @@ export type MonitorBoardStagedVoteCandidate = {
   action: MonitorBoardVoteKey
   state_isp?: MonitorBoardIspKey
   completedAt: string
+  synced?: boolean
 }
 
 export type MonitorBoardChartSeries = {
@@ -65,8 +66,6 @@ export type MonitorBoardChartSeries = {
 
 export const MONITOR_CHART_MIN_VALUE = 0
 export const MONITOR_CHART_EMA_DECAY = 0.75
-export const MONITOR_LAST_VOTE_MAX_AGE_MS = 48 * 60 * 60 * 1000
-export const MONITOR_LAST_VOTE_MAX_FUTURE_SKEW_MS = 10 * 60 * 1000
 
 export type MonitorBoardLiveStatus = {
   uptimes: MonitorBoardUptimes
@@ -289,30 +288,17 @@ export function parseMonitorBoardTimestampMs(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-export function isMonitorBoardTimestampFresh(
-  atMs: number,
-  nowMs: number,
-  maxAgeMs = MONITOR_LAST_VOTE_MAX_AGE_MS,
-  maxFutureSkewMs = MONITOR_LAST_VOTE_MAX_FUTURE_SKEW_MS,
-): boolean {
-  if (!Number.isFinite(atMs) || !Number.isFinite(nowMs)) {
-    return false
-  }
-  const ageMs = nowMs - atMs
-  return ageMs >= -maxFutureSkewMs && ageMs <= maxAgeMs
-}
-
 export function resolveMonitorBoardLastVote(
   remote: MonitorBoardLastVote | undefined,
   staged: MonitorBoardStagedVoteCandidate | undefined,
-  nowMs: number,
+  _nowMs?: number,
 ): MonitorBoardLastVote | null {
   const remoteMs = remote
     && monitorBoardVoteKeys.includes(remote.action)
     && monitorBoardIspKeys.includes(remote.state_isp)
     ? parseMonitorBoardTimestampMs(remote.at)
     : null
-  const validRemote = remote && remoteMs !== null && isMonitorBoardTimestampFresh(remoteMs, nowMs)
+  const validRemote = remote && remoteMs !== null
     ? {
         vote: { action: remote.action, state_isp: remote.state_isp, at: remote.at.trim() },
         atMs: remoteMs,
@@ -326,18 +312,23 @@ export function resolveMonitorBoardLastVote(
     && monitorBoardIspKeys.includes(stagedIsp)
     ? parseMonitorBoardTimestampMs(staged.completedAt)
     : null
-  const validStaged = staged && stagedIsp && stagedMs !== null && isMonitorBoardTimestampFresh(stagedMs, nowMs)
+  const validStaged = staged && stagedIsp && stagedMs !== null
     ? {
         vote: { action: staged.action, state_isp: stagedIsp, at: staged.completedAt.trim() },
         atMs: stagedMs,
       }
     : null
 
-  if (validStaged && validRemote) {
-    return validStaged.atMs >= validRemote.atMs ? validStaged.vote : validRemote.vote
+  if (validRemote && validStaged) {
+    // Only a server-stamped local vote may win over remote while KV read catches up;
+    // unsynced localStorage entries yield to global server truth regardless of client clock skew.
+    if (staged?.synced === true && validStaged.atMs > validRemote.atMs) {
+      return validStaged.vote
+    }
+    return validRemote.vote
   }
 
-  return validStaged?.vote ?? validRemote?.vote ?? null
+  return validRemote?.vote ?? validStaged?.vote ?? null
 }
 
 export function formatMonitorBoardLastVoteTitle(
