@@ -1,9 +1,13 @@
 # 🕑 更新历史
 
-## `v2.14.0-beta.2`
+## `v2.14.0`
 
 ### 🎁 Features
 
++ ✨ 新增 L2D 喵C，在配置面板提供 `L2D` 开关切换
++ ✨ L2D 伴随语料库，点击头部区域触发对话气泡，特定语料触发部分功能跳转,后续将定时云端更新
++ ✨ 主界面工具窗按钮（原`rvBtn`）改为动态svg，现版本起选择站点会进行延迟测速（用表情图展示）
++ 新增 macOS 专属 DMG 安装包构建脚本与部署文档，发布流程同步产出 `ComicGUISpider-macOS.dmg`
 + 内置四窗口交互式引导教程（主界面 / 预览浏览 / 工具工作台与订阅 / 配置面板）
   + 并新增只读快捷键速查表 (按 `?` / `Ctrl+/` 触发)
 + 每 6 整点内缓存第一次选 A 站的「成功」检测状态，即 `0, 6, 12, 18` 每段内再选 A 站不预检，各站缓存状态独立；
@@ -25,7 +29,7 @@
 
 ### 🐞 Fix/Upd
 
-+ ⚠️ 正式移除内置 `scriptWin`（danbooru / pawchive / cbg 等相关模块），相关能力已抽离至独立项目 `ACGGR`，可通过工具工作台 `addons` 卡片管理与启动
++ ⚠️ 正式移除内置 `scriptWin`（danbooru / pawchive / cbg 等相关模块），相关能力已抽离至独立项目 `ACGGR`，可通过工具工作台 `addons` 卡片管理与启动 &nbsp;&nbsp; <a href="https://github.com/jasoneri/ACGGR/tree/pyapp" target="_blank"><img src="https://img-cgs.101114105.xyz/file/acggr/1796713165392_cgs-showoff.svg" alt="ACGGR" height="56" align="absmiddle"></a>
 + 升级 `PySide6` 至 `6.12.1`，彻底修复上版本遗留的 Qt WebEngine 运行时证书问题，并优化浏览器配置复用与退出释放
 + 优化冷启动速度与机械盘冷读问题（工具工作台懒加载、WebEngine 预读、主窗口位置尺寸记忆），程序运行时放固态能有效缓解启动慢问题
 + 修复 7+ 站点适配问题（`comicabc`、`ehentai`、`jcomic`、`jestful`、`kaobei`、`mangadex`、`mh1234`），并修复 `ehentai` H@H / 509 异常

@@ -10,7 +10,7 @@
   <a href="https://rv.101114105.xyz/contribute/feed">
   <img src="https://img-cgs.101114105.xyz/file/cgs/1796670329869_deg.webp" alt="gif" height="180px"/></a>
   <a href="https://img-cgs.101114105.xyz/file/cgs/1777320602636_normal.webm" target="_blank">
-    <img src="https://img-cgs.101114105.xyz/file/cgs/1772889192994_fake-play.png" alt="logo" height="160">
+    <img src="https://img-cgs.101114105.xyz/file/cgs/1797268651796_fake-play.webp" alt="logo" height="160">
   </a>
   <a href="https://img-cgs.101114105.xyz/file/rv/1783171021752_app.webm" target="_blank">
     <img src="https://img-cgs.101114105.xyz/file/rv/1783000491990_app_cover.png" alt="logo" height="180">

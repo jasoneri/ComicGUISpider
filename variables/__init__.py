@@ -19,7 +19,7 @@ class _LiveMapping(Mapping):
     def __len__(self):
         return len(self._builder())
 
-VER = "v2.14.0-beta.2"
+VER = "v2.14.0"
 
 LANG = {
     "en_US": "English",

@@ -1,9 +1,13 @@
 # 🕑 Changelog
 
-## `v2.14.0-beta.2`
+## `v2.14.0`
 
 ### 🎁 Features
 
++ ✨ Added L2D MiaoC mascot with an `L2D` toggle in the Settings panel
++ ✨ Added L2D dialogue corpus: clicking the head area triggers speech bubbles, specific lines jump directly to app features, and the corpus will receive scheduled cloud updates
++ ✨ Replaced the Main Window tool workspace button (formerly `rvBtn`) with an animated SVG, and selecting a site now runs a latency check displayed with mascot expression cards
++ Added macOS DMG packaging scripts and deployment docs, shipping `ComicGUISpider-macOS.dmg` in GitHub Releases
 + Built-in interactive spotlight guided tours across all four windows (Main Window / Preview Browser / Tool Workspace & Subscriptions / Settings Panel)
   + Added a read-only shortcut cheatsheet modal (triggered by `?` / `Ctrl+/`)
 + Cached the first successful pre-check result per site within each 6-hour window (`0, 6, 12, 18`), skipping redundant pre-checks within the same window (cached independently per site)
@@ -25,7 +29,7 @@
 
 ### 🐞 Fix/Upd
 
-+ ⚠️ Officially removed the built-in `scriptWin` module (`danbooru` / `pawchive` / `cbg`); its functionality now lives in the standalone `ACGGR` project, managed and launched from the Tool Workspace → `addons` card
++ ⚠️ Officially removed the built-in `scriptWin` module (`danbooru` / `pawchive` / `cbg`); its functionality now lives in the standalone `ACGGR` project, managed and launched from the Tool Workspace → `addons` card &nbsp;&nbsp; <a href="https://github.com/jasoneri/ACGGR/tree/pyapp" target="_blank"><img src="https://img-cgs.101114105.xyz/file/acggr/1796713165392_cgs-showoff.svg" alt="ACGGR" height="56" align="absmiddle"></a>
 + Upgraded `PySide6` to `6.12.1`, resolving the Qt WebEngine runtime certificate issue left over from the previous release, and improved browser profile reuse and clean shutdown release
 + Improved cold-start speed and HDD cold-read performance (Tool Workspace lazy-loading, WebEngine pre-read warmup, main window geometry persistence); running from an SSD noticeably reduces startup latency
 + Fixed compatibility issues across 7+ site providers (`comicabc`, `ehentai`, `jcomic`, `jestful`, `kaobei`, `mangadex`, `mh1234`), and fixed `ehentai` H@H / 509 errors
