@@ -325,7 +325,7 @@ class ExpandSettings(QtWidgets.QWidget):
 
         second_row = QtWidgets.QHBoxLayout()
         second_row.setContentsMargins(0, 0, 0, 0)
-        second_row.setSpacing(10)
+        second_row.setSpacing(8)
         lang_label = StrongBodyLabel(t("语言"), body)
         pypi_label = StrongBodyLabel(t("pypi源"), body)
         postprocess_label = StrongBodyLabel(t("图片压缩转换"), body)
@@ -339,12 +339,11 @@ class ExpandSettings(QtWidgets.QWidget):
             self.conf_dia.postprocessImageFormatBox.addItem(label_text, userData=fmt_key)
         second_row.addWidget(lang_label)
         second_row.addWidget(self.conf_dia.langBox)
-        second_row.addSpacing(8)
         second_row.addWidget(pypi_label)
         second_row.addWidget(self.conf_dia.pypiSourceBox)
-        second_row.addSpacing(8)
         second_row.addWidget(postprocess_label)
         second_row.addWidget(self.conf_dia.postprocessImageFormatBox)
+        second_row.addLayout(self.conf_dia.clipLayout)
         second_row.addStretch(1)
 
         cookies_section_layout = QtWidgets.QVBoxLayout(self.cookies_section)

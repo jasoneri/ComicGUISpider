@@ -28,12 +28,12 @@ class CustomFlyout:
 
 class CustomTeachingTip:
     @classmethod
-    def create(
-        cls, widgets, target, parent, content=None, topLayout=None, closeButtonBelows=None, 
-        isClosable=True, duration=-1, **kw,
+    def build_view(
+        cls, widgets, content=None, topLayout=None, closeButtonBelows=None,
+        isClosable=True, **view_kw,
     ):
         view = TeachingTipView(
-            title="", content="", isClosable=isClosable
+            title="", content=content or "", isClosable=isClosable, **view_kw
         )
         if closeButtonBelows and isClosable:
             view.viewLayout.removeWidget(view.closeButton)
@@ -44,16 +44,29 @@ class CustomTeachingTip:
                 close_button_col.addWidget(btn)
             close_button_col.addStretch(0)
             view.viewLayout.addLayout(close_button_col)
-        offset = 0
         cindex = 1 if isClosable else 0
         if topLayout:
             view.viewLayout.insertLayout(view.viewLayout.count() - cindex, topLayout)
         for w in widgets:
             view.viewLayout.insertWidget(view.viewLayout.count() - cindex, w)
-            offset += (w.sizeHint().width() + 5)
         view.adjustSize()
+        return view
+
+    @classmethod
+    def create(
+        cls, widgets, target, parent, content=None, topLayout=None, closeButtonBelows=None,
+        isClosable=True, duration=-1, **kw,
+    ):
+        view = cls.build_view(
+            widgets,
+            content=content,
+            topLayout=topLayout,
+            closeButtonBelows=closeButtonBelows,
+            isClosable=isClosable,
+        )
         tip = TeachingTip(view, target, duration, parent=parent, **kw)
         tip.show()
+        view.closed.connect(tip.close)
         view.closeButton.clicked.connect(tip.close)
         return tip
 

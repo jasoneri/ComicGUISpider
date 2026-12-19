@@ -3,8 +3,10 @@ from __future__ import annotations
 import io
 import math
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from PIL import Image
+if TYPE_CHECKING:
+    from PIL import Image
 
 _COVER_MAX_WIDTH = 512
 _COVER_MAX_HEIGHT = 768
@@ -58,6 +60,8 @@ def _open_cover(book) -> Image.Image | None:
     candidate = resolve_local_cover_path(book)
     if candidate is None:
         return None
+    from PIL import Image
+
     try:
         return Image.open(candidate).convert("RGB")
     except OSError:
@@ -65,6 +69,8 @@ def _open_cover(book) -> Image.Image | None:
 
 
 def _fit_cover(image: Image.Image) -> Image.Image:
+    from PIL import Image
+
     width, height = image.size
     if width <= 0 or height <= 0:
         raise ValueError("cover image has invalid size")

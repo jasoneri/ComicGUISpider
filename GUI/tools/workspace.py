@@ -22,7 +22,7 @@ from utils import ori_path
 from utils.config.qc import cgs_cfg
 from utils.i18n import t
 from utils.subscription import SubscriptionStore
-from utils.website.preprocess import site_db_path
+from utils.paths import site_db_path
 from GUI.tools.addons.interface import AddonsInterface
 from GUI.tools.rv.recordTool import RecordToolInterface
 

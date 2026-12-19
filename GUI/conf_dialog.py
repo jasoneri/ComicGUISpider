@@ -4,6 +4,7 @@ import ast
 import json
 import pathlib
 import codecs
+import time
 from functools import partial
 from urllib.parse import urlparse
 
@@ -17,7 +18,7 @@ from qfluentwidgets import (
     Action, FluentIcon as FIF, PushButton, PrimaryPushButton, PrimarySplitPushButton,
     TransparentPushButton, TransparentToolButton, PushSettingCard, InfoBarPosition,
     TransparentToggleToolButton, InfoBarIcon, ComboBox, TeachingTipTailPosition,
-    PrimaryToolButton, RoundMenu, qconfig,
+    PrimaryToolButton, RoundMenu, ToggleButton, qconfig,
 )
 import uncurl
 
@@ -36,9 +37,10 @@ from GUI.core.timer import safe_single_shot
 from GUI.uic.qfluent.components import DoHButtonController
 from GUI.uic.qfluent.components.icons import CgsIcon
 from GUI.core.theme import theme_mgr
+from GUI.core.stage_settings import stage_settings
 from utils.config.qc import cgs_cfg
 from GUI.uic.qfluent.components import (
-    SupportView, CustomFlyout, CustomTeachingTip, ExpandSettings, TextEditWithBg
+    DualBusyRingHost, SupportView, CustomFlyout, CustomTeachingTip, ExpandSettings, TextEditWithBg
 )
 from GUI.uic.qfluent.components.site_toggle_grid import SiteToggleGrid
 from GUI.uic.qfluent.components.cookie_card import CookieCardWidget, CookieCardFlyoutView
@@ -196,6 +198,11 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self._language_compile_thread = None
         self._site_choice_tip = None
         self._tour_overlay = None
+        self._l2d_ring_host = None
+        self._l2d_signals_stage = None
+        self._l2d_awaiting_switch = False
+        self._l2d_last_progress_toast_ts = 0.0
+        self._l2d_last_progress_toast_pct = -1
         self.puThread = None
         self.gui = parent
         self._auto_save_timer = QtCore.QTimer(self)
@@ -363,9 +370,24 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.bottom_btn_horizontalLayout.insertWidget(4, self.siteChoiceBtn)
         self.bottom_btn_horizontalLayout.insertWidget(5, self.serverModeBtn)
 
+        self.l2dBtn = ToggleButton("L2D", self)
+        self.l2dBtn.setObjectName("l2dBtn")
+        self.l2dBtn.setFixedHeight(32)
+        self.l2dBtn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self._l2d_ring_host = DualBusyRingHost.make(
+            self,
+            self.l2dBtn,
+            determinate=True,
+            size=32,
+            inner_size=16,
+            stroke_width=2,
+            object_name="l2dBusyRingHost",
+        )
         self.isDeduplicate = TransparentToggleToolButton(FIF.FILTER)
         self.addUuid = TransparentToggleToolButton(FIF.FLAG)
         self.darkTheme = TransparentToggleToolButton(FIF.QUIET_HOURS)
+        self.mixHLayout.addWidget(self._l2d_ring_host)
+        self.mixHLayout.addWidget(self.l2dBtn)
         self.mixHLayout.addWidget(self.isDeduplicate)
         self.mixHLayout.addWidget(self.addUuid)
         self.mixHLayout.addWidget(self.darkTheme)
@@ -406,6 +428,75 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self.darkTheme.toggled.connect(_switch_mode)
         theme_mgr.subscribe(self._sync_dark_theme_button)
         self.destroyed.connect(lambda _obj=None: theme_mgr.unsubscribe(self._sync_dark_theme_button))
+        self._bind_l2d_stage_signals()
+        self._sync_l2d_loader()
+
+        def _switch_l2d(checked: bool):
+            if getattr(self, "_hydrating", False):
+                return
+            settings = self._resolve_stage_settings()
+            settings.set_stage_enabled(checked, save=True)
+            l2d_stage = getattr(self.gui, "l2d_stage", None)
+            if not checked:
+                self._l2d_awaiting_switch = False
+                if self.gui is not None:
+                    self.gui._l2d_awaiting_ready_notice = False
+                    self.gui._pending_l2d_return_cue = False
+                    if hasattr(self.gui, "_close_l2d_infobar"):
+                        self.gui._close_l2d_infobar()
+                if l2d_stage is not None:
+                    l2d_stage.set_stage_enabled(False)
+            else:
+                if self.gui is not None:
+                    self.gui._l2d_awaiting_ready_notice = True
+                stage_live = l2d_stage.set_stage_enabled(True) if l2d_stage is not None else True
+            cutin_overlay = getattr(self.gui, "cutin_overlay", None)
+            if cutin_overlay is not None:
+                cutin_overlay.set_stage_enabled(checked)
+            cutin_director = getattr(self.gui, "cutin_director", None)
+            if cutin_director is not None:
+                cutin_director.set_stage_enabled(checked)
+            cutin_ctrl = getattr(self.gui, "cutin_dialogue_ctrl", None)
+            if cutin_ctrl is not None:
+                if hasattr(self.gui, "sync_mascot_bubble_surface"):
+                    self.gui.sync_mascot_bubble_surface()
+                else:
+                    cutin_ctrl.attach()
+                cutin_ctrl.maybe_sync_in_background()
+            self._sync_l2d_loader()
+            if not checked:
+                self._present_autosave_toast(t("已切换为静态看板图"), level="success", duration_ms=3000)
+                return
+            if l2d_stage is not None and not stage_live:
+                if getattr(l2d_stage, "is_atlas_fetching", False):
+                    self._l2d_awaiting_switch = True
+                    self._l2d_last_progress_toast_pct = -1
+                    self._l2d_last_progress_toast_ts = 0.0
+                    self._present_autosave_toast(
+                        t("正在切换并下载 L2D 素材…"),
+                        level="info",
+                        duration_ms=2200,
+                    )
+                    return
+                if getattr(l2d_stage, "is_native_preloading", False):
+                    self._l2d_awaiting_switch = True
+                    return
+                self._l2d_awaiting_switch = False
+                self._present_autosave_toast(
+                    t("L2D 看板娘开启失败，已保持静态看板图"),
+                    level="warning",
+                    duration_ms=3500,
+                )
+                return
+            self._l2d_awaiting_switch = False
+            if self.gui is not None:
+                self.gui._pending_l2d_return_cue = True
+            self._present_autosave_toast(
+                t("L2D 看板娘已开启，返回主界面即可互动"),
+                level="success",
+                duration_ms=3500,
+            )
+        self.l2dBtn.toggled.connect(_switch_l2d)
         self.clearSiteStatusBtn.clicked.connect(self._clear_site_status)
         self.refresh_site_status_btn()
         def _regular_update():
@@ -413,6 +504,9 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
                 return
             self.puThread = ProjUpdateThread(self)
             Updater(self.gui).run()
+            cutin_ctrl = getattr(self.gui, "cutin_dialogue_ctrl", None)
+            if cutin_ctrl is not None:
+                cutin_ctrl.maybe_sync_in_background(force=True)
         self.updateBtn.clicked.connect(_regular_update)
         def set_clipDb():
             file, _ = QFileDialog.getOpenFileName(self, "select DB", "", "Ditto (*.db);;Maccy (*.sqlite)")
@@ -565,6 +659,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             with QtCore.QSignalBlocker(self.groupBySiteBtn):
                 self.groupBySiteBtn.setChecked(bool(cgs_cfg.TaskPanelGroupBySite.value))
             self._adv_content.sync_postprocess_controls()
+            self._sync_l2d_button()
             self._sync_dark_theme_button()
             # 3. SpinBox类配置
             for _ in ('clip_read_num', 'concurr_num'):
@@ -587,8 +682,12 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             if self._init_flag:
                 self.bind_logic()
                 self._init_flag = False
+            else:
+                self._bind_l2d_stage_signals()
+                self._sync_l2d_loader()
         finally:
             self._hydrating = False
+        safe_single_shot(520, self._announce_l2d_state_on_open_if_visible)
         safe_single_shot(560, self._maybe_auto_start_tour)
 
     def _replay_main_tour(self):
@@ -658,10 +757,15 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             return True, 0
         return handled, result
 
+    def _dispatch_l2d_return_cue_if_needed(self) -> None:
+        if self.gui is not None and getattr(self.gui, "_pending_l2d_return_cue", False) and hasattr(self.gui, "_consume_pending_l2d_return_cue"):
+            safe_single_shot(120, self.gui._consume_pending_l2d_return_cue)
+
     def closeEvent(self, event):
         self._retire_language_countdown()
         self.flush_auto_save(notify_invalid=True)
         super().closeEvent(event)
+        self._dispatch_l2d_return_cue_if_needed()
 
     def hideEvent(self, event):
         if self._tour_overlay is not None and self._tour_overlay.is_running:
@@ -669,6 +773,7 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         self._retire_language_countdown()
         self.flush_auto_save(notify_invalid=True)
         super().hideEvent(event)
+        self._dispatch_l2d_return_cue_if_needed()
 
     def done(self, result):
         self._retire_language_countdown()
@@ -882,8 +987,10 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
             return self
         if self.gui is not None:
             if hasattr(self.gui, "infobar_surface"):
-                return self.gui.infobar_surface()
-            if hasattr(self.gui, "showArea"):
+                surface = self.gui.infobar_surface()
+                if surface is not None:
+                    return surface
+            if hasattr(self.gui, "showArea") and self.gui.showArea is not None:
                 return self.gui.showArea
         return self
 
@@ -987,6 +1094,153 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
         if not self._hydrating:
             self._dirty_fields.add("cookies")
             self.flush_auto_save(notify_invalid=True, record_history=False)
+
+    def _resolve_stage_settings(self):
+        l2d_stage = getattr(self.gui, "l2d_stage", None)
+        return getattr(l2d_stage, "settings", None) or stage_settings
+
+    def _sync_l2d_button(self):
+        self.l2dBtn.blockSignals(True)
+        self.l2dBtn.setChecked(bool(self._resolve_stage_settings().stage_enabled))
+        self.l2dBtn.blockSignals(False)
+
+    def _bind_l2d_stage_signals(self) -> None:
+        l2d_stage = getattr(self.gui, "l2d_stage", None)
+        if l2d_stage is None or l2d_stage is self._l2d_signals_stage:
+            return
+        self._l2d_signals_stage = l2d_stage
+        for sig_name, slot in (
+            ("atlas_download_started", self._on_l2d_download_started),
+            ("atlas_download_progress", self._on_l2d_download_progress),
+            ("stage_ready", self._on_l2d_stage_ready),
+            ("degraded_to_static", self._on_l2d_stage_degraded),
+        ):
+            sig = getattr(l2d_stage, sig_name, None)
+            if sig is not None and hasattr(sig, "connect"):
+                sig.connect(slot)
+
+    def _sync_l2d_loader(self) -> None:
+        ring = getattr(self, "_l2d_ring_host", None)
+        if ring is None or not isValid(ring):
+            return
+        l2d_stage = getattr(self.gui, "l2d_stage", None)
+        settings = self._resolve_stage_settings()
+        fetching = bool(
+            l2d_stage is not None
+            and getattr(l2d_stage, "is_atlas_fetching", False)
+            and settings.stage_enabled
+            and not settings.reduced_motion
+        )
+        ring.set_busy(fetching)
+        if fetching:
+            done = int(getattr(l2d_stage, "atlas_downloaded_bytes", 0) or 0)
+            total = int(getattr(l2d_stage, "atlas_total_bytes", 0) or 0)
+            pct = max(0, min(100, int(done * 100 / total))) if total > 0 else 0
+            ring.set_value(pct)
+        else:
+            ring.set_value(0)
+
+    @staticmethod
+    def _format_l2d_progress_text(downloaded_bytes: int, total_bytes: int) -> str:
+        if total_bytes > 0:
+            pct = max(0, min(100, int(downloaded_bytes * 100 / total_bytes)))
+            return t("正在下载 L2D 素材 %s%%…", pct)
+        return t("正在后台下载 L2D 素材…")
+
+    def _announce_l2d_state_on_open_if_visible(self) -> None:
+        if not isValid(self) or not self.isVisible():
+            return
+        if self._tour_overlay is not None and self._tour_overlay.is_running:
+            return
+        self._announce_l2d_state_on_open()
+
+    def _announce_l2d_state_on_open(self) -> None:
+        l2d_stage = getattr(self.gui, "l2d_stage", None)
+        if l2d_stage is None:
+            return
+        settings = self._resolve_stage_settings()
+        if getattr(l2d_stage, "is_atlas_fetching", False) and settings.stage_enabled and not settings.reduced_motion:
+            done = int(getattr(l2d_stage, "atlas_downloaded_bytes", 0) or 0)
+            total = int(getattr(l2d_stage, "atlas_total_bytes", 0) or 0)
+            self._present_autosave_toast(self._format_l2d_progress_text(done, total), level="info", duration_ms=2200)
+        elif (
+            settings.stage_enabled
+            and not settings.reduced_motion
+            and getattr(l2d_stage, "is_degraded", False)
+            and getattr(l2d_stage, "degrade_reason", None) == "atlas_download_failed"
+        ):
+            self._present_autosave_toast(
+                t("L2D 素材上次下载失败（当前显示静态看板图），可检查代理后重新切换 L2D 重试"),
+                level="warning",
+                duration_ms=3500,
+            )
+
+    def _on_l2d_download_started(self) -> None:
+        if not isValid(self):
+            return
+        self._l2d_last_progress_toast_pct = -1
+        self._l2d_last_progress_toast_ts = 0.0
+        self._sync_l2d_loader()
+
+    def _on_l2d_download_progress(self, downloaded_bytes: int, total_bytes: int) -> None:
+        if not isValid(self):
+            return
+        self._sync_l2d_loader()
+        if not self.isVisible() or total_bytes <= 0:
+            return
+        # Update only while the brief initial toast is still open so bottom buttons stay unobstructed.
+        existing = self._autosave_toast
+        if not notify.is_toast_live(existing) or existing.parent() is not self:
+            return
+        pct = max(0, min(100, int(downloaded_bytes * 100 / total_bytes)))
+        now = time.monotonic()
+        if (
+            pct >= 100
+            or self._l2d_last_progress_toast_pct < 0
+            or (pct - self._l2d_last_progress_toast_pct) >= 10
+            or (now - self._l2d_last_progress_toast_ts) >= 0.45
+        ):
+            self._l2d_last_progress_toast_pct = pct
+            self._l2d_last_progress_toast_ts = now
+            notify.refresh_bottom_right_toast(
+                existing,
+                self._format_l2d_progress_text(downloaded_bytes, total_bytes),
+                level="info",
+                duration_ms=-1,
+            )
+
+    def _on_l2d_stage_ready(self) -> None:
+        if not isValid(self):
+            return
+        self._sync_l2d_loader()
+        self._sync_l2d_button()
+        if self.isVisible() and self._l2d_awaiting_switch:
+            self._l2d_awaiting_switch = False
+            if self.gui is not None:
+                self.gui._pending_l2d_return_cue = True
+            self._present_autosave_toast(
+                t("L2D 看板娘已就绪，返回主界面即可互动"),
+                level="success",
+                duration_ms=3000,
+            )
+        else:
+            self._l2d_awaiting_switch = False
+
+    def _on_l2d_stage_degraded(self, reason: str) -> None:
+        if not isValid(self):
+            return
+        self._sync_l2d_loader()
+        if reason in ("disabled", "reduced_motion"):
+            return
+        if self.isVisible() and self._l2d_awaiting_switch:
+            self._l2d_awaiting_switch = False
+            self._present_autosave_toast(
+                t("L2D 素材下载失败，已保持静态看板图；可检查代理后重试"),
+                level="warning",
+                duration_ms=5000,
+            )
+        else:
+            self._l2d_awaiting_switch = False
 
     def _sync_dark_theme_button(self, _theme=None):
         self.darkTheme.blockSignals(True)

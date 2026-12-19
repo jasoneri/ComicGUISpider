@@ -5,7 +5,7 @@
 
 ## 1. Download / Deploy
 
-+ Directly download the [📦Portable Package](https://github.com/jasoneri/ComicGUISpider/releases/latest) and extract it. Launching the app for the first time will automatically run the deployment setup.
++ Directly download the [📦Portable Package](https://github.com/jasoneri/ComicGUISpider/releases/latest) (on Windows, extract `CGS.7z`; on macOS, mount `ComicGUISpider-macOS.dmg` and drag `CGS.app` into `Applications`). Launching the app for the first time will automatically run the deployment setup.
 
 ::: warning macOS users must read the [macOS Deploy](./mac-required-reading.md) guide
 :::

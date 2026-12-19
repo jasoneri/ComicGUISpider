@@ -12,8 +12,7 @@ import sqlite3
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QObject, QEvent
-from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from qfluentwidgets.components.widgets.line_edit import LineEdit
 
@@ -22,10 +21,50 @@ from GUI.uic.qfluent.components.search_suggest import SearchSuggestMenu, Suggest
 from utils.config.qc import cgs_cfg
 from utils.i18n import t
 from utils.search_suggest import apply_suggest_completion, parse_suggest_query, rank_matches
-from utils.website.preprocess import site_db_path
+from utils.paths import site_db_path
 from variables import SPIDERS, Spider
 
 _logger = logging.getLogger(__name__)
+
+
+class _OutsideMouseDismissFilter(QObject):
+    """App-scoped mouse press filter active ONLY while SearchSuggestMenu is visible."""
+
+    def __init__(self, controller: "SearchSuggestController"):
+        super().__init__(controller)
+        self._ctrl = controller
+        self._installed = False
+
+    def set_active(self, active: bool) -> None:
+        app = QApplication.instance()
+        if app is None:
+            self._installed = False
+            return
+        if active and not self._installed:
+            app.installEventFilter(self)
+            self._installed = True
+        elif not active and self._installed:
+            app.removeEventFilter(self)
+            self._installed = False
+
+    def eventFilter(self, obj, e: QEvent) -> bool:
+        menu = self._ctrl.menu
+        if not menu.isVisible():
+            return False
+        etype = e.type()
+        if etype == QEvent.NonClientAreaMouseButtonPress:
+            menu.close()
+            return False
+        if etype == QEvent.MouseButtonPress and isinstance(obj, QWidget):
+            line = self._ctrl.line
+            if obj is menu or menu.isAncestorOf(obj):
+                return False
+            if line is not None and (obj is line or line.isAncestorOf(obj)):
+                if e.button() != Qt.LeftButton:
+                    menu.close()
+                return False
+            menu.close()
+        return False
 
 
 class SearchSuggestController(QObject):
@@ -35,22 +74,43 @@ class SearchSuggestController(QObject):
         super().__init__(parent)
         self.gui = gui
         self.line = parent
+        self._host_window = gui.window() if isinstance(gui, QWidget) else None
         self._presets: list[str] = []
         self._matched_trailing_token: bool = False
+        self._ime_composing: bool = False
         self._tag_db_paths: dict[str, Path] | None = tag_db_paths
         self._preset_bar = None
         self._on_add_preset = None
         self._preset_panel_bound = False
+        self._outside_filter = _OutsideMouseDismissFilter(self)
         self.menu = SearchSuggestMenu(self.line)
         self.menu.itemChosen.connect(self._fill_from_menu)
         self.menu.entryRemoved.connect(self._remove_entry)
+        self.menu.visibilityChanged.connect(self._outside_filter.set_active)
         preset_bar = getattr(gui, "presetChipsBar", None)
         if isinstance(preset_bar, PresetChipsBar):
             self.bind_preset_panel(preset_bar, on_add_preset=getattr(gui, "_add_search_preset", None))
         self.line.installEventFilter(self)
         self.gui.installEventFilter(self)
+        if self._host_window is not None and self._host_window is not self.gui:
+            self._host_window.installEventFilter(self)
+        app = QApplication.instance()
+        if app is not None:
+            app.applicationStateChanged.connect(self._on_app_state_changed)
+            self.destroyed.connect(self._cleanup_app_hooks)
         self.line.textChanged.connect(self._on_text_changed)
         self.line.textEdited.connect(self._on_text_edited)
+
+    def _cleanup_app_hooks(self, *_args) -> None:
+        self._outside_filter.set_active(False)
+        app = QApplication.instance()
+        if app is not None:
+            with contextlib.suppress(RuntimeError, TypeError):
+                app.applicationStateChanged.disconnect(self._on_app_state_changed)
+
+    def _on_app_state_changed(self, state) -> None:
+        if state != Qt.ApplicationActive and self.menu.isVisible():
+            self.menu.close()
 
     # ---- data ----
 
@@ -99,6 +159,8 @@ class SearchSuggestController(QObject):
         if not self._can_activate():
             self.menu.close()
             return
+        if not self.line.hasFocus():
+            self.line.setFocus(Qt.OtherFocusReason)
         self._show_history_popup()
 
     def show_presets(self):
@@ -106,6 +168,8 @@ class SearchSuggestController(QObject):
         if not self._can_activate():
             self.menu.close()
             return
+        if not self.line.hasFocus():
+            self.line.setFocus(Qt.OtherFocusReason)
         site_index, site_badge = self._current_site_info()
         history = cgs_cfg.search.get_history()
         if history:
@@ -127,56 +191,67 @@ class SearchSuggestController(QObject):
     # ---- triggers ----
 
     def eventFilter(self, obj, e: QEvent) -> bool:
-        if obj is self.gui and e.type() == QEvent.Hide:
-            # 主窗隐藏/最小化时弹层不能悬挂在屏上（popup 是 line 的顶层子窗，
-            # 不随主窗自动隐藏）。
-            self.menu.close()
+        etype = e.type()
+        if obj in (self.gui, self._host_window):
+            if etype in (QEvent.Hide, QEvent.WindowDeactivate, QEvent.Move, QEvent.WindowStateChange):
+                if self.menu.isVisible():
+                    self.menu.close()
+            elif etype == QEvent.Resize and self.menu.isVisible():
+                if self.line.isVisible() and self.line.hasFocus():
+                    self.menu.adjustSize()
+                    self.menu._reposition_clamped()
+                else:
+                    self.menu.close()
             return super().eventFilter(obj, e)
-        if obj is self.line and e.type() in (QEvent.EnabledChange, QEvent.ReadOnlyChange):
+        if obj is self.line and etype in (QEvent.EnabledChange, QEvent.ReadOnlyChange):
             if not self._can_activate() and self.menu.isVisible():
                 self.menu.close()
             return super().eventFilter(obj, e)
-        if obj is self.line and e.type() == QEvent.FocusIn:
+        if obj is self.line and etype == QEvent.ContextMenu:
+            if self.menu.isVisible():
+                self.menu.close()
+            return super().eventFilter(obj, e)
+        if obj is self.line and etype == QEvent.InputMethod:
+            self._ime_composing = bool(e.preeditString())
+            return super().eventFilter(obj, e)
+        if obj is self.line and etype == QEvent.FocusIn:
             if not self._can_activate():
                 if self.menu.isVisible():
                     self.menu.close()
                 return super().eventFilter(obj, e)
             # Tab/Backtab keyboard focus into an empty box pops the history;
-            # PopupFocusReason (focus restored after the popup closed),
+            # PopupFocusReason (focus restored after a context/combo popup closed),
             # OtherFocusReason (programmatic setFocus, startup) and
             # WindowFocusReason (window re-activation) must not pop it.
             keyboard_focus = e.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason)
             if keyboard_focus and not self.line.text() and not self.menu.isVisible():
                 self._show_history_popup()
-        elif obj is self.line and e.type() == QEvent.FocusOut:
-            # 焦点离开搜索框（Tab 默认切换等）时弹层不能悬挂。
-            # 例外：popup 自己 show() 时会先把焦点抓走（PopupFocusReason），
-            # 或用户点击非模态弹层内的行导致搜索框失焦（MouseFocusReason /
-            # ActiveWindowFocusReason）；此时不能在 MouseButtonRelease 之前把弹层关掉。
+        elif obj is self.line and etype == QEvent.FocusOut:
+            self._ime_composing = False
             if self.menu.isVisible():
-                if (
-                    e.reason() == Qt.PopupFocusReason
-                    or self.menu.underMouse()
-                    or ((fw := QApplication.focusWidget()) is not None and (fw is self.menu or self.menu.isAncestorOf(fw)))
-                    or ((uw := QApplication.widgetAt(QCursor.pos())) is not None and (uw is self.menu or self.menu.isAncestorOf(uw)))
-                ):
+                fw = QApplication.focusWidget()
+                if fw is not None and (fw is self.menu or self.menu.isAncestorOf(fw)):
+                    self.line.setFocus(Qt.OtherFocusReason)
                     return super().eventFilter(obj, e)
-            self.menu.close()
-        elif obj is self.line and e.type() == QEvent.MouseButtonPress:
+                self.menu.close()
+        elif obj is self.line and etype == QEvent.MouseButtonPress:
             if not self._can_activate():
                 if self.menu.isVisible():
                     self.menu.close()
                 return super().eventFilter(obj, e)
-            if e.button() == Qt.LeftButton and not self.line.text() and not self.menu.isVisible():
+            if e.button() != Qt.LeftButton:
+                if self.menu.isVisible():
+                    self.menu.close()
+            elif not self.line.text() and not self.menu.isVisible():
                 self._show_history_popup()
-        elif obj is self.line and e.type() == QEvent.KeyPress:
+        elif obj is self.line and etype == QEvent.KeyPress:
             if not self._can_activate():
                 if self.menu.isVisible():
                     self.menu.close()
                 return super().eventFilter(obj, e)
-            if self.menu.isVisible():
-                # 弹层是非模态 show()，没有 Qt.Popup 的键盘抓取（R1）：按键仍落在
-                # 搜索框上，由这里转发给弹层的导航处理。被消费的键不再传给输入框。
+            if self.menu.isVisible() and not self._ime_composing:
+                # 弹层为非激活 ToolTip（WindowDoesNotAcceptFocus），按键与输入法始终留
+                # 在搜索框上；仅导航/接受/关闭键转发给弹层处理，其余按键原样交给输入框。
                 if self.menu.handle_key_press(e):
                     return True
         return super().eventFilter(obj, e)

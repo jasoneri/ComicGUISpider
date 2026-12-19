@@ -52,6 +52,7 @@ type MonitorBoardLocalStageEntry = {
   action: MonitorBoardVoteKey
   state_isp?: MonitorBoardIspKey
   completedAt: string
+  synced?: boolean
 }
 
 type MonitorBoardLocalStageMap = Partial<Record<string, MonitorBoardLocalStageEntry>>
@@ -122,7 +123,6 @@ const MONITOR_VOTE_DISABLED_STORAGE_KEY = 'monitor-board-vote-disabled:v1'
 const MONITOR_SELECTED_ISP_STORAGE_KEY = 'monitor-board-selected-isp:v1'
 const MONITOR_CHART_LAYER_OFFSETS = [20, 40, 60] as const
 const MONITOR_CHART_FLAT_STROKE = 'rgba(255, 255, 255, 0.2)'
-const MONITOR_CLOCK_REFRESH_MS = 60_000
 
 function buildChartLines(cumulativeUptimes: MonitorBoardUptimes): MonitorBoardChartLine[] {
   return buildMonitorChartSeries(cumulativeUptimes).map((series) => ({
@@ -164,7 +164,7 @@ const pendingIspSelection = ref<MonitorBoardPendingIspSelection | null>(null)
 const voteDisabledDetail = ref<string | null>(null)
 const activeCardId = ref<string | null>(null)
 const toastMessage = ref<string | null>(null)
-const nowMs = ref<number | null>(null)
+const isMounted = ref(false)
 
 const providedRuntimeData = computed<MonitorBoardRuntimeData | null>(() => {
   if (props.resetDate === undefined && props.statusMap === undefined) {
@@ -335,7 +335,6 @@ function buildIspSignalRows(
 }
 
 let toastTimer: number | null = null
-let clockTimer: number | null = null
 let isUnmounted = false
 let hydrationAbortController: AbortController | null = null
 const voteAbortControllers = new Set<AbortController>()
@@ -412,6 +411,9 @@ function readLocalStageMap(storageKey: string): MonitorBoardLocalStageMap {
         }
         if (isMonitorBoardIspKey(state_isp)) {
           entry.state_isp = state_isp
+        }
+        if ((stage as { synced?: unknown }).synced === true) {
+          entry.synced = true
         }
 
         return [[siteId, entry]]
@@ -505,7 +507,6 @@ async function hydrateRemoteRuntimeData(): Promise<void> {
       return
     }
     remoteRuntimeData.value = nextData
-    nowMs.value = Date.now()
     loadState.value = 'ready'
   } catch (error) {
     if (isUnmounted || hydrationAbortController !== controller || isAbortError(error)) {
@@ -640,7 +641,6 @@ function submitVote(cardId: string, action: MonitorBoardVoteKey, _stateIsp: Moni
   }
 
   const submittedNowMs = Date.now()
-  nowMs.value = submittedNowMs
   const stageEntry: MonitorBoardLocalStageEntry = {
     action,
     state_isp: _stateIsp,
@@ -659,9 +659,14 @@ function submitVote(cardId: string, action: MonitorBoardVoteKey, _stateIsp: Moni
     state_isp: _stateIsp,
     delta: 1,
   }, effectiveApiBaseUrl.value, { signal: controller.signal })
-    .then(() => {
+    .then((serverLastVote) => {
       if (isUnmounted) {
         return
+      }
+      const resolvedVoteRecord = serverLastVote ?? {
+        action,
+        state_isp: _stateIsp,
+        at: stageEntry.completedAt,
       }
       if (!providedRuntimeData.value && remoteRuntimeData.value) {
         const currentRuntimeData = remoteRuntimeData.value
@@ -679,17 +684,23 @@ function submitVote(cardId: string, action: MonitorBoardVoteKey, _stateIsp: Moni
                 ...currentLiveStatus.votes,
                 [matrixKey]: currentLiveStatus.votes[matrixKey] + 1,
               },
-              lastVote: {
-                action,
-                state_isp: _stateIsp,
-                at: stageEntry.completedAt,
-              },
+              lastVote: resolvedVoteRecord,
             },
           },
         }
       }
 
-      commitLocalStage(cardId, stageEntry)
+      commitLocalStage(
+        cardId,
+        serverLastVote
+          ? {
+              action,
+              state_isp: _stateIsp,
+              completedAt: serverLastVote.at,
+              synced: true,
+            }
+          : stageEntry,
+      )
       showToast(text.value.submitSuccess)
     })
     .catch((error: unknown) => {
@@ -790,10 +801,7 @@ function handleDocumentKeydown(event: KeyboardEvent): void {
 
 onMounted(() => {
   isUnmounted = false
-  nowMs.value = Date.now()
-  clockTimer = window.setInterval(() => {
-    nowMs.value = Date.now()
-  }, MONITOR_CLOCK_REFRESH_MS)
+  isMounted.value = true
   syncLocalStageMap()
   syncSelectedIsp()
   syncVoteDisabledDetail()
@@ -805,10 +813,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   isUnmounted = true
   clearToast()
-  if (clockTimer !== null && typeof window !== 'undefined') {
-    window.clearInterval(clockTimer)
-    clockTimer = null
-  }
   hydrationAbortController?.abort()
   hydrationAbortController = null
   for (const controller of voteAbortControllers) {
@@ -848,7 +852,7 @@ const cardsWithCharts = computed<MonitorBoardCardWithChart[]>(() => {
   const statusMap = runtimeData.value.statusMap
   const displayStage = displayStageMap.value
   const pendingStage = pendingStageMap.value
-  const currentNowMs = nowMs.value
+  const mounted = isMounted.value
 
   return monitorBoardSites.map((site) => {
     const liveStatus: MonitorBoardLiveStatus = statusMap[site.id] ?? emptyMonitorBoardLiveStatus
@@ -861,9 +865,9 @@ const cardsWithCharts = computed<MonitorBoardCardWithChart[]>(() => {
       effectiveVoteMatrix[matrixKey] += 1
     }
     const effectiveVotes = sumMonitorBoardVoteMatrixByVote(effectiveVoteMatrix)
-    const resolvedLastVote = currentNowMs === null
-      ? null
-      : resolveMonitorBoardLastVote(liveStatus.lastVote, stagedVote, currentNowMs)
+    const resolvedLastVote = mounted
+      ? resolveMonitorBoardLastVote(liveStatus.lastVote, stagedVote)
+      : null
     const lastVoteTitle = resolvedLastVote
       ? formatMonitorBoardLastVoteTitle(resolvedLastVote, props.locale)
       : ''

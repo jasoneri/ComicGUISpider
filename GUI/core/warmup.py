@@ -14,7 +14,7 @@ WARMUP_MODULES = (
     "scrapy.utils.log",
     "scrapy.utils.project",
     "twisted.internet.reactor",
-    # 工作区窗及两个懒页：rvBtn 点击前导入完成，点击时增量导入为 0（R-6）。
+    # 工作区窗及两个懒页：toolBtn 点击前导入完成，点击时增量导入为 0（R-6）。
     "GUI.tools.workspace",
     "GUI.tools.webdav.interface",
     "GUI.tools.subscribe.interface",
@@ -32,6 +32,8 @@ class ImportWarmupThread(QThread):
 
     def run(self):
         for name in self._modules:
+            if self.isInterruptionRequested():
+                return
             if name in sys.modules:
                 continue
             try:

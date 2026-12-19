@@ -11,7 +11,7 @@
     <img src="https://img-cgs.101114105.xyz/file/cgs/1796670329869_deg.webp" alt="gif" height="180px"/>
   </a>
   <a href="https://img-cgs.101114105.xyz/file/cgs/1777320602636_normal.webm" target="_blank">
-    <img src="https://img-cgs.101114105.xyz/file/cgs/1772889192994_fake-play.png" alt="logo" height="160">
+    <img src="https://img-cgs.101114105.xyz/file/cgs/1797268651796_fake-play.webp" alt="logo" height="160">
   </a>
   <a href="https://img-cgs.101114105.xyz/file/rv/1783171021752_app.webm" target="_blank">
     <img src="https://img-cgs.101114105.xyz/file/rv/1783000491990_app_cover.png" alt="logo" height="180">
@@ -35,11 +35,11 @@
 
 ## ✨Features
 
-- Built-in detailed guided tours — let me know if anything is unclear
+- Built-in detailed guided tours — tell MiaoC if anything needs improvement
 - Multiple usage modes; run multiple instances for different sites; site-specific features; task panel, etc.
 - Seamless page-flip submission with download history tips
 - Presets, de-duplication, identifiers, and other custom options
-- Starting from v2.14.0, [ScriptTool](https://cgs.101114105.xyz/en/script/) has been separated into a standalone project: [ACGGR](https://github.com/jasoneri/ACGGR) &nbsp;&nbsp; <a href="https://github.com/jasoneri/ACGGR" target="_blank"><img src="https://img-cgs.101114105.xyz/file/acggr/1796713165392_cgs-showoff.svg" alt="ACGGR" height="56" align="absmiddle"></a>
+- Starting from v2.14.0, [ScriptTool](https://cgs.101114105.xyz/en/script/) (danbooru, pawchive, etc.) has been separated into a standalone project: [ACGGR](https://github.com/jasoneri/ACGGR/tree/pyapp) &nbsp;&nbsp; <a href="https://github.com/jasoneri/ACGGR/tree/pyapp" target="_blank"><img src="https://img-cgs.101114105.xyz/file/acggr/1796713165392_cgs-showoff.svg" alt="ACGGR" height="56" align="absmiddle"></a>
 
 **More in the [🎸Feature Docs](https://cgs.101114105.xyz/en/feat/)**
 

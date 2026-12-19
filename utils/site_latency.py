@@ -18,21 +18,21 @@ WARN_THRESHOLD_MS = 1600
 JITTER_WARN_THRESHOLD_MS = 400
 
 SITE_DEFAULT_PROBE_URLS: dict[int, str] = {
-    int(Spider.MANGA_COPY): "https://www.mangacopy.com",
+    int(Spider.MANGA_COPY): "https://www.2026copy.com",
     int(Spider.JM): "https://18comic.vip",
     int(Spider.WNACG): "https://www.wnacg.com",
     int(Spider.EHENTAI): "https://e-hentai.org",
     int(Spider.MANGABZ): "https://www.mangabz.com",
     int(Spider.HITOMI): "https://hitomi.la",
-    int(Spider.H_COMIC): "https://hanime1.me",
+    int(Spider.H_COMIC): "https://h-comic.com",
     int(Spider.NHENTAI): "https://nhentai.net",
-    int(Spider.JESTFUL): "https://www.jestful.net",
+    int(Spider.JESTFUL): "https://jestful.net",
     int(Spider.MANHUAGUI): "https://www.manhuagui.com",
     int(Spider.DM5): "https://www.dm5.com",
-    int(Spider.COMICABC): "https://www.comicabc.com",
-    int(Spider.MH1234): "https://www.mh1234.com",
+    int(Spider.COMICABC): "https://www.8comic.com",
+    int(Spider.MH1234): "https://m.wmh1234.com",
     int(Spider.JCOMIC): "https://jcomic.net",
-    int(Spider.RUMANHUA): "https://www.rumanhua.com",
+    int(Spider.RUMANHUA): "https://www.rumanhua2.com",
     int(Spider.MANGADEX): "https://mangadex.org",
 }
 
@@ -134,6 +134,22 @@ def resolve_site_probe_url(site_index: int, *, gui_site_runtime=None) -> str:
         if url:
             return url
     return ""
+
+
+def resolve_site_probe_verify(site_index: int, *, gui_site_runtime=None) -> bool | None:
+    """Resolve provider TLS verify override (e.g. verify=False) for site latency probing."""
+    provider_cls = getattr(gui_site_runtime, "provider_cls", None) if gui_site_runtime is not None else None
+    if provider_cls is None:
+        return None
+    html_verify = getattr(provider_cls, "preview_html_verify", None)
+    if html_verify is not None:
+        return bool(html_verify)
+    transport_cfg_fn = getattr(provider_cls, "preview_transport_config", None)
+    if callable(transport_cfg_fn):
+        cfg = transport_cfg_fn() or {}
+        if isinstance(cfg, dict) and cfg.get("verify") is not None:
+            return bool(cfg["verify"])
+    return None
 
 
 def build_proxy_url(proxies) -> str | None:
@@ -249,7 +265,18 @@ def probe_site_latency(
         if curl_session is None:
             return False
 
+        def _is_curl_timeout(exc: BaseException) -> bool:
+            msg = str(exc).lower()
+            return (
+                isinstance(exc, TimeoutError)
+                or getattr(exc, "code", None) == 28
+                or "timed out" in msg
+                or "timeout" in msg
+            )
+
         use_get_range = False
+        if hasattr(curl_session, "headers") and isinstance(getattr(curl_session, "headers", None), dict):
+            curl_session.headers.setdefault("Referer", target)
         try:
             for _ in range(total_samples):
                 try:
@@ -260,8 +287,17 @@ def probe_site_latency(
                     )
                     _record_sample(elapsed_ms, code)
                 except (CurlError, RequestException, TimeoutError, OSError, ValueError) as exc:
-                    msg = str(exc).lower()
-                    if isinstance(exc, TimeoutError) or getattr(exc, "code", None) == 28 or "timed out" in msg or "timeout" in msg:
+                    if not use_get_range and isinstance(exc, (CurlError, RequestException)) and not _is_curl_timeout(exc):
+                        try:
+                            use_get_range = True
+                            t0 = time.perf_counter()
+                            resp = curl_session.get(target, headers={"Range": "bytes=0-0"}, allow_redirects=True)
+                            elapsed_ms = max(1, int(round((time.perf_counter() - t0) * 1000)))
+                            _record_sample(elapsed_ms, int(getattr(resp, "status_code", 200)))
+                            continue
+                        except (CurlError, RequestException, TimeoutError, OSError, ValueError) as fallback_exc:
+                            exc = fallback_exc
+                    if _is_curl_timeout(exc):
                         timeouts += 1
                         last_error = "timeout"
                     else:

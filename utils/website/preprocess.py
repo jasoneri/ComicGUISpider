@@ -1,19 +1,25 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import os
 from pathlib import Path
+import sqlite3
+import threading
 import typing as t
+import uuid
 
 import httpx
+from loguru import logger
 
-from utils import conf, i18n, ori_path
+from utils import conf, i18n, ori_path, temp_p
 from utils.core import ManagedAsset
 from utils.network.doh import build_http_transport
 from variables import Spider
 
 from .contracts import PreprocessResult
 from .core import Cache
+from utils.paths import site_db_path
 
 if t.TYPE_CHECKING:
     from .site_runtime import GuiSiteRuntime
@@ -24,11 +30,6 @@ DB_CACHE_TTL_HOURS = 480
 # describe manifest (see utils.core.preset_manifest_map).
 # 映射解析必须在预处理运行时才发生：模块级求值会把一次网络 GET 带进 import 路径
 # （路径/源解析必须 import-safe）。
-
-
-def site_db_path(name: str) -> Path:
-    """站点 db 落盘路径（单一事实源）：预处理下载目标与 GUI 侧挂载门读同一路径。"""
-    return ori_path.joinpath(f"__temp/{name}.db")
 
 
 async def run_site_preprocess(
@@ -80,6 +81,32 @@ def _action(action_type: str, **kwargs) -> dict[str, t.Any]:
     return {"type": action_type, **kwargs}
 
 
+def build_release_http_client(
+    *,
+    proxies: list[str] | None = None,
+    doh_url: str | None = None,
+    retries: int = 1,
+    timeout: float | httpx.Timeout | None = None,
+) -> httpx.AsyncClient:
+    """Create an async httpx client honoring CGS proxies, DoH, and OS certificate trust."""
+    from utils import get_httpx_verify
+    from utils.config.qc import cgs_cfg
+
+    raw_proxies = getattr(conf, "proxies", None) if proxies is None else proxies
+    resolved_proxies = [str(item).strip() for item in (raw_proxies or []) if str(item).strip()]
+    resolved_doh = str(cgs_cfg.doh.get_url() if doh_url is None else doh_url or "").strip()
+    transport, trust_env = build_http_transport(
+        "proxy" if resolved_proxies else "direct",
+        resolved_proxies,
+        doh_url=resolved_doh,
+        is_async=True,
+        retries=retries,
+        verify=get_httpx_verify(),
+    )
+    resolved_timeout = httpx.Timeout(30.0, connect=5.0) if timeout is None else timeout
+    return httpx.AsyncClient(transport=transport, trust_env=trust_env, timeout=resolved_timeout)
+
+
 @dataclass(frozen=True, slots=True)
 class ReleaseAssetResult:
     ready: bool
@@ -89,14 +116,57 @@ class ReleaseAssetResult:
     errors: tuple[str, ...] = ()
 
 
+_SQLITE_HEADER_MAGIC = b"SQLite format 3\x00"
+
+
+def file_sha256(path: Path | str) -> str:
+    """Return lowercase hex SHA-256 digest of *path*."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as file_obj:
+        for chunk in iter(lambda: file_obj.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_sqlite_file(path: Path | str) -> bool:
+    """Validate 16-byte SQLite header and PRAGMA quick_check using a short-lived RO connection."""
+    db_path = Path(path)
+    try:
+        with open(db_path, "rb") as file_obj:
+            if file_obj.read(len(_SQLITE_HEADER_MAGIC)) != _SQLITE_HEADER_MAGIC:
+                return False
+    except OSError:
+        return False
+    conn: sqlite3.Connection | None = None
+    try:
+        uri = f"{db_path.resolve().as_uri()}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=2.0)
+        row = conn.execute("PRAGMA quick_check;").fetchone()
+        return bool(row and str(row[0]).lower() == "ok")
+    except (sqlite3.DatabaseError, OSError):
+        return False
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 class ReleaseAssetCache:
     def __init__(
         self, *, name: str, db_path: Path, download_urls: tuple[str, ...], data_client: httpx.AsyncClient,
         progress_callback=None, label: str | None = None, timeout: int = 30, cache_ttl_hours: int = DB_CACHE_TTL_HOURS,
+        expected_sha256: str | None = None, extra_fallback_urls: tuple[str, ...] = (), verify_sqlite: bool = True,
     ):
         self.name = name
-        self.db_path = db_path
-        self.download_urls = download_urls
+        self.db_path = Path(db_path)
+        merged_urls: list[str] = []
+        for raw_url in (*(download_urls or ()), *(extra_fallback_urls or ())):
+            url = str(raw_url or "").strip()
+            if url and url not in merged_urls:
+                merged_urls.append(url)
+        self.download_urls = tuple(merged_urls)
+        self.extra_fallback_urls = tuple(str(u).strip() for u in (extra_fallback_urls or ()) if str(u or "").strip())
+        self.expected_sha256 = str(expected_sha256).strip().lower() if expected_sha256 else None
+        self.verify_sqlite = bool(verify_sqlite)
         self.data_client = data_client
         self.progress_callback = progress_callback
         self.label = label or f"{name} db"
@@ -104,13 +174,51 @@ class ReleaseAssetCache:
         self.cache_ttl_hours = cache_ttl_hours
         self.cache = Cache(f"{name}.db")
 
-    async def ensure(self) -> ReleaseAssetResult:
-        cached_db_path = self.cache.run(lambda: None, self.cache_ttl_hours)
-        if cached_db_path:
-            return ReleaseAssetResult(True, True, False, t.cast(Path, cached_db_path))
+    def _check_ttl_cache(self) -> tuple[bool, bool]:
+        """Return (cache_hit, cache_expired) for self.db_path."""
+        default_cache_path = temp_p.joinpath(f"{self.name}.db")
+        try:
+            uses_default_temp = self.db_path.resolve() == default_cache_path.resolve()
+        except OSError:
+            uses_default_temp = False
+        if uses_default_temp:
+            cached_db_path = self.cache.run(lambda: None, self.cache_ttl_hours)
+            if cached_db_path:
+                return True, False
+            return False, self.cache.state == "expired"
+        if not self.db_path.is_file():
+            self.cache.state = "missing"
+            return False, False
+        expired = Cache._is_expired(self.db_path, self.cache_ttl_hours)
+        self.cache.state = "expired" if expired else "validate"
+        return (not expired), expired
+
+    async def ensure(self, *, force: bool = False) -> ReleaseAssetResult:
+        cache_expired = False
+        if self.expected_sha256:
+            if self.db_path.is_file():
+                try:
+                    if file_sha256(self.db_path) == self.expected_sha256:
+                        os.utime(self.db_path, None)
+                        return ReleaseAssetResult(True, True, False, self.db_path)
+                except OSError as exc:
+                    logger.debug(f"[release_asset] cache checksum/utime failed for {self.db_path}: {exc}")
+                cache_expired = True
+        elif not force:
+            cache_hit, cache_expired = self._check_ttl_cache()
+            if cache_hit:
+                return ReleaseAssetResult(True, True, False, self.db_path)
         self._emit_legacy_download_start()
         ready, errors = await self._download()
-        return ReleaseAssetResult(ready, False, self.cache.state == "expired", self.db_path, tuple(errors))
+        return ReleaseAssetResult(ready, False, cache_expired, self.db_path, tuple(errors))
+
+    def _stream_timeout(self) -> httpx.Timeout:
+        if self.timeout is None:
+            return httpx.Timeout(30.0, connect=5.0)
+        if isinstance(self.timeout, httpx.Timeout):
+            return self.timeout
+        total = max(1.0, float(self.timeout))
+        return httpx.Timeout(total, connect=min(5.0, total))
 
     def _emit_legacy_download_start(self) -> None:
         progress_start = getattr(self.progress_callback, "download_start", None)
@@ -119,18 +227,22 @@ class ReleaseAssetCache:
 
     async def _download(self) -> tuple[bool, list[str]]:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = self.db_path.with_suffix(".db.tmp")
+        tmp_path = self.db_path.with_name(
+            f"{self.db_path.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp"
+        )
         errors: list[str] = []
         progress_reset = getattr(self.progress_callback, "download_reset", None)
         progress_start = getattr(self.progress_callback, "download_start", None)
         progress_advance = getattr(self.progress_callback, "download_advance", None)
         progress_finish = getattr(self.progress_callback, "download_finish", None)
+        check_sqlite = self.verify_sqlite and self.db_path.suffix.lower() in {".db", ".sqlite", ".sqlite3"}
         try:
             for url in self.download_urls:
                 try:
                     if callable(progress_reset):
                         progress_reset(label=self.label)
-                    async with self.data_client.stream("GET", url, follow_redirects=True, timeout=self.timeout) as resp:
+                    hasher = hashlib.sha256()
+                    async with self.data_client.stream("GET", url, follow_redirects=True, timeout=self._stream_timeout()) as resp:
                         resp.raise_for_status()
                         total_header = resp.headers.get("Content-Length", "").strip()
                         # Use 0 for unknown size so every progress reporter receives
@@ -141,8 +253,15 @@ class ReleaseAssetCache:
                         with open(tmp_path, "wb") as file_obj:
                             async for chunk in resp.aiter_bytes(chunk_size=8192):
                                 file_obj.write(chunk)
+                                hasher.update(chunk)
                                 if callable(progress_advance):
                                     progress_advance(len(chunk), label=self.label, total_bytes=total_bytes)
+                    if self.expected_sha256:
+                        actual_sha = hasher.hexdigest().lower()
+                        if actual_sha != self.expected_sha256:
+                            raise ValueError(f"sha256 mismatch: expected {self.expected_sha256}, got {actual_sha}")
+                    if check_sqlite and not verify_sqlite_file(tmp_path):
+                        raise ValueError("invalid sqlite header or quick_check failed")
                     os.replace(str(tmp_path), str(self.db_path))
                     if callable(progress_finish):
                         progress_finish(label=self.label)

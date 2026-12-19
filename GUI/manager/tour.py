@@ -7,9 +7,9 @@ import sqlite3
 import tempfile
 import typing
 
-from PySide6.QtCore import QPoint, QRect, QSize, QUrl, Qt
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, QUrl, Qt
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
@@ -54,6 +54,8 @@ def _activate_widget_layouts(*widgets) -> None:
         if lay is not None:
             lay.invalidate()
             lay.activate()
+    if QApplication.instance() is not None:
+        QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
 
 
 def should_auto_start_main_tour(*, allow_offscreen: bool = False) -> bool:
@@ -158,6 +160,66 @@ class _SiteToolsMock:
             widget.setVisible(was_visible)
             widget.setEnabled(was_enabled)
         self._saved = None
+        _activate_widget_layouts(
+            getattr(self._gui, "frame", None),
+            getattr(self._gui, "funcGroupBox", None),
+            getattr(self._gui, "centralwidget", None),
+        )
+
+
+class _PageFrameMock:
+    """Temporarily reveal and enable pageFrame during the main_page tour step."""
+
+    def __init__(self, gui: "SpiderGUI"):
+        self._gui = gui
+        self._saved: tuple[bool, bool, bool, bool] | None = None
+
+    def enter(self) -> None:
+        if self._saved is not None:
+            return
+        page_frame = getattr(self._gui, "pageFrame", None)
+        page_edit = getattr(self._gui, "pageEdit", None)
+        page_jump = getattr(self._gui, "pageJumpBtn", None)
+        if page_frame is None:
+            return
+        self._saved = (
+            not page_frame.isHidden(),
+            page_frame.isEnabled(),
+            True if page_edit is None else page_edit.isEnabled(),
+            False if page_jump is None else page_jump.isEnabled(),
+        )
+        page_frame.setVisible(True)
+        page_frame.setEnabled(True)
+        if page_edit is not None:
+            page_edit.setEnabled(True)
+        if page_jump is not None:
+            page_jump.setEnabled(True)
+        if hasattr(self._gui, "_apply_page_frame_theme"):
+            self._gui._apply_page_frame_theme()
+        _activate_widget_layouts(
+            page_frame,
+            getattr(self._gui, "frame", None),
+            getattr(self._gui, "funcGroupBox", None),
+            getattr(self._gui, "centralwidget", None),
+        )
+
+    def leave(self) -> None:
+        if self._saved is None:
+            return
+        was_visible, was_enabled, edit_enabled, jump_enabled = self._saved
+        self._saved = None
+        page_frame = getattr(self._gui, "pageFrame", None)
+        page_edit = getattr(self._gui, "pageEdit", None)
+        page_jump = getattr(self._gui, "pageJumpBtn", None)
+        if page_frame is not None:
+            page_frame.setVisible(was_visible)
+            page_frame.setEnabled(was_enabled)
+        if page_edit is not None:
+            page_edit.setEnabled(edit_enabled)
+        if page_jump is not None:
+            page_jump.setEnabled(jump_enabled)
+        if hasattr(self._gui, "_apply_page_frame_theme"):
+            self._gui._apply_page_frame_theme()
         _activate_widget_layouts(
             getattr(self._gui, "frame", None),
             getattr(self._gui, "funcGroupBox", None),
@@ -317,11 +379,178 @@ class _AdvExpandMock:
         _activate_widget_layouts(adv, self._conf_dia)
 
 
-def _main_site_target(gui: "SpiderGUI"):
+class _MainSiteLatencyMock:
+    """Temporarily display 60ms fast mascot card and its proxy TeachingTip on Tour Step 1."""
+
+    def __init__(self, gui: "SpiderGUI"):
+        self._gui = gui
+        self._saved: dict[str, typing.Any] | None = None
+        self._tip: QWidget | None = None
+
+    @property
+    def tip_widget(self) -> QWidget | None:
+        if self._tip is not None and isValid(self._tip):
+            return self._tip
+        return None
+
+    def reposition(self) -> None:
+        tip = self.tip_widget
+        capsule = getattr(self._gui, "siteLatencyCapsule", None)
+        if tip is None or capsule is None or not isValid(capsule) or not capsule.isVisible():
+            return
+        if hasattr(tip, "view") and isValid(tip.view):
+            tip.view.adjustSize()
+        tip.adjustSize()
+        sz = tip.sizeHint()
+        w = max(1, sz.width())
+        h = max(1, sz.height())
+        cap_bottom = capsule.mapTo(self._gui, QPoint(0, capsule.height()))
+        x = cap_bottom.x() + capsule.width() // 2 - w // 2
+        max_x = max(8, self._gui.width() - w - 8)
+        x = max(8, min(x, max_x))
+        y = max(8, cap_bottom.y() - 4)
+        tip.setGeometry(x, y, w, h)
+        tip.raise_()
+
+    def apply_theme(self) -> None:
+        tip = self.tip_widget
+        if tip is None:
+            return
+        from qfluentwidgets import FluentStyleSheet
+
+        if hasattr(tip, "view") and isValid(tip.view):
+            FluentStyleSheet.TEACHING_TIP.apply(tip.view)
+            tip.view.update()
+        tip.update()
+
+    def enter(self) -> None:
+        capsule = getattr(self._gui, "siteLatencyCapsule", None)
+        if capsule is None or not isValid(capsule):
+            return
+        if self._saved is None:
+            self._saved = {
+                "visible": not capsule.isHidden(),
+                "generation": int(capsule._generation),
+                "site_index": int(capsule._site_index),
+                "last_result": capsule._last_result,
+                "last_probe_url": capsule._last_probe_url,
+                "state": capsule._state,
+                "win_height": self._gui.height(),
+                "persist_ready": getattr(self._gui, "_persist_ready", False),
+            }
+            if hasattr(self._gui, "_persist_ready"):
+                self._gui._persist_ready = False
+
+        if hasattr(capsule, "_close_tip"):
+            capsule._close_tip()
+        capsule._generation += 1
+        mock_site = max(1, int(self._saved["site_index"] or 0))
+        capsule._site_index = mock_site
+        capsule._state = "ok"
+        from utils.site_latency import LatencyResult
+
+        capsule._last_result = LatencyResult(
+            site_index=mock_site,
+            target_url="",
+            status="ok",
+            latency_ms=60,
+            via_proxy=True,
+        )
+        if hasattr(capsule, "_apply_state_icon"):
+            capsule._apply_state_icon()
+        capsule.setVisible(True)
+        _activate_widget_layouts(
+            capsule,
+            getattr(self._gui, "frame", None),
+            getattr(self._gui, "funcGroupBox", None),
+            getattr(self._gui, "centralwidget", None),
+        )
+
+        if self.tip_widget is None:
+            from qfluentwidgets import TeachingTipTailPosition
+            from qfluentwidgets.components.widgets.teaching_tip import TeachTipBubble
+            from GUI.uic.qfluent.components.flyout_kit import CustomTeachingTip
+
+            controls = list(capsule.create_tip_controls(self._gui, proxy_enabled=True, interactive=False))
+            view = CustomTeachingTip.build_view(
+                controls,
+                isClosable=True,
+                tailPosition=TeachingTipTailPosition.TOP,
+            )
+            bubble = TeachTipBubble(view, TeachingTipTailPosition.TOP, self._gui)
+            bubble.setObjectName("CgsTourLatencyTipPreview")
+            bubble.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            for child in bubble.findChildren(QWidget):
+                child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            self._tip = bubble
+
+        self.apply_theme()
+        self.reposition()
+        tip = self.tip_widget
+        if tip is not None:
+            needed_h = tip.geometry().bottom() + 8
+            if self._gui.height() < needed_h:
+                target_h = min(needed_h, self._gui.maximumHeight())
+                self._gui.resize(self._gui.width(), target_h)
+                _activate_widget_layouts(
+                    capsule,
+                    getattr(self._gui, "frame", None),
+                    getattr(self._gui, "funcGroupBox", None),
+                    getattr(self._gui, "centralwidget", None),
+                )
+                self.reposition()
+            tip.show()
+            tip.raise_()
+
+    def leave(self) -> None:
+        if self._tip is not None:
+            tip = self._tip
+            self._tip = None
+            if isValid(tip):
+                tip.hide()
+                tip.setParent(None)
+                tip.deleteLater()
+        if self._saved is None:
+            return
+        saved = self._saved
+        self._saved = None
+        capsule = getattr(self._gui, "siteLatencyCapsule", None)
+        if capsule is not None and isValid(capsule):
+            if hasattr(capsule, "_close_tip"):
+                capsule._close_tip()
+            capsule._generation = saved["generation"] + 1
+            capsule._site_index = saved["site_index"]
+            capsule._last_result = saved["last_result"]
+            capsule._last_probe_url = saved["last_probe_url"]
+            capsule._state = saved["state"]
+            if hasattr(capsule, "_apply_state_icon"):
+                capsule._apply_state_icon()
+            capsule.setVisible(saved["visible"])
+        if isValid(self._gui):
+            if self._gui.height() != saved["win_height"]:
+                self._gui.resize(self._gui.width(), saved["win_height"])
+            _activate_widget_layouts(
+                getattr(self._gui, "frame", None),
+                getattr(self._gui, "funcGroupBox", None),
+                getattr(self._gui, "centralwidget", None),
+            )
+            timer = getattr(self._gui, "_geometry_persist_timer", None)
+            if timer is not None and timer.isActive():
+                timer.stop()
+            if hasattr(self._gui, "_persist_ready"):
+                self._gui._persist_ready = saved["persist_ready"]
+
+
+def _main_site_target(gui: "SpiderGUI", latency_mock: _MainSiteLatencyMock | None = None):
+    targets: list[typing.Any] = [gui.chooseBox]
     capsule = getattr(gui, "siteLatencyCapsule", None)
     if capsule is not None and isValid(capsule):
-        return (gui.chooseBox, capsule)
-    return gui.chooseBox
+        targets.append(capsule)
+    if latency_mock is not None:
+        latency_mock.reposition()
+        if (tip := latency_mock.tip_widget) is not None:
+            targets.append(tip)
+    return tuple(targets) if len(targets) > 1 else gui.chooseBox
 
 
 class _SearchSuggestPreviewMock:
@@ -837,8 +1066,10 @@ class _CompactHeaderTourGuard:
 def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
     """Build the 8-step SpiderGUI main-window tour with live mock previews for conditional chrome."""
     compact_guard = _CompactHeaderTourGuard(gui)
+    latency_mock = _MainSiteLatencyMock(gui)
     suggest_mock = _SearchSuggestPreviewMock(gui)
     site_tools_mock = _SiteToolsMock(gui)
+    page_frame_mock = _PageFrameMock(gui)
     progress_mock = _ProgressBarMock(gui)
     task_panel_mock = _TaskPanelMock(gui)
 
@@ -867,9 +1098,10 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
                 "+ 换站前需先点最右工具栏底部重置按钮解锁，常用站点可在配置「选站显隐」精简"
             ),
             preferred_placement="top",
-            on_enter=_wrap_enter(),
-            on_leave=_wrap_leave(),
-            target_resolver=lambda: _main_site_target(gui),
+            on_enter=_wrap_enter(latency_mock.enter),
+            on_leave=_wrap_leave(latency_mock.leave),
+            on_theme_changed=latency_mock.apply_theme,
+            target_resolver=lambda: _main_site_target(gui, latency_mock),
         ),
         TourStep(
             step_id="main_search",
@@ -910,8 +1142,8 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
                 "+ 在内置预览页右键，还能切换「订阅选择模式」批量追更"
             ),
             preferred_placement="top",
-            on_enter=_wrap_enter(),
-            on_leave=_wrap_leave(),
+            on_enter=_wrap_enter(page_frame_mock.enter),
+            on_leave=_wrap_leave(page_frame_mock.leave),
             target_resolver=lambda: gui.pageFrame,
         ),
         TourStep(
@@ -926,7 +1158,7 @@ def build_main_tour_steps(gui: "SpiderGUI") -> list[TourStep]:
             preferred_placement="top",
             on_enter=_wrap_enter(),
             on_leave=_wrap_leave(),
-            target_resolver=lambda: gui.rvBtn,
+            target_resolver=lambda: gui.toolBtn,
         ),
         TourStep(
             step_id="main_toolbar",
@@ -1097,14 +1329,12 @@ def build_conf_tour_steps(conf_dia: "ConfDialog") -> list[TourStep]:
             title=t("后处理打包与剪贴板批量"),
             body=t(
                 "+ 「后处理」选 .cbz 后下载完成自动打包，适配 Komga / Kavita 阅读器\n"
-                "+ 绑定 Ditto / Maccy 剪贴板库后，可把复制的车号或链接批量读入"
+                "+ 绑定 Ditto / Maccy 剪贴板库后，可把复制的车号或链接批量读入（见下方「其他设置」）"
             ),
             preferred_placement="bottom",
             target_resolver=lambda: (
                 conf_dia.dledHandleLabel,
                 conf_dia.dledHandleBox,
-                conf_dia.clipDbBtn,
-                conf_dia.clip_read_numEdit,
             ),
         ),
         TourStep(
@@ -1112,8 +1342,8 @@ def build_conf_tour_steps(conf_dia: "ConfDialog") -> list[TourStep]:
             icon=FIF.MORE,
             title=t("其他设置（Cookies / 格式转换 / 偏好开关）"),
             body=t(
-                "+ 上两栏支持 Cookies 诊断弹窗、映射与标题重映射规则；中间行设语言、PyPI 源与图片压缩（WebP/AVIF）\n"
-                "+ 底部 6 宫格可切：跳过开发版、展示拷贝单行本、坏图跳过、生成 ComicInfo.xml、紧凑悬浮舱与按站点分组"
+                "+ 中间行设语言、PyPI 源、图片压缩（WebP/AVIF）与剪贴板库（Ditto/Maccy）批量读取\n"
+                "+ 上两栏支持 Cookies 诊断弹窗、映射与标题重映射规则；底部 6 宫格可切：跳过开发版、展示拷贝单行本、坏图跳过、生成 ComicInfo.xml、紧凑悬浮舱与按站点分组"
             ),
             preferred_placement="top",
             on_enter=adv_mock.enter,

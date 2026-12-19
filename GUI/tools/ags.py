@@ -1,5 +1,6 @@
 import importlib
 import pathlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Optional
 from PySide6 import QtWidgets
@@ -376,11 +377,12 @@ class AggrSearchView(QWidget):
         self.methodSplitBtn.button.setText(f"from {method_name}")
         self.set_select(make_search_tasks_func=func)
 
-    def set_select(self, make_search_tasks_func):
+    def _populate_search_keys(self, skeys: list[SearchKey]) -> None:
         self.selection_widgets = []
         scroll_content_widget = QWidget()
         content_layout = QtWidgets.QVBoxLayout(scroll_content_widget)
         content_layout.setAlignment(Qt.AlignTop)
+
         def add_select(search_key):
             row_widget = QWidget(scroll_content_widget)
             row = QHBoxLayout(row_widget)
@@ -403,9 +405,7 @@ class AggrSearchView(QWidget):
                 row.addWidget(_)
             content_layout.addWidget(row_widget)
             self.selection_widgets.append((toggleBtn, edit))
-        clipboard = QApplication.clipboard()
-        text = clipboard.text()
-        skeys = [SearchKey(_, i) for i, _ in enumerate(make_search_tasks_func(text))]
+
         for _ in skeys:
             add_select(_)
 
@@ -420,6 +420,20 @@ class AggrSearchView(QWidget):
             self._set_filter_visible(False)
             self.runBtn.setDisabled(1)
             self.pic_mgr.set_empty()
+
+    def set_select(self, make_search_tasks_func):
+        clipboard = QApplication.clipboard()
+        text = clipboard.text()
+        skeys = [SearchKey(_, i) for i, _ in enumerate(make_search_tasks_func(text))]
+        self._populate_search_keys(skeys)
+
+    def inject_keywords(self, keywords: Sequence[str]) -> None:
+        skeys = [
+            SearchKey(str(kw).strip(), i)
+            for i, kw in enumerate(keywords or ())
+            if str(kw or "").strip()
+        ]
+        self._populate_search_keys(skeys)
 
     def clear_select(self) -> None:
         """Clear selection rows back to empty state and hide the live filter."""

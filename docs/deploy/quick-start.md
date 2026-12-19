@@ -5,7 +5,7 @@
 
 ## 1. 下载 / 部署
 
-+ 直接下载 [📦绿色包](https://github.com/jasoneri/ComicGUISpider/releases/latest)，并解压，初次打开应用时会进入自动部署流程
++ 直接下载 [📦绿色包](https://github.com/jasoneri/ComicGUISpider/releases/latest)（Windows 解压 `CGS.7z`，macOS 挂载 `ComicGUISpider-macOS.dmg` 将 `CGS.app` 拖入 `Applications`），初次打开应用时会进入自动部署流程
 
 ::: warning macOS用户须阅读 [macOS 部署](./mac-required-reading.md) 文档
 :::

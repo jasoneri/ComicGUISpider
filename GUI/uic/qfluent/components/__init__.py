@@ -34,6 +34,8 @@ _lazy = {
     'DualBusyRingHost': '.busy_ring',
     # shortcut_cheatsheet.py → 仅在用户按 ? / Ctrl+/ 时按需加载
     'ShortcutCheatsheetDialog': '.shortcut_cheatsheet',
+    # cgs_8bit_tool_button.py → 主窗 toolBtn 8-bit 动态入口按钮
+    'Cgs8BitToolButton': '.cgs_8bit_tool_button',
 }
 
 

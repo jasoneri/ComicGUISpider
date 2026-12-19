@@ -177,6 +177,7 @@ custom/start/*
 GUI/src/*
 !GUI/src/preview_format/
 !GUI/src/material_ct.py
+!GUI/src/l2d_stage/
 !docs/.vitepress/
 *.db*
 # cgs/build

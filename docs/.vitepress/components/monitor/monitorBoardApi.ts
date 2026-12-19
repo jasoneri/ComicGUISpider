@@ -273,7 +273,7 @@ export async function submitMonitorBoardVote(
   submission: MonitorBoardVoteSubmission,
   apiBaseUrl?: string,
   options?: MonitorBoardRequestOptions,
-): Promise<void> {
+): Promise<MonitorBoardLastVote | undefined> {
   const { siteId, action, state_isp, delta } = submission
   if (typeof siteId !== 'string' || siteId.trim() === '') {
     throw new TypeError('Monitor vote submission requires a non-empty siteId string.')
@@ -313,4 +313,8 @@ export async function submitMonitorBoardVote(
       response.status,
     )
   }
+
+  return isRecord(payload)
+    ? normalizeMonitorBoardLastVote(payload.lastVote)
+    : undefined
 }

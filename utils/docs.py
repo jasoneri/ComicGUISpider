@@ -1,6 +1,6 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
-import markdown
+from markdown_it import MarkdownIt
 from utils import ori_path
 
 with open(ori_path.joinpath("GUI/src/preview_format/github_format.html"), 'r', encoding='utf-8') as f:
@@ -9,14 +9,13 @@ with open(ori_path.joinpath("GUI/src/preview_format/github_format.html"), 'r', e
 
 class MarkdownConverter:
     github_markdown_format = github_markdown_format
-    md = markdown.Markdown(extensions=['markdown.extensions.md_in_html', 
-        'markdown.extensions.tables', 'markdown.extensions.fenced_code', 'markdown.extensions.nl2br',
-        'markdown.extensions.admonition'],
-        output_format='html5')
+    md = MarkdownIt("commonmark", {"html": True, "breaks": True}).enable(
+        ["table", "strikethrough"]
+    )
 
     @classmethod
     def convert_html(cls, md_content):
-        html_body = cls.md.convert(md_content)
+        html_body = cls.md.render(md_content)
         full_html = cls.github_markdown_format.replace('{content}', html_body)
         return full_html
 

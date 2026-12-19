@@ -11,9 +11,11 @@ from qfluentwidgets.common.style_sheet import setCustomStyleSheet
 from GUI.uic.ui_mainwindow import Ui_MainWindow
 from GUI.uic.qfluent import MonkeyPatch as FluentMonkeyPatch
 from GUI.uic.qfluent.components import TextBrowserLite, FlexImageLabel, ExpandButton
+from GUI.uic.qfluent.components.cutin_bubble import MascotBubbleHostMixin, StaticMascotLabel
 from GUI.uic.qfluent.components.icons import CgsIcon
 from GUI.uic.qfluent.components.preset_chips import PresetChipsBar
 from GUI.uic.qfluent.components.site_choice_combo import SiteChoiceComboController
+from GUI.uic.qfluent.components.cgs_8bit_tool_button import Cgs8BitToolButton
 from GUI.uic.qfluent.components.site_latency import SiteLatencyCapsule
 from GUI.core.timer import safe_single_shot
 from variables import SPIDERS_LABELS, VER, Spider
@@ -51,7 +53,7 @@ class _MainWindowGeometryFilter(QObject):
         return False
 
 
-class MitmMainWindow(Ui_MainWindow):
+class MitmMainWindow(MascotBubbleHostMixin, Ui_MainWindow):
     # 几何落盘：与 ToolWorkspaceWindow 同款做法——拖拽/缩放停止后延时写入，避免每帧写盘。
     _geometry_persist_timer = None
     _persist_ready = False
@@ -139,8 +141,7 @@ class MitmMainWindow(Ui_MainWindow):
         self.searchinput.setTextMargins(0, 0, 28, 0)
 
         self.siteLatencyCapsule = SiteLatencyCapsule(self, self.frame)
-        if bool(self.funcGroupBox.property("compactHeader")):
-            self.siteLatencyCapsule.setFixedSize(32, 32)
+        self.siteLatencyCapsule.set_compact_mode(bool(self.funcGroupBox.property("compactHeader")))
         self.horizontalLayout_input.insertWidget(
             self.horizontalLayout_input.indexOf(self.chooseBox) + 1, self.siteLatencyCapsule,
         )
@@ -198,7 +199,6 @@ class MitmMainWindow(Ui_MainWindow):
                 "v4_spacing": self.verticalLayout_4.spacing(),
                 "func_min": self.funcGroupBox.minimumSize(),
                 "func_max": self.funcGroupBox.maximumSize(),
-                "rv_icon": self.rvBtn.iconSize(),
                 "page_frame_min_h": self.pageFrame.minimumHeight(),
                 "jump_spacing": self.verticalLayoutPageJump.spacing(),
                 "page_edit_min_h": self.pageEdit.minimumHeight(),
@@ -229,7 +229,6 @@ class MitmMainWindow(Ui_MainWindow):
             self.verticalLayout_4.setSpacing(2)
             self.funcGroupBox.setMinimumSize(QtCore.QSize(670, 93))
             self.funcGroupBox.setMaximumSize(QtCore.QSize(9999, 93))
-            self.rvBtn.setIconSize(QtCore.QSize(38, 38))
             self.pageFrame.setMinimumHeight(44)
             self.verticalLayoutPageJump.setSpacing(2)
             self.pageEdit.setFixedHeight(24)
@@ -241,7 +240,8 @@ class MitmMainWindow(Ui_MainWindow):
                 pbtn.setMaximumSize(QtCore.QSize(76, 80))
                 pbtn.setToolButtonStyle(Qt.ToolButtonIconOnly)
             if self.siteLatencyCapsule is not None:
-                self.siteLatencyCapsule.setFixedSize(32, 32)
+                self.siteLatencyCapsule.set_compact_mode(True)
+            self.toolBtn.set_compact_mode(True)
             if not panel_expanded:
                 self.setMinimumSize(QtCore.QSize(800, 128))
                 self.resize(self.width(), 136)
@@ -251,7 +251,6 @@ class MitmMainWindow(Ui_MainWindow):
             self.verticalLayout_4.setSpacing(m["v4_spacing"])
             self.funcGroupBox.setMinimumSize(m["func_min"])
             self.funcGroupBox.setMaximumSize(m["func_max"])
-            self.rvBtn.setIconSize(m["rv_icon"])
             self.pageFrame.setMinimumHeight(m["page_frame_min_h"])
             self.verticalLayoutPageJump.setSpacing(m["jump_spacing"])
             self.pageEdit.setMaximumHeight(m["page_edit_max_h"])
@@ -269,7 +268,8 @@ class MitmMainWindow(Ui_MainWindow):
             self.mpreviewBtn.setIconSize(m["mpreview_icon"])
             self.mpreviewBtn.setToolButtonStyle(m["mpreview_style"])
             if self.siteLatencyCapsule is not None:
-                self.siteLatencyCapsule.setFixedSize(38, 38)
+                self.siteLatencyCapsule.set_compact_mode(False)
+            self.toolBtn.set_compact_mode(False)
             self.setMinimumSize(m["win_min"])
             target_h = max(350, self._saved_normal_win_h if was_compact else m["win_h"])
             if panel_expanded:
@@ -280,12 +280,12 @@ class MitmMainWindow(Ui_MainWindow):
 
     # === bg and bubble.svg
 
-    def _mk_overlay(self, parent, name, image, *, init=None, lower=False):
+    def _mk_overlay(self, parent, name, image, *, init=None, lower=False, label_cls=ImageLabel):
         current = getattr(self, name, None)
         if current is not None:
             current.hide()
             current.deleteLater()
-        label = ImageLabel(parent)
+        label = label_cls(parent)
         label.setObjectName(name)
         label.setImage(image)
         if init:
@@ -333,7 +333,11 @@ class MitmMainWindow(Ui_MainWindow):
         self.sleepLabel, self.sleepBasePixmap = self._mk_overlay(
             self.sleepWidget, "sleepLabel", _img or str(ori_path.joinpath("docs/public/cgs_sleep.png")),
             init=lambda l: (l.setAlignment(Qt.AlignLeft | Qt.AlignBottom), l.setScaledContents(True)),
+            label_cls=StaticMascotLabel,
         )
+        if getattr(self, "l2d_stage", None) is not None and isinstance(self.sleepWidget.layout(), QStackedLayout):
+            self.l2d_stage.bind_sleep_label(self.sleepLabel)
+        self.sync_mascot_bubble_surface()
         safe_single_shot(0, self._sync_sleep_widget_geometry)
 
     def resizeEvent(self, event):
@@ -452,7 +456,21 @@ class MitmMainWindow(Ui_MainWindow):
         self.tbWidgetLayout.addWidget(self.textBrowser)
         FluentMonkeyPatch.rbutton_menu_textBrowser(self.textBrowser, self)
 
+    def _install_8bit_tool_button(self):
+        """Replace generated QToolButton ``toolBtn`` in-place inside row 0 ``verticalLayout_3``."""
+        old_btn = getattr(self, "toolBtn", None)
+        if old_btn is not None:
+            self.verticalLayout_3.removeWidget(old_btn)
+            old_btn.setObjectName("")
+            old_btn.hide()
+            old_btn.deleteLater()
+        self.toolBtn = Cgs8BitToolButton(self.frame)
+        self.verticalLayout_3.setContentsMargins(0, 0, 0, 0)
+        self.verticalLayout_3.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.verticalLayout_3.addWidget(self.toolBtn, 0, Qt.AlignmentFlag.AlignCenter)
+
     def preset(self):
+        self._install_8bit_tool_button()
         self.retrybtn.setIcon(CgsIcon.REBOOT.fixed_light_surface_icon())
         self.retrybtn.setDisabled(True)
         self.clipBtn.setDisabled(1)
@@ -476,6 +494,7 @@ class MitmMainWindow(Ui_MainWindow):
         self.funcGroupBox.setMinimumSize(QtCore.QSize(670, 104))
         self.funcGroupBox.setMaximumSize(QtCore.QSize(9999, 104))
         self.pageFrame.setMinimumHeight(55)
+        self.pageFrame.setVisible(False)
         self.verticalLayoutPageJump.setSpacing(2)
         self.pageEdit.setFixedSize(78, 33)
         self.pageEdit.compactSpinButton.setFixedSize(26, 33)

@@ -1,9 +1,12 @@
 import json
 import re
+import threading
 import time
 import typing as t
+import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 from loguru import logger
 
@@ -21,6 +24,20 @@ PRESET_MANIFEST_TIMEOUT_S = 3.0
 _MANIFEST_LINE_RE = re.compile(r"^manifest=(\{.*\})\s*$", re.M)
 
 _MANIFEST_CACHE: t.Dict[str, str] = {}
+_MANIFEST_LOCK = threading.Lock()
+
+
+def detect_system_http_proxies() -> list[str]:
+    """Return system/env HTTP(S) proxy endpoints as ``host:port`` strings, ignoring SOCKS."""
+    found: list[str] = []
+    for key in ("https", "http", "all"):
+        raw = str(urllib.request.getproxies().get(key) or "").strip()
+        if not raw:
+            continue
+        parsed = urlparse(raw if "://" in raw else f"http://{raw}")
+        if parsed.scheme.lower() in ("http", "https") and parsed.netloc and parsed.netloc not in found:
+            found.append(parsed.netloc)
+    return found
 
 
 def sanitize_filename(name: str, repl: str = '_') -> str:
@@ -54,59 +71,77 @@ def preset_manifest_map(force_refresh: bool = False) -> t.Dict[str, str]:
         # pygments/attr/brotli（实测 118 个顶层包）一起压进启动关键路径，冷启动多付秒级磁盘读。
         import httpx
 
-        def _request_kwargs() -> dict:
+        def _request_kwargs(proxy_host: str | None = None) -> dict:
             from utils import conf, get_httpx_verify
             proxies = [item for item in (getattr(conf, "proxies", None) or []) if item]
-            kwargs = {"verify": get_httpx_verify()}
-            if proxies:
-                kwargs["proxy"] = f"http://{proxies[0]}"
+            kwargs: dict[str, t.Any] = {"verify": get_httpx_verify(), "trust_env": False}
+            chosen = proxy_host or (proxies[0] if proxies else None)
+            if chosen:
+                kwargs["proxy"] = chosen if "://" in str(chosen) else f"http://{chosen}"
             return kwargs
-        try:
+
+        def _get(proxy_host: str | None = None):
             response = httpx.get(
                 PRESET_RELEASE_API,
-                timeout=PRESET_MANIFEST_TIMEOUT_S,
+                timeout=httpx.Timeout(PRESET_MANIFEST_TIMEOUT_S, connect=min(2.0, PRESET_MANIFEST_TIMEOUT_S)),
                 headers={"Accept": "application/vnd.github+json"},
                 follow_redirects=True,
-                **_request_kwargs(),
+                **_request_kwargs(proxy_host),
             )
             response.raise_for_status()
+            return response
+
+        try:
+            response = _get()
         except Exception as exc:
-            logger.warning(f"[preset] 拉取 release describe 失败: {exc}")
-            return {}
+            from utils import conf
+            proxies = [item for item in (getattr(conf, "proxies", None) or []) if item]
+            sys_proxies = detect_system_http_proxies() if not proxies else []
+            if sys_proxies:
+                try:
+                    response = _get(sys_proxies[0])
+                except Exception as retry_exc:
+                    logger.warning(f"[preset] 拉取 release describe 失败: {retry_exc}")
+                    return {}
+            else:
+                logger.warning(f"[preset] 拉取 release describe 失败: {exc}")
+                return {}
         return parse_preset_manifest(response.json().get("body", ""))
         
-    if _MANIFEST_CACHE and not force_refresh:
-        return _MANIFEST_CACHE
+    with _MANIFEST_LOCK:
+        if _MANIFEST_CACHE and not force_refresh:
+            return dict(_MANIFEST_CACHE)
 
-    cache_path = Path(conf_dir).joinpath(PRESET_MANIFEST_CACHE_NAME)
-    mapping: t.Dict[str, str] = {}
-    stale = True
-    if cache_path.is_file():
-        try:
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            mapping = dict(cached.get("map") or {})
-            stale = time.time() - float(cached.get("fetched_at", 0)) > PRESET_MANIFEST_TTL_S
-        except (ValueError, OSError, TypeError):
-            mapping = {}
-
-    if force_refresh or stale or not mapping:
-        fetched = _fetch_preset_manifest()
-        if fetched:
-            mapping = fetched
+        cache_path = Path(conf_dir).joinpath(PRESET_MANIFEST_CACHE_NAME)
+        mapping: t.Dict[str, str] = {}
+        stale = True
+        if cache_path.is_file():
             try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                cache_path.write_text(
-                    json.dumps({"fetched_at": time.time(), "map": mapping}, ensure_ascii=False),
-                    encoding="utf-8",
-                )
-            except OSError as exc:
-                logger.warning(f"[preset] manifest 缓存写入失败: {exc}")
-        elif not mapping:
-            logger.warning("[preset] 无 manifest 映射可用，本次仅走 GitHub 主源")
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                mapping = dict(cached.get("map") or {})
+                stale = time.time() - float(cached.get("fetched_at", 0)) > PRESET_MANIFEST_TTL_S
+            except (ValueError, OSError, TypeError):
+                mapping = {}
 
-    _MANIFEST_CACHE.clear()
-    _MANIFEST_CACHE.update(mapping)
-    return _MANIFEST_CACHE
+        if force_refresh or stale or not mapping:
+            fetched = _fetch_preset_manifest()
+            if fetched:
+                mapping = fetched
+                try:
+                    from utils.path_guard import atomic_write_text
+
+                    atomic_write_text(
+                        cache_path,
+                        json.dumps({"fetched_at": time.time(), "map": mapping}, ensure_ascii=False),
+                    )
+                except OSError as exc:
+                    logger.warning(f"[preset] manifest 缓存写入失败: {exc}")
+            elif not mapping:
+                logger.warning("[preset] 无 manifest 映射可用，本次仅走 GitHub 主源")
+
+        _MANIFEST_CACHE.clear()
+        _MANIFEST_CACHE.update(mapping)
+        return dict(_MANIFEST_CACHE)
 
 
 @dataclass(frozen=True)

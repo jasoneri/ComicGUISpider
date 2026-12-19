@@ -91,8 +91,9 @@ class DualBusyRingHost(BusyRingHost):
     def __init__(self, parent=None, *, button, size=None, inner_size=None, stroke_width=None, object_name=""):
         super().__init__(parent, button=button, size=size, inner_size=inner_size, stroke_width=stroke_width,
                          object_name=object_name)
-        self.ring = ProgressRing(self)
+        self.ring = ProgressRing(self, useAni=False)
         self.ring.setTextVisible(False)
+        self.ring.setStrokeWidth(max(3, self._stroke_width))
         self.ring.setFixedSize(self._size, self._size)
         self.ring.setRange(0, 100)
         self.ring.move(0, 0)
@@ -100,6 +101,7 @@ class DualBusyRingHost(BusyRingHost):
 
     def apply_sizes(self, size=None, inner_size=None, stroke_width=None):
         super().apply_sizes(size, inner_size, stroke_width)
+        self.ring.setStrokeWidth(max(3, self._stroke_width))
         self.ring.setFixedSize(self._size, self._size)
 
     def set_value(self, percent):

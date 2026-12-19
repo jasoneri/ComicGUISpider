@@ -66,7 +66,7 @@ from utils import conf
 import utils.config as _cfg_mod
 from utils.config.qc import cgs_cfg
 from utils.i18n import t
-from utils.website.preprocess import site_db_path
+from utils.paths import site_db_path
 from variables import DEFAULT_COMPLETER, Spider
 
 TAG_MARK_COLORS: tuple[tuple[str, str], ...] = (
