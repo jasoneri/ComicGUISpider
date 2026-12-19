@@ -19,6 +19,7 @@ from variables import Spider
 
 from .contracts import PreprocessResult
 from .core import Cache
+from utils.paths import site_db_path
 
 if t.TYPE_CHECKING:
     from .site_runtime import GuiSiteRuntime
@@ -29,11 +30,6 @@ DB_CACHE_TTL_HOURS = 480
 # describe manifest (see utils.core.preset_manifest_map).
 # 映射解析必须在预处理运行时才发生：模块级求值会把一次网络 GET 带进 import 路径
 # （路径/源解析必须 import-safe）。
-
-
-def site_db_path(name: str) -> Path:
-    """站点 db 落盘路径（单一事实源）：预处理下载目标与 GUI 侧挂载门读同一路径。"""
-    return ori_path.joinpath(f"__temp/{name}.db")
 
 
 async def run_site_preprocess(

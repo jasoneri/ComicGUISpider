@@ -9,7 +9,7 @@ from utils import conf
 from utils.config.qc import cgs_cfg
 from utils.website.contracts import PreprocessResult
 from utils.website.site_runtime import GuiSiteRuntime
-from utils.website.preprocess import site_db_path
+from utils.paths import site_db_path
 from variables import SPIDERS, VER, Spider
 
 # ehentai 的成功收尾要挂不可序列化的线程 runtime（attach_ehentai_runtime），不进状态机。

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import math
 import sys
 import time
-from dataclasses import replace as _dc_replace
+from dataclasses import dataclass, replace as _dc_replace
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -178,6 +179,108 @@ def slice_atlas_qimages(
     return sliced
 
 
+@dataclass(frozen=True)
+class PreloadedSleepPetAssets:
+    """Thread-safe decoded sleep-pet assets ready for fast GUI-thread QPixmap upload."""
+
+    manifest_path: Path
+    manifest_mtime_ns: int | None
+    manifest: dict[str, Any]
+    tier_resolution: TierResolution
+    sprite_images: dict[str, QImage]
+    atlas_path: Path | None = None
+
+
+def _resolve_atlas_candidate_for(
+    target: Path,
+    asset_name: str,
+    atlas_path: Path | None = None,
+) -> Path | None:
+    candidates: list[Path] = []
+    if atlas_path is not None:
+        candidates.append(atlas_path)
+    resolved = Path(target).resolve()
+    if len(resolved.parents) > 3:
+        candidates.append(resolved.parents[3] / "__temp" / asset_name)
+    if len(resolved.parents) > 1:
+        candidates.append(resolved.parents[1] / "assets" / asset_name)
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def preload_sleep_pet_assets(
+    manifest_path: str | Path,
+    *,
+    atlas_path: str | Path | None = None,
+    expected_atlas_sha256: str | None = None,
+    tier: str | None = None,
+) -> PreloadedSleepPetAssets:
+    """Decode manifest + sprite/atlas QImages off the GUI thread (zero QPixmap/QWidget calls)."""
+    target = Path(manifest_path)
+    resolved_atlas = Path(atlas_path) if atlas_path else None
+    raw_manifest = load_manifest(target)
+    manifest = normalize_manifest(raw_manifest)
+    chosen_tier = tier if tier is not None else manifest["active_tier"]
+    manifest["active_tier"] = chosen_tier
+
+    try:
+        mtime_ns: int | None = target.stat().st_mtime_ns
+    except OSError:
+        mtime_ns = None
+
+    tier_res = resolve_tier_assets(manifest, target, tier=chosen_tier)
+    new_images: dict[str, QImage] = {}
+
+    for name, png_path in tier_res.sprite_paths.items():
+        if not png_path.is_file():
+            continue
+        img = QImage(str(png_path))
+        if img.isNull():
+            LOGGER.warning("Failed to load sprite image: %s", png_path)
+            continue
+        if img.format() != QImage.Format_ARGB32_Premultiplied:
+            img = img.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+        new_images[name] = img
+
+    required_names = set(collect_required_sprite_names(manifest)) | set(tier_res.sprite_sizes.keys())
+    missing_names = [name for name in sorted(required_names) if name not in new_images]
+    used_atlas: Path | None = resolved_atlas
+    if missing_names:
+        atlas_spec = resolve_manifest_atlas_spec(manifest)
+        if atlas_spec is not None:
+            cand = _resolve_atlas_candidate_for(target, atlas_spec["asset_name"], resolved_atlas)
+            if cand is not None:
+                used_atlas = cand
+                raw_bytes = cand.read_bytes()
+                if expected_atlas_sha256:
+                    actual_sha = hashlib.sha256(raw_bytes).hexdigest().lower()
+                    if actual_sha != str(expected_atlas_sha256).strip().lower():
+                        raise ValueError(
+                            f"atlas_sha256_mismatch: expected {expected_atlas_sha256}, got {actual_sha}"
+                        )
+                atlas_qimg = QImage.fromData(raw_bytes)
+                if atlas_qimg.isNull():
+                    LOGGER.warning("Failed to load atlas image: %s", cand)
+                else:
+                    missing_rects = {
+                        name: atlas_spec["rects"][name]
+                        for name in missing_names
+                        if name in atlas_spec["rects"]
+                    }
+                    new_images.update(slice_atlas_qimages(atlas_qimg, missing_rects))
+
+    return PreloadedSleepPetAssets(
+        manifest_path=target,
+        manifest_mtime_ns=mtime_ns,
+        manifest=manifest,
+        tier_resolution=tier_res,
+        sprite_images=new_images,
+        atlas_path=used_atlas,
+    )
+
+
 def format_option_label(key: str) -> str:
     """Return friendly label for slot option key, falling back cleanly for new options."""
     return _OPTION_LABEL_HINTS.get(key, key)
@@ -316,10 +419,12 @@ class SleepPetWidget(QWidget):
         tier: str | None = None,
         scale: float = DEFAULT_SCALE,
         start_timer: bool = True,
+        paused: bool = False,
         watch_manifest: bool = True,
         embedded: bool = False,
         frame_interval_ms: int = FRAME_INTERVAL_MS,
         show_builtin_bubble: bool | None = None,
+        preloaded_assets: PreloadedSleepPetAssets | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -388,7 +493,10 @@ class SleepPetWidget(QWidget):
         self._idle_elapsed_sec = 0.0
         self._idle_sleep_timeout_sec = EMBEDDED_IDLE_SLEEP_SEC
 
-        self.reload_rig(self._manifest_path, tier=self._tier_override, initialize_defaults=True)
+        if preloaded_assets is not None:
+            self._apply_preloaded_assets(preloaded_assets, initialize_defaults=True)
+        else:
+            self.reload_rig(self._manifest_path, tier=self._tier_override, initialize_defaults=True)
         self._apply_window_size(keep_center=False)
         self.evaluate_current_layers()
 
@@ -396,7 +504,7 @@ class SleepPetWidget(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(self._desired_frame_interval_ms())
         self._timer.timeout.connect(self._on_tick)
-        if start_timer:
+        if start_timer and not paused:
             self._timer.start()
 
     # ------------------------------------------------------------------
@@ -509,18 +617,64 @@ class SleepPetWidget(QWidget):
     # Rig & sprite loading / hot reload / tier hot-swap
     # ------------------------------------------------------------------
     def _resolve_atlas_candidate(self, target: Path, asset_name: str) -> Path | None:
-        candidates: list[Path] = []
-        if self._atlas_path is not None:
-            candidates.append(self._atlas_path)
-        resolved = Path(target).resolve()
-        if len(resolved.parents) > 3:
-            candidates.append(resolved.parents[3] / "__temp" / asset_name)
-        if len(resolved.parents) > 1:
-            candidates.append(resolved.parents[1] / "assets" / asset_name)
-        for cand in candidates:
-            if cand.is_file():
-                return cand
-        return None
+        return _resolve_atlas_candidate_for(target, asset_name, self._atlas_path)
+
+    def _apply_preloaded_assets(
+        self,
+        preloaded: PreloadedSleepPetAssets,
+        *,
+        initialize_defaults: bool = False,
+    ) -> None:
+        manifest = preloaded.manifest
+        tier_res = preloaded.tier_resolution
+        self._manifest_path = preloaded.manifest_path
+        if preloaded.atlas_path is not None:
+            self._atlas_path = preloaded.atlas_path
+        self._manifest_mtime_ns = preloaded.manifest_mtime_ns
+        self._manifest = manifest
+        self._tier_resolution = tier_res
+        canvas = manifest.get("canvas", {})
+        self._canvas_width = int(canvas.get("width", 1280))
+        self._canvas_height = int(canvas.get("height", 720))
+
+        self._sprite_images = dict(preloaded.sprite_images)
+        self._sprite_pixmaps = {
+            name: QPixmap.fromImage(img)
+            for name, img in preloaded.sprite_images.items()
+        }
+        self._sprite_sizes = dict(tier_res.sprite_sizes)
+
+        if self._animator is None:
+            self._animator = RigAnimator(
+                manifest,
+                sprite_sizes=tier_res.sprite_sizes,
+                base_sprite_sizes=tier_res.base_sprite_sizes,
+            )
+        else:
+            self._animator.sprite_sizes = dict(tier_res.sprite_sizes)
+            self._animator.base_sprite_sizes = dict(tier_res.base_sprite_sizes)
+            self._animator.update_manifest(manifest)
+
+        if initialize_defaults:
+            slots_cfg = manifest.get("slots", {})
+            self._base_slots = {
+                slot_key: normalize_slot_value(cfg.get("default"), default="none")
+                for slot_key, cfg in slots_cfg.items()
+                if isinstance(cfg, Mapping)
+            }
+            self._base_slots.setdefault("eye_slot", "eye_open")
+            self._base_slots.setdefault("mouth_slot", "mouth_cat")
+            self._base_slots.setdefault("blush_slot", "blush_normal")
+            self._base_slots.setdefault("fx_slot", "none")
+
+        if initialize_defaults or not self._active_logical_slots:
+            self._slot_fades.clear()
+            self._active_logical_slots = dict(self.effective_slots())
+
+        if not self._embedded:
+            self._apply_window_size(keep_center=True)
+        self.evaluate_current_layers(force_slots=initialize_defaults)
+        self.update()
 
     def _load_images_for_tier(self, manifest: dict[str, Any], target: Path, tier: str | None) -> tuple[TierResolution, dict[str, QImage], dict[str, QPixmap]]:
         tier_res = resolve_tier_assets(manifest, target, tier=tier)

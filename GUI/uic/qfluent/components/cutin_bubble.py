@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import math
 import time
-from typing import Callable
-import webbrowser
+from typing import TYPE_CHECKING, Callable
 
 from loguru import logger
 from PySide6.QtCore import (
@@ -48,10 +46,9 @@ from qfluentwidgets import (
 )
 from shiboken6 import isValid
 
-from GUI.core.stage_settings import stage_settings
-from utils.cutin_corpus.schema import is_safe_open_url
-from utils.cutin_corpus.store import CutinCorpusStore, DialogueLine
-from utils.cutin_corpus.sync import CorpusSyncManager
+if TYPE_CHECKING:
+    from utils.cutin_corpus.store import CutinCorpusStore, DialogueLine
+    from utils.cutin_corpus.sync import CorpusSyncManager
 
 PURE_DIALOGUE_DURATION_MS = 3500
 INTERACTIVE_MIN_DURATION_MS = 5000
@@ -230,14 +227,18 @@ class MascotBubbleHostMixin:
 
     def active_mascot_surface(self) -> QWidget | None:
         l2d_stage = getattr(self, "l2d_stage", None)
-        settings = getattr(l2d_stage, "settings", None) or stage_settings
-        if (
-            isinstance(l2d_stage, QWidget)
-            and bool(getattr(settings, "stage_enabled", True))
-            and bool(getattr(l2d_stage, "is_live", False))
-            and not l2d_stage.isHidden()
-        ):
-            return l2d_stage
+        if isinstance(l2d_stage, QWidget):
+            settings = getattr(l2d_stage, "settings", None)
+            if settings is None:
+                from GUI.core.stage_settings import stage_settings
+
+                settings = stage_settings
+            if (
+                bool(getattr(settings, "stage_enabled", True))
+                and bool(getattr(l2d_stage, "is_live", False))
+                and not l2d_stage.isHidden()
+            ):
+                return l2d_stage
         sleep_label = getattr(self, "sleepLabel", None)
         if isinstance(sleep_label, QWidget) and not sleep_label.isHidden():
             return sleep_label
@@ -315,6 +316,8 @@ _ACTION_ICON_MAP = {
 def _resolve_safe_open_url(line: DialogueLine | None) -> str | None:
     if line is None:
         return None
+    from utils.cutin_corpus.schema import is_safe_open_url
+
     candidate = getattr(line, "action_url", None)
     if not candidate and hasattr(line, "parsed_ext"):
         ext = line.parsed_ext()
@@ -990,6 +993,8 @@ class _CorpusSyncWorker(QThread):
         self._force = bool(force)
 
     def run(self) -> None:
+        import asyncio
+
         try:
             outcome = asyncio.run(self._sync_mgr.sync(force=self._force))
         except Exception as exc:
@@ -1057,8 +1062,12 @@ class CutinDialogueController(QObject):
     ):
         super().__init__(gui)
         self.gui = gui
-        self.store = store or CutinCorpusStore()
-        self.sync_mgr = sync_mgr or CorpusSyncManager(store=self.store)
+        if store is None:
+            from utils.cutin_corpus.store import CutinCorpusStore
+
+            store = CutinCorpusStore()
+        self.store = store
+        self._sync_mgr = sync_mgr
         self._custom_on_action = on_action
 
         self.bubble: CutinDialogueBubble | None = None
@@ -1070,6 +1079,18 @@ class CutinDialogueController(QObject):
         self._sync_worker: _CorpusSyncWorker | None = None
         self._retiring_sync_workers: set[_CorpusSyncWorker] = set()
         self._attached = False
+
+    @property
+    def sync_mgr(self):
+        if self._sync_mgr is None:
+            from utils.cutin_corpus.sync import CorpusSyncManager
+
+            self._sync_mgr = CorpusSyncManager(store=self.store)
+        return self._sync_mgr
+
+    @sync_mgr.setter
+    def sync_mgr(self, value) -> None:
+        self._sync_mgr = value
 
     def attach(self) -> None:
         """Install sleepWidget Hide/Show guard filter and bind sleepLabel surface."""
@@ -1225,6 +1246,8 @@ class CutinDialogueController(QObject):
                     if qurl.isValid():
                         opened = QDesktopServices.openUrl(qurl)
                         if not opened:
+                            import webbrowser
+
                             opened = webbrowser.open(url)
                         if opened:
                             self.store.record_action_clicked(line.line_uid)
@@ -1250,7 +1273,8 @@ class CutinDialogueController(QObject):
         return running
 
     def cancel_sync(self, *, wait_ms: int = 500) -> None:
-        self.sync_mgr.cancel()
+        if self._sync_mgr is not None:
+            self._sync_mgr.cancel()
         worker = self._sync_worker
         if worker is not None:
             if isValid(worker) and worker.isRunning():

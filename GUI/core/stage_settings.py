@@ -12,8 +12,10 @@ Architecture red line (Digital Mirror L2 / spec §1.1):
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+from loguru import logger
 from qfluentwidgets import (
     BoolValidator,
     ConfigItem,
@@ -121,6 +123,51 @@ class StageConfig(QConfig):
         BoolValidator(),
         restart=False,
     )
+
+    def _stage_items(self) -> list[ConfigItem]:
+        return [
+            item
+            for name in STAGE_SETTING_KEYS
+            if isinstance((item := getattr(self._cfg.__class__, name, None)), ConfigItem)
+        ]
+
+    def toDict(self, serialize: bool = True):
+        """Serialize ONLY L2dStage items so QFluentWidgets theme/font globals are never written."""
+        items: dict[str, dict[str, object]] = {}
+        for item in self._stage_items():
+            value = item.serialize() if serialize else item.value
+            if not items.get(item.group):
+                items[item.group] = {} if item.name else value
+            if item.name:
+                items[item.group][item.name] = value
+        return items
+
+    def load(self, file=None, config=None):
+        """Load ONLY L2dStage items without touching shared QConfig.themeMode/themeColor globals."""
+        if isinstance(config, QConfig):
+            self._cfg = config
+        if isinstance(file, (str, Path)):
+            self._cfg.file = Path(file)
+
+        cfg: dict = {}
+        target = Path(self._cfg.file)
+        if target.is_file():
+            try:
+                raw = json.loads(target.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    cfg = raw
+            except (OSError, ValueError) as exc:
+                logger.warning(f"[stage_settings] failed to read {target}: {exc}")
+
+        items = {item.key: item for item in self._stage_items()}
+        for k, v in cfg.items():
+            if not isinstance(v, dict) and k in items:
+                items[k].deserializeFrom(v)
+            elif isinstance(v, dict):
+                for sub_k, sub_v in v.items():
+                    full_key = f"{k}.{sub_k}"
+                    if full_key in items:
+                        items[full_key].deserializeFrom(sub_v)
 
 
 def create_stage_config(

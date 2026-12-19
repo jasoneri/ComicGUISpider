@@ -478,6 +478,9 @@ class ConfDialog(FramelessDialog, Ui_ConfDialog):
                         duration_ms=2200,
                     )
                     return
+                if getattr(l2d_stage, "is_native_preloading", False):
+                    self._l2d_awaiting_switch = True
+                    return
                 self._l2d_awaiting_switch = False
                 self._present_autosave_toast(
                     t("L2D 看板娘开启失败，已保持静态看板图"),

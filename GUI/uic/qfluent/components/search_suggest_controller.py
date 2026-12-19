@@ -21,7 +21,7 @@ from GUI.uic.qfluent.components.search_suggest import SearchSuggestMenu, Suggest
 from utils.config.qc import cgs_cfg
 from utils.i18n import t
 from utils.search_suggest import apply_suggest_completion, parse_suggest_query, rank_matches
-from utils.website.preprocess import site_db_path
+from utils.paths import site_db_path
 from variables import SPIDERS, Spider
 
 _logger = logging.getLogger(__name__)

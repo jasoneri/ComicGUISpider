@@ -89,6 +89,7 @@ class Cgs8BitToolButton(ImageLabel):
         self._connected_movie: QMovie | None = None
         self._idle_movie: QMovie | None = None
         self._variants: list[_ClickVariant] = []
+        self._click_variants_loaded = False
         self._active_movies_ref: list[QMovie] = []
 
         self.setObjectName("toolBtn")
@@ -138,6 +139,7 @@ class Cgs8BitToolButton(ImageLabel):
 
     @property
     def click_variants(self) -> tuple[tuple[str, float, QMovie], ...]:
+        self._ensure_click_variants_loaded()
         return tuple((v.key, v.weight, v.movie) for v in self._variants)
 
     @property
@@ -187,30 +189,44 @@ class Cgs8BitToolButton(ImageLabel):
             variant.movie.stop()
             variant.movie.deleteLater()
         self._variants = []
+        self._click_variants_loaded = False
         self._active_movies_ref.clear()
 
     def _load_assets(self) -> None:
+        self._click_variants_loaded = False
         if _supports_webp_movie():
             idle_mv = self._make_valid_movie(_IDLE_FILENAME)
-            variants: list[_ClickVariant] = []
-            for key, weight, filename in _CLICK_VARIANT_SPECS:
-                mv = self._make_valid_movie(filename)
-                if mv is not None:
-                    mv.finished.connect(self._on_click_anim_finished)
-                    variants.append(_ClickVariant(key=key, weight=weight, movie=mv))
-            if idle_mv is not None and variants:
+            has_click_assets = any(
+                self._asset_exists(self._resolve_asset_path(filename))
+                for _key, _weight, filename in _CLICK_VARIANT_SPECS
+            )
+            if idle_mv is not None and has_click_assets:
                 self._idle_movie = idle_mv
-                self._variants = variants
-                self._active_movies_ref[:] = [idle_mv, *(v.movie for v in variants)]
+                self._variants = []
+                self._active_movies_ref[:] = [idle_mv]
                 self._fallback_mode = False
                 self._switch_to_idle()
                 return
             if idle_mv is not None:
                 idle_mv.deleteLater()
-            for variant in variants:
-                variant.movie.deleteLater()
 
         self._enter_static_fallback()
+
+    def _ensure_click_variants_loaded(self) -> None:
+        if self._click_variants_loaded or self._fallback_mode:
+            return
+        self._click_variants_loaded = True
+        if not _supports_webp_movie():
+            return
+        variants: list[_ClickVariant] = []
+        for key, weight, filename in _CLICK_VARIANT_SPECS:
+            mv = self._make_valid_movie(filename)
+            if mv is not None:
+                mv.finished.connect(self._on_click_anim_finished)
+                variants.append(_ClickVariant(key=key, weight=weight, movie=mv))
+        self._variants = variants
+        for variant in variants:
+            self._active_movies_ref.append(variant.movie)
 
     def _resolve_asset_path(self, filename: str) -> str:
         if self._asset_source.startswith(":/"):
@@ -343,9 +359,14 @@ class Cgs8BitToolButton(ImageLabel):
         self._switch_to_idle()
         self._emit_open_requested()
 
+    def enterEvent(self, event) -> None:
+        self._ensure_click_variants_loaded()
+        super().enterEvent(event)
+
     def _handle_left_click(self) -> None:
         if not self.isEnabled():
             return
+        self._ensure_click_variants_loaded()
         if self._fallback_mode or not self._variants:
             self.preloadRequested.emit()
             self._emit_open_requested()

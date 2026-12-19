@@ -20,17 +20,16 @@ Both hosts enforce Spec Red Line 4's transparency trio strictly BEFORE any
 
 from __future__ import annotations
 
-import asyncio
 import importlib.util
 import json
 from pathlib import Path
+import re
 import sys
 import threading
 import time
-from typing import Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
 from loguru import logger
 from PySide6.QtCore import (
     QAbstractAnimation,
@@ -39,12 +38,13 @@ from PySide6.QtCore import (
     QObject,
     QPoint,
     QPropertyAnimation,
+    QRect,
     QTimer,
     QUrl,
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QCursor
+from PySide6.QtGui import QColor, QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QHBoxLayout,
@@ -56,14 +56,6 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import ImageLabel, IndeterminateProgressRing, ProgressRing
 from shiboken6 import delete as shiboken_delete, isValid
 
-from GUI.core.stage_scheme import (
-    CUTIN_ENTRY_URL,
-    STAGE_ENTRY_URL,
-    TRANSPARENT_BASE_CSS,
-    TRANSPARENT_BOOTSTRAP_HTML,
-    StageSchemeHandler,
-    ensure_transparent_initial_html,
-)
 from GUI.core.stage_settings import StageSettings, stage_settings
 from GUI.core.theme import theme_mgr
 from GUI.uic.qfluent.components.cutin_bubble import MascotBubbleSurfaceMixin
@@ -71,11 +63,44 @@ from utils import conf
 from utils.config import ori_path
 from utils.core import ManagedAsset, detect_system_http_proxies
 from utils.i18n import t
-from utils.website.preprocess import (
-    ReleaseAssetCache,
-    build_release_http_client,
-    file_sha256,
+
+if TYPE_CHECKING:
+    from GUI.core.stage_scheme import StageSchemeHandler
+
+STAGE_ENTRY_URL = "cgs-stage://app/index.html"
+CUTIN_ENTRY_URL = "cgs-stage://app/cutin.html"
+TRANSPARENT_BASE_CSS = "html,body{background:transparent;margin:0;overflow:hidden}"
+_TRANSPARENT_STYLE_TAG = f"<style data-cgs-transparent>{TRANSPARENT_BASE_CSS}</style>"
+_HEAD_OPEN_RE = re.compile(r"<head\b[^>]*>", re.IGNORECASE)
+TRANSPARENT_BOOTSTRAP_HTML = (
+    "<!DOCTYPE html>"
+    "<html lang=\"en\">"
+    "<head>"
+    "<meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    f"{_TRANSPARENT_STYLE_TAG}"
+    "</head>"
+    "<body data-cgs-webgl=\"premultipliedAlpha:true;backgroundAlpha:0;clearBeforeRender:true\">"
+    "<canvas id=\"cgs-stage-canvas\"></canvas>"
+    "</body>"
+    "</html>"
 )
+
+
+def ensure_transparent_initial_html(html: str) -> str:
+    """Pure-Python equivalent of ``stage_scheme.ensure_transparent_initial_html`` (no QtWebEngine import)."""
+    text = str(html or "").strip()
+    if not text:
+        return TRANSPARENT_BOOTSTRAP_HTML
+    if TRANSPARENT_BASE_CSS in text:
+        return text
+    match = _HEAD_OPEN_RE.search(text)
+    if match is not None:
+        return f"{text[:match.end()]}{_TRANSPARENT_STYLE_TAG}{text[match.end():]}"
+    return f"{_TRANSPARENT_STYLE_TAG}{text}"
+
+
+_SLEEP_PET_IMPORT_LOCK = threading.Lock()
 
 DEFAULT_MOUNT_DELAY_MS = 250
 DEFAULT_FADE_IN_MS = 300
@@ -115,7 +140,9 @@ def _read_manifest_atlas_info(manifest_path: Path) -> tuple[str, str] | None:
     return asset_name, sha256
 
 
-def _build_atlas_http_client(*, proxies: list[str] | None = None) -> httpx.AsyncClient:
+def _build_atlas_http_client(*, proxies: list[str] | None = None):
+    from utils.website.preprocess import build_release_http_client
+
     return build_release_http_client(proxies=proxies, retries=1)
 
 
@@ -136,34 +163,40 @@ def _suppress_native_pet_builtin_bubble(pet: QWidget) -> None:
         pet._paint_meow_bubble = _noop_bubble
 
 
-def _load_sleep_pet_widget_class():
-    """Import ``SleepPetWidget`` from ``tools/sleep_pet/desktop_pet.py`` lazily."""
+def _load_sleep_pet_module():
+    """Import ``tools/sleep_pet/desktop_pet.py`` lazily and thread-safely."""
     pet_root = Path(ori_path).joinpath("tools", "sleep_pet")
     pet_file = pet_root.joinpath("desktop_pet.py")
     if not pet_file.is_file():
         raise FileNotFoundError(f"Missing sleep_pet implementation: {pet_file}")
     mod_name = "cgs_sleep_pet_desktop_pet"
-    module = sys.modules.get(mod_name)
-    if module is None:
-        pet_root_str = str(pet_root)
-        added_path = pet_root_str not in sys.path
-        if added_path:
-            sys.path.insert(0, pet_root_str)
-        try:
-            spec = importlib.util.spec_from_file_location(mod_name, str(pet_file))
-            if spec is None or spec.loader is None:
-                raise ImportError(f"Failed to load spec for {pet_file}")
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[mod_name] = module
+    with _SLEEP_PET_IMPORT_LOCK:
+        module = sys.modules.get(mod_name)
+        if module is None:
+            pet_root_str = str(pet_root)
+            added_path = pet_root_str not in sys.path
+            if added_path:
+                sys.path.insert(0, pet_root_str)
             try:
-                spec.loader.exec_module(module)
-            except Exception:
-                sys.modules.pop(mod_name, None)
-                raise
-        finally:
-            if added_path and pet_root_str in sys.path:
-                sys.path.remove(pet_root_str)
-    return module.SleepPetWidget
+                spec = importlib.util.spec_from_file_location(mod_name, str(pet_file))
+                if spec is None or spec.loader is None:
+                    raise ImportError(f"Failed to load spec for {pet_file}")
+                module = importlib.util.module_from_spec(spec)
+                sys.modules[mod_name] = module
+                try:
+                    spec.loader.exec_module(module)
+                except Exception:
+                    sys.modules.pop(mod_name, None)
+                    raise
+            finally:
+                if added_path and pet_root_str in sys.path:
+                    sys.path.remove(pet_root_str)
+    return module
+
+
+def _load_sleep_pet_widget_class():
+    """Return ``SleepPetWidget`` from ``tools/sleep_pet/desktop_pet.py`` lazily."""
+    return _load_sleep_pet_module().SleepPetWidget
 
 
 def _default_web_view_factory(parent: QWidget, _settings: StageSettings) -> tuple[QWidget, object]:
@@ -171,8 +204,10 @@ def _default_web_view_factory(parent: QWidget, _settings: StageSettings) -> tupl
     from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
     from PySide6.QtWebEngineWidgets import QWebEngineView
 
-    from GUI.core.stage_scheme import create_stage_profile
+    from GUI.core.stage_scheme import create_stage_profile, is_stage_scheme_registered, register_stage_scheme
 
+    if not is_stage_scheme_registered():
+        register_stage_scheme()
     # Keep profile unparented so teardown always deletes QWebEnginePage before QWebEngineProfile.
     profile, _handler = create_stage_profile(parent=None)
     view = QWebEngineView(parent)
@@ -365,34 +400,41 @@ class _WindowActivityFilter(QObject):
 
 
 class _OverlayGeometryFilter(QObject):
-    """Keep ``CgsCutinOverlay`` equal-sized and raised over its parent main window."""
+    """Keep ``CgsCutinOverlay`` equal-sized and aligned with its parent main window."""
 
     def __init__(self, overlay: "CgsCutinOverlay"):
         super().__init__(overlay)
         self._overlay = overlay
 
     def eventFilter(self, obj, event):  # noqa: N802 (Qt override)
-        if event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+        etype = event.type()
+        if etype in (QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show):
             self._overlay.sync_to_parent()
+        elif etype == QEvent.Type.Hide and self._overlay.isWindow():
+            self._overlay.hide()
         return False
 
 
 class _AtlasRelay(QObject):
-    """Unparented signal relay so background atlas downloads never emit on a destroyed QWidget."""
+    """Unparented signal relay so background decode/download workers never emit on a destroyed QWidget."""
 
-    progress = Signal(int, int)
-    ready = Signal(str, str)
-    failed = Signal(str)
-    finished = Signal()
+    progress = Signal(int, int, int)
+    preloaded = Signal(int, object, object)
+    preload_cache_miss = Signal(int, str, str, str, str)
+    preload_failed = Signal(int, str, object)
+    ready = Signal(int, str, str, object)
+    failed = Signal(int, str)
+    finished = Signal(int)
 
 
 class _AtlasProgressSink:
     """Throttled ReleaseAssetCache progress adapter forwarding bytes to GUI relay."""
 
-    def __init__(self, relay: _AtlasRelay, alive_box: list[bool], is_stopped):
+    def __init__(self, relay: _AtlasRelay, alive_box: list[bool], is_stopped, *, generation: int = 0):
         self._relay = relay
         self._alive_box = alive_box
         self._is_stopped = is_stopped
+        self._generation = int(generation)
         self._downloaded = 0
         self._total = 0
         self._last_emit_bytes = -1
@@ -416,7 +458,7 @@ class _AtlasProgressSink:
         self._last_emit_bytes = self._downloaded
         self._last_emit_pct = pct
         self._last_emit_ts = now
-        self._relay.progress.emit(self._downloaded, self._total)
+        self._relay.progress.emit(self._downloaded, self._total, self._generation)
 
     def download_reset(self, label: str = "") -> None:
         self._downloaded = 0
@@ -617,17 +659,25 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
         self._degrade_reason: str | None = None
         self._last_error: Exception | None = None
         self._atlas_fetching = False
+        self._native_preloading = False
+        self._splash_active = False
+        self._mount_generation = 0
+        self._cached_preloaded_assets = None
+        self._cached_preloaded_key: tuple[str, str | None] | None = None
         self._atlas_downloaded_bytes = 0
         self._atlas_total_bytes = 0
         self._stage_loader: _L2dStageLoader | None = None
         self._loader_filter: _LoaderContainerFilter | None = None
         self._closed = False
         self._alive_box = [True]
-        self._worker_running_box = [False]
+        self._active_workers_box = [0]
         self._relay_lock = threading.Lock()
         self._web_objs_box: list[object | None] = [None, None, None]
         self._atlas_relay = _AtlasRelay()
         self._atlas_relay.progress.connect(self._on_sleep_pet_atlas_progress, Qt.ConnectionType.QueuedConnection)
+        self._atlas_relay.preloaded.connect(self._on_native_preload_ready, Qt.ConnectionType.QueuedConnection)
+        self._atlas_relay.preload_cache_miss.connect(self._on_native_preload_cache_miss, Qt.ConnectionType.QueuedConnection)
+        self._atlas_relay.preload_failed.connect(self._on_native_preload_failed, Qt.ConnectionType.QueuedConnection)
         self._atlas_relay.ready.connect(self._on_sleep_pet_atlas_ready, Qt.ConnectionType.QueuedConnection)
         self._atlas_relay.failed.connect(self._on_sleep_pet_atlas_failed, Qt.ConnectionType.QueuedConnection)
         self._atlas_relay.finished.connect(self._on_sleep_pet_atlas_finished, Qt.ConnectionType.QueuedConnection)
@@ -635,7 +685,7 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
         def _mark_destroyed(
             *_args,
             box=self._alive_box,
-            running_box=self._worker_running_box,
+            workers_box=self._active_workers_box,
             lock=self._relay_lock,
             relay=self._atlas_relay,
             web_box=self._web_objs_box,
@@ -645,7 +695,7 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
             _dispose_web_view_objects(view, page, profile)
             with lock:
                 box[0] = False
-                should_delete = not running_box[0]
+                should_delete = workers_box[0] <= 0
             if should_delete and isValid(relay):
                 relay.deleteLater()
 
@@ -708,6 +758,20 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
     @property
     def is_atlas_fetching(self) -> bool:
         return self._atlas_fetching
+
+    @property
+    def is_native_preloading(self) -> bool:
+        return self._native_preloading
+
+    def set_splash_active(self, active: bool) -> None:
+        """Hold 60fps pet ticks while SplashScreen covers the window; resume cleanly once finished."""
+        flag = bool(active)
+        if self._splash_active == flag:
+            return
+        self._splash_active = flag
+        pet = self._native_pet
+        if pet is not None and isValid(pet) and hasattr(pet, "set_paused"):
+            pet.set_paused(flag or self._is_paused)
 
     @property
     def atlas_downloaded_bytes(self) -> int:
@@ -828,6 +892,9 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
         window_target.installEventFilter(self._window_filter)
 
     def _degrade(self, reason: str, error: Exception | None = None, *, defer_teardown: bool = False) -> ImageLabel:
+        self._mount_generation += 1
+        self._native_preloading = False
+        self._atlas_fetching = False
         self._mount_timer.stop()
         self._gaze_timer.stop()
         self._stop_fade_animation()
@@ -924,9 +991,10 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
             loader.setParent(None)
             loader.deleteLater()
 
-    def _on_sleep_pet_atlas_progress(self, downloaded_bytes: int, total_bytes: int) -> None:
+    def _on_sleep_pet_atlas_progress(self, downloaded_bytes: int, total_bytes: int, gen: int | None = None) -> None:
         if (
-            not self._alive_box[0]
+            (gen is not None and gen != self._mount_generation)
+            or not self._alive_box[0]
             or self._closed
             or not self._atlas_fetching
             or not self._settings.stage_enabled
@@ -939,7 +1007,55 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
         self._show_stage_loader(self._atlas_downloaded_bytes, self._atlas_total_bytes)
         self.atlas_download_progress.emit(self._atlas_downloaded_bytes, self._atlas_total_bytes)
 
-    def _on_sleep_pet_atlas_ready(self, manifest_path_str: str, atlas_path_str: str) -> None:
+    def _on_native_preload_ready(self, gen: int, preloaded_assets: object, atlas_path_obj: object) -> None:
+        if gen != self._mount_generation:
+            return
+        self._native_preloading = False
+        if not self._alive_box[0] or self._closed or not self._settings.stage_enabled or self._settings.reduced_motion:
+            return
+        if self._native_pet is not None:
+            return
+        manifest_path = getattr(preloaded_assets, "manifest_path", None)
+        atlas_path = Path(atlas_path_obj) if atlas_path_obj else None
+        if manifest_path is not None:
+            self._mount_native_pet_now(Path(manifest_path), atlas_path=atlas_path, preloaded_assets=preloaded_assets)
+
+    def _on_native_preload_cache_miss(
+        self,
+        gen: int,
+        manifest_path_str: str,
+        cache_path_str: str,
+        asset_name: str,
+        expected_sha256: str,
+    ) -> None:
+        if gen != self._mount_generation:
+            return
+        self._native_preloading = False
+        if not self._alive_box[0] or self._closed or not self._settings.stage_enabled or self._settings.reduced_motion:
+            return
+        if self._native_pet is not None:
+            return
+        self._start_atlas_download(Path(manifest_path_str), Path(cache_path_str), asset_name, expected_sha256)
+
+    def _on_native_preload_failed(self, gen: int, reason: str, error: object) -> None:
+        if gen != self._mount_generation:
+            return
+        self._native_preloading = False
+        if not self._alive_box[0] or self._closed or not self._settings.stage_enabled or self._settings.reduced_motion:
+            return
+        if self._native_pet is not None:
+            return
+        self._degrade(reason, error=error if isinstance(error, Exception) else None)
+
+    def _on_sleep_pet_atlas_ready(
+        self,
+        gen: int,
+        manifest_path_str: str,
+        atlas_path_str: str,
+        preloaded_assets: object = None,
+    ) -> None:
+        if gen != self._mount_generation:
+            return
         self._atlas_fetching = False
         self._hide_stage_loader()
         if not self._alive_box[0] or self._closed or not self._settings.stage_enabled or self._settings.reduced_motion:
@@ -949,9 +1065,11 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
         manifest_path = Path(manifest_path_str)
         atlas_path = Path(atlas_path_str)
         if manifest_path.is_file() and atlas_path.is_file():
-            self._mount_native_pet_now(manifest_path, atlas_path=atlas_path)
+            self._mount_native_pet_now(manifest_path, atlas_path=atlas_path, preloaded_assets=preloaded_assets)
 
-    def _on_sleep_pet_atlas_failed(self, reason: str) -> None:
+    def _on_sleep_pet_atlas_failed(self, gen: int, reason: str) -> None:
+        if gen != self._mount_generation:
+            return
         self._atlas_fetching = False
         self._hide_stage_loader()
         if not self._alive_box[0] or self._closed or not self._settings.stage_enabled or self._settings.reduced_motion:
@@ -960,10 +1078,82 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
             return
         self._degrade(reason)
 
-    def _on_sleep_pet_atlas_finished(self) -> None:
-        if self._atlas_fetching:
+    def _on_sleep_pet_atlas_finished(self, gen: int) -> None:
+        if gen == self._mount_generation and self._atlas_fetching:
             self._atlas_fetching = False
             self._hide_stage_loader()
+
+    def _start_native_preload(
+        self,
+        manifest_path: Path,
+        *,
+        atlas_path: Path | None = None,
+        asset_name: str = "",
+        expected_sha256: str = "",
+    ) -> None:
+        if self._native_preloading or self._closed or not self._alive_box[0]:
+            return
+        self._mount_generation += 1
+        gen = self._mount_generation
+        self._native_preloading = True
+        relay = self._atlas_relay
+        alive_box = self._alive_box
+        workers_box = self._active_workers_box
+        relay_lock = self._relay_lock
+        with relay_lock:
+            workers_box[0] += 1
+
+        def _worker() -> None:
+            try:
+                if not alive_box[0] or self._closed:
+                    return
+                pet_mod = _load_sleep_pet_module()
+                assets = pet_mod.preload_sleep_pet_assets(
+                    manifest_path,
+                    atlas_path=atlas_path,
+                    expected_atlas_sha256=expected_sha256 or None,
+                )
+                if not alive_box[0] or self._closed:
+                    return
+                if not assets.sprite_images:
+                    if atlas_path is not None and asset_name and expected_sha256:
+                        relay.preload_cache_miss.emit(
+                            gen, str(manifest_path), str(atlas_path), asset_name, expected_sha256
+                        )
+                    else:
+                        relay.preload_failed.emit(
+                            gen,
+                            "native_pet_init_failed",
+                            ValueError("SleepPetWidget loaded zero sprites from manifest/atlas"),
+                        )
+                    return
+                relay.preloaded.emit(gen, assets, str(atlas_path) if atlas_path is not None else None)
+            except ValueError as exc:
+                if not alive_box[0] or self._closed:
+                    return
+                if atlas_path is not None and asset_name and expected_sha256 and "atlas_sha256_mismatch" in str(exc):
+                    relay.preload_cache_miss.emit(
+                        gen, str(manifest_path), str(atlas_path), asset_name, expected_sha256
+                    )
+                else:
+                    relay.preload_failed.emit(gen, "native_pet_init_failed", exc)
+            except (ImportError, OSError, KeyError) as exc:
+                if not alive_box[0] or self._closed:
+                    return
+                if atlas_path is not None and asset_name and expected_sha256:
+                    relay.preload_cache_miss.emit(
+                        gen, str(manifest_path), str(atlas_path), asset_name, expected_sha256
+                    )
+                else:
+                    relay.preload_failed.emit(gen, "native_pet_init_failed", exc)
+            finally:
+                with relay_lock:
+                    workers_box[0] = max(0, workers_box[0] - 1)
+                    should_delete = (not alive_box[0]) and workers_box[0] <= 0
+                if should_delete and isValid(relay):
+                    relay.deleteLater()
+
+        threading.Thread(target=_worker, name="cgs-sleep-pet-preload", daemon=True).start()
 
     def _start_atlas_download(
         self,
@@ -974,23 +1164,30 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
     ) -> None:
         if self._atlas_fetching or self._closed or not self._alive_box[0]:
             return
+        self._mount_generation += 1
+        gen = self._mount_generation
         self._atlas_fetching = True
-        with self._relay_lock:
-            self._worker_running_box[0] = True
         self._atlas_downloaded_bytes = 0
         self._atlas_total_bytes = 0
         self._show_stage_loader(0, 0)
         self.atlas_download_started.emit()
         relay = self._atlas_relay
         alive_box = self._alive_box
-        running_box = self._worker_running_box
+        workers_box = self._active_workers_box
         relay_lock = self._relay_lock
+        with relay_lock:
+            workers_box[0] += 1
 
         def _worker() -> None:
+            import asyncio
+            import httpx
+            from utils.website.preprocess import ReleaseAssetCache
+
             sink = _AtlasProgressSink(
                 relay,
                 alive_box,
-                lambda: self._closed or not self._settings.stage_enabled or self._settings.reduced_motion,
+                lambda: self._closed or not self._settings.stage_enabled or self._settings.reduced_motion or gen != self._mount_generation,
+                generation=gen,
             )
             request_timeout = httpx.Timeout(30.0, connect=5.0)
 
@@ -1033,43 +1230,62 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
                     if not alive_box[0] or self._closed:
                         return
                     if res.ready and cache_path.is_file():
-                        relay.ready.emit(str(manifest_path), str(cache_path))
+                        preloaded = None
+                        try:
+                            pet_mod = _load_sleep_pet_module()
+                            preloaded = pet_mod.preload_sleep_pet_assets(
+                                manifest_path,
+                                atlas_path=cache_path,
+                            )
+                        except (ImportError, OSError, ValueError, KeyError) as exc:
+                            logger.warning(f"[l2d_stage_host] atlas pre-decode failed: {exc!r}")
+                        if alive_box[0] and not self._closed:
+                            relay.ready.emit(gen, str(manifest_path), str(cache_path), preloaded)
                     else:
                         logger.warning(f"[l2d_stage_host] sleep_pet atlas download failed: {res.errors}")
-                        relay.failed.emit("atlas_download_failed")
+                        relay.failed.emit(gen, "atlas_download_failed")
                 except Exception as exc:
                     logger.warning(f"[l2d_stage_host] sleep_pet atlas download error: {exc!r}")
                     if alive_box[0] and not self._closed:
-                        relay.failed.emit("atlas_download_failed")
+                        relay.failed.emit(gen, "atlas_download_failed")
 
             try:
                 asyncio.run(_run())
             finally:
                 with relay_lock:
-                    running_box[0] = False
-                    should_delete = not alive_box[0]
+                    workers_box[0] = max(0, workers_box[0] - 1)
+                    should_delete = (not alive_box[0]) and workers_box[0] <= 0
                 if should_delete:
                     if isValid(relay):
                         relay.deleteLater()
                 elif isValid(relay):
-                    relay.finished.emit()
+                    relay.finished.emit(gen)
 
         threading.Thread(target=_worker, name="cgs-sleep-pet-atlas", daemon=True).start()
 
-    def _mount_native_pet_now(self, manifest_path: Path, *, atlas_path: Path | None = None) -> QWidget:
+    def _mount_native_pet_now(
+        self,
+        manifest_path: Path,
+        *,
+        atlas_path: Path | None = None,
+        preloaded_assets: object | None = None,
+    ) -> QWidget:
         if self._native_pet is not None:
             return self._native_pet
         try:
             pet_cls = _load_sleep_pet_widget_class()
             fps_cap = max(1, int(getattr(self._settings, "stage_fps_cap", 60) or 60))
             frame_interval_ms = max(8, round(1000 / fps_cap))
+            initial_paused = self._splash_active or self._is_paused
             pet = pet_cls(
                 manifest_path,
                 atlas_path=atlas_path,
                 embedded=True,
                 start_timer=True,
+                paused=initial_paused,
                 watch_manifest=(atlas_path is None),
                 frame_interval_ms=frame_interval_ms,
+                preloaded_assets=preloaded_assets,
                 parent=self,
             )
             if not getattr(pet, "_sprite_pixmaps", None):
@@ -1077,6 +1293,12 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
                 pet.setParent(None)
                 pet.deleteLater()
                 raise ValueError("SleepPetWidget loaded zero sprites from manifest/atlas")
+            if preloaded_assets is not None:
+                self._cached_preloaded_assets = preloaded_assets
+                self._cached_preloaded_key = (
+                    str(manifest_path),
+                    str(atlas_path) if atlas_path is not None else None,
+                )
             _suppress_native_pet_builtin_bubble(pet)
             self._native_pet = pet
             self._inner_layout.addWidget(pet)
@@ -1097,12 +1319,19 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
                 self._is_ambient_throttled = True
             if self._is_ambient_throttled and hasattr(pet, "set_ambient_throttle"):
                 pet.set_ambient_throttle(True)
-            if self._is_paused and hasattr(pet, "set_paused"):
+            if (self._is_paused or self._splash_active) and hasattr(pet, "set_paused"):
                 pet.set_paused(True)
             self.stage_ready.emit()
             return pet
         except (ImportError, OSError, ValueError, KeyError) as exc:
             return self._degrade("native_pet_init_failed", error=exc)
+
+    def _keep_static_visible(self) -> QWidget:
+        if self._sleep_label is not None:
+            self._sleep_label.show()
+            if self._stacked_layout is not None:
+                self._stacked_layout.setCurrentWidget(self._sleep_label)
+        return self._sleep_label or self
 
     def _mount_webengine_now(self) -> QWidget:
         if not self._settings.stage_enabled:
@@ -1111,7 +1340,11 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
             return self._degrade("reduced_motion")
         if self._use_native_pet:
             if (manifest_path := _resolve_native_manifest_path()) is not None:
-                return self._mount_native_pet_now(manifest_path)
+                cache_key = (str(manifest_path), None)
+                if self._cached_preloaded_assets is not None and self._cached_preloaded_key == cache_key:
+                    return self._mount_native_pet_now(manifest_path, preloaded_assets=self._cached_preloaded_assets)
+                self._start_native_preload(manifest_path)
+                return self._keep_static_visible()
             candidate = Path(ori_path).joinpath("tools", "sleep_pet", "protocol", "rig_manifest.json")
             if candidate.is_file():
                 atlas_info = _read_manifest_atlas_info(candidate)
@@ -1120,18 +1353,22 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
                 asset_name, expected_sha256 = atlas_info
                 cache_path = Path(ori_path).joinpath("__temp", asset_name)
                 if cache_path.is_file():
-                    try:
-                        sha_ok = file_sha256(cache_path).lower() == expected_sha256
-                    except OSError:
-                        sha_ok = False
-                    if sha_ok:
-                        return self._mount_native_pet_now(candidate, atlas_path=cache_path)
+                    cache_key = (str(candidate), str(cache_path))
+                    if self._cached_preloaded_assets is not None and self._cached_preloaded_key == cache_key:
+                        return self._mount_native_pet_now(
+                            candidate,
+                            atlas_path=cache_path,
+                            preloaded_assets=self._cached_preloaded_assets,
+                        )
+                    self._start_native_preload(
+                        candidate,
+                        atlas_path=cache_path,
+                        asset_name=asset_name,
+                        expected_sha256=expected_sha256,
+                    )
+                    return self._keep_static_visible()
                 self._start_atlas_download(candidate, cache_path, asset_name, expected_sha256)
-                if self._sleep_label is not None:
-                    self._sleep_label.show()
-                    if self._stacked_layout is not None:
-                        self._stacked_layout.setCurrentWidget(self._sleep_label)
-                return self._sleep_label or self
+                return self._keep_static_visible()
         if self._web_view is not None:
             return self._web_view
 
@@ -1274,7 +1511,7 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
             return
         self._is_paused = paused_bool
         if self._native_pet is not None and hasattr(self._native_pet, "set_paused"):
-            self._native_pet.set_paused(paused_bool)
+            self._native_pet.set_paused(paused_bool or self._splash_active)
         if paused_bool:
             self._gaze_timer.stop()
         elif self._is_live and self._web_view is not None:
@@ -1404,8 +1641,13 @@ class CgsL2dStageWidget(MascotBubbleSurfaceMixin, QWidget):
 
     def shutdown(self) -> None:
         self._closed = True
-        self._alive_box[0] = False
+        self._mount_generation += 1
+        with self._relay_lock:
+            self._alive_box[0] = False
         self._atlas_fetching = False
+        self._native_preloading = False
+        self._cached_preloaded_assets = None
+        self._cached_preloaded_key = None
         self._mount_timer.stop()
         self._gaze_timer.stop()
         self._stop_fade_animation()
@@ -1502,8 +1744,21 @@ class CgsCutinOverlay(QWidget):
             return True
         return False
 
-    def _apply_overlay_attributes(self) -> None:
-        self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint)
+    def _use_floating_tool_window(self) -> bool:
+        """Use an owned top-level Tool overlay for real desktop WebEngine so parent HWND never recreates."""
+        if self._web_view_factory is not _default_web_view_factory:
+            return False
+        platform = (QGuiApplication.platformName() or "").strip().lower()
+        return platform not in ("", "offscreen", "minimal")
+
+    def _apply_overlay_attributes(self, *, floating_window: bool = False) -> None:
+        if floating_window:
+            self.setWindowFlags(
+                Qt.WindowType.Tool
+                | Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.WindowTransparentForInput
+                | Qt.WindowType.WindowDoesNotAcceptFocus
+            )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -1562,7 +1817,14 @@ class CgsCutinOverlay(QWidget):
     def sync_to_parent(self) -> None:
         if self._parent_window is None:
             return
-        self.setGeometry(self._parent_window.rect())
+        if self.isWindow():
+            top_left = self._parent_window.mapToGlobal(QPoint(0, 0))
+            self.setGeometry(QRect(top_left, self._parent_window.size()))
+            if not self._parent_window.isVisible():
+                self.hide()
+                return
+        else:
+            self.setGeometry(self._parent_window.rect())
         if self.isVisible():
             self.raise_()
             self._raise_visible_dialogue_bubble()
@@ -1636,6 +1898,9 @@ class CgsCutinOverlay(QWidget):
             return
 
         try:
+            if self._use_floating_tool_window() and not self.isWindow():
+                self._apply_overlay_attributes(floating_window=True)
+                self.sync_to_parent()
             view, page = self._web_view_factory(self, self._settings)
             if view is None or page is None:
                 raise RuntimeError("WebEngine view factory returned None")

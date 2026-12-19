@@ -32,6 +32,8 @@ class ImportWarmupThread(QThread):
 
     def run(self):
         for name in self._modules:
+            if self.isInterruptionRequested():
+                return
             if name in sys.modules:
                 continue
             try:

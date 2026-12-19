@@ -201,6 +201,19 @@ def _warn_if_low_integrity(logger=None, *, conf_dir_path=None) -> str | None:
     return msg
 
 
+def _needs_stage_url_scheme(base_dir: Path | None = None) -> bool:
+    """Return True only when local WebEngine stage/cutin assets require ``cgs-stage://``."""
+    root = Path(base_dir) if base_dir is not None else Path(__file__).resolve().parent
+    if root.joinpath("assets", "stage", "@cgs", "sample_cutin_manifest.json").is_file():
+        return True
+    clips_dir = root.joinpath("GUI", "src", "l2d_stage", "assets")
+    if clips_dir.is_dir() and any(clips_dir.glob("cutin_*.webm")):
+        return True
+    if not root.joinpath("tools", "sleep_pet", "protocol", "rig_manifest.json").is_file():
+        return True
+    return False
+
+
 def _run_gui_app(SpiderGUI) -> bool:
     from GUI.core.exception_feedback import (
         GuiExceptionCoordinator,
@@ -212,9 +225,10 @@ def _run_gui_app(SpiderGUI) -> bool:
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
-    from GUI.core.stage_scheme import register_stage_scheme
+    if _needs_stage_url_scheme():
+        from GUI.core.stage_scheme import register_stage_scheme
 
-    register_stage_scheme()
+        register_stage_scheme()
     app = QApplication(sys.argv)
     install_qt_translators(app, conf.lang)
     from GUI.core.spinbox_compat import install_spinbox_compat

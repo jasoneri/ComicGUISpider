@@ -9,7 +9,7 @@ import contextlib
 import warnings
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QGuiApplication, QPainter, QPixmap, QShortcut, QTextCursor
 from PySide6.QtCore import (
-    QThread, Qt, QCoreApplication, QUrl, QRect, QTimer,
+    QObject, QThread, Qt, QCoreApplication, QUrl, QRect, QTimer,
     QEventLoop, QSignalBlocker, Signal,
 )
 from GUI.core import notify
@@ -73,6 +73,12 @@ def _safe_disconnect(signal, slot=None):
                 signal.disconnect(slot)
 
 
+class _EnvPreflightRelay(QObject):
+    """Thread-safe unparented relay delivering background env-fingerprint probes to GUI thread."""
+
+    finished = Signal(object)
+
+
 class SpiderGUI(QMainWindow, MitmMainWindow):
     setup_finished = Signal()
     exception_feedback_requested = Signal(str, str)
@@ -114,6 +120,9 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self._pending_tool_pages: set[str] = set()
         self._conf_accept_bound = False
         self._splash_finished = False
+        self._warmup_started = False
+        self._rv_startup_scan_done = False
+        self._env_preflight_relay: _EnvPreflightRelay | None = None
         self._l2d_awaiting_ready_notice = False
         self._pending_l2d_return_cue = False
         self._pending_l2d_degrade_reason: str | None = None
@@ -185,6 +194,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.task_mgr.init_native_panel()
         self.rv_tools = rVtools()
         self.rv_mgr = RVManager(self)
+        self.rv_mgr.busy_changed.connect(self._on_rv_busy_changed_for_warmup)
         # 不在启动关键路径上同步扫描 —— 与导入风暴重叠会因 GIL 争用拖出秒级卡顿
         self.rv_mgr.schedule_startup_scan()
         self.browser_zoom_factor = 1.0  # WebEngine 用户缩放率，生命周期同 SpiderGUI
@@ -202,13 +212,8 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             import sys
             sys.excepthook(*sys.exc_info())
         if not getattr(self, "_startup_completed", False):
-            # Start while splash still covers the window so chooseBox first-use
-            # does not race an empty warmup (was gated on splash finish).
-            try:
-                self._start_import_warmup()
-            except Exception:
-                import sys
-                sys.excepthook(*sys.exc_info())
+            # Import warmup is staggered until splash + RvThread finish (or chooseBox / fallback)
+            # so cold HDD startup does not contend on GIL & disk platter during setupUi_/L2D/RV.
             self.startup_only()
             safe_single_shot(250, self._mount_l2d_stage)
             self._startup_completed = True
@@ -216,28 +221,38 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
     def _mount_l2d_stage(self):
         if self._closing or getattr(self, "l2d_stage", None) is not None:
             return
-        from GUI.core.stage_scheme import is_stage_scheme_registered, register_stage_scheme
         from GUI.manager.cutin_director import CutinDirector
         from GUI.uic.qfluent.components.cutin_bubble import CutinDialogueController, is_sleep_widget_active
-        from GUI.uic.qfluent.components.l2d_stage_host import CgsCutinOverlay, CgsL2dStageWidget
-        if not is_stage_scheme_registered():
-            register_stage_scheme()
+        from GUI.uic.qfluent.components.l2d_stage_host import CgsL2dStageWidget
+
         self.l2d_stage = CgsL2dStageWidget(self, mount_delay_ms=0)
+        self.l2d_stage.set_splash_active(not getattr(self, "_splash_finished", False))
+
         sample_cutin_manifest = ori_path.joinpath("assets", "stage", "@cgs", "sample_cutin_manifest.json")
-        cutin_url = (
-            "cgs-stage://app/index.html?mode=cutin&manifest=cgs-stage://assets/@cgs/sample_cutin_manifest.json"
-            if sample_cutin_manifest.is_file()
-            else ""
-        )
-        self.cutin_overlay = CgsCutinOverlay(
-            self,
-            cutin_url=cutin_url,
-            mount_delay_ms=0,
-        )
+        cutin_clips_dir = ori_path.joinpath("GUI", "src", "l2d_stage", "assets")
+        if sample_cutin_manifest.is_file():
+            cutin_url = "cgs-stage://app/index.html?mode=cutin&manifest=cgs-stage://assets/@cgs/sample_cutin_manifest.json"
+        elif cutin_clips_dir.is_dir() and any(cutin_clips_dir.glob("cutin_*.webm")):
+            cutin_url = "cgs-stage://app/index.html?mode=cutin"
+        else:
+            cutin_url = ""
+
+        if cutin_url:
+            from GUI.uic.qfluent.components.l2d_stage_host import CgsCutinOverlay
+
+            self.cutin_overlay = CgsCutinOverlay(
+                self,
+                cutin_url=cutin_url,
+                mount_delay_ms=0,
+            )
+        else:
+            self.cutin_overlay = None
+
         self.cutin_director = CutinDirector(self, reduced_motion=self.l2d_stage.settings.reduced_motion, stage_enabled=self.l2d_stage.settings.stage_enabled)
         bridge = "(function(){var b=function(){var r=window.CgsL2dStage;if(!r||window.__cgsCutinPlay)return;window.__cgsStageConfigure=c=>r.setOptions(c||{});window.__cgsStageSetPaused=p=>r.setActive(!p);window.__cgsStageSetGaze=(x,y)=>r.setGaze(x,y);window.__cgsCutinPlay=e=>Promise.resolve(r.playCutin(e)).catch(()=>{});window.__cgsCutinStop=()=>r.stopCutin();};if(window.CgsL2dStage)b();else window.addEventListener('cgs-stage-ready',b,{once:true});})();"
-        for sig, host in ((self.l2d_stage.stage_ready, self.l2d_stage), (self.cutin_overlay.overlay_ready, self.cutin_overlay)):
-            sig.connect(lambda h=host: h.web_page and h.web_page.runJavaScript(bridge))
+        self.l2d_stage.stage_ready.connect(lambda h=self.l2d_stage: h.web_page and h.web_page.runJavaScript(bridge))
+        if self.cutin_overlay is not None:
+            self.cutin_overlay.overlay_ready.connect(lambda h=self.cutin_overlay: h.web_page and h.web_page.runJavaScript(bridge))
         if callable(getattr(self, "_on_l2d_atlas_download_started", None)):
             self.l2d_stage.atlas_download_started.connect(self._on_l2d_atlas_download_started)
         self.l2d_stage.stage_ready.connect(lambda: self.cutin_director.set_stage_available(True))
@@ -248,8 +263,11 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         self.mid_mgr.state_changed.connect(self._on_mid_state_changed_for_stage)
         self.dl_mgr.all_jobs_finished.connect(self._on_all_jobs_finished_for_stage)
         self.l2d_stage.headpat_combo_triggered.connect(lambda _n: [self.cutin_director.notify_headpat() for _ in range(5)])
-        self.cutin_director.cutin_triggered.connect(lambda ev, dur: self.cutin_overlay.play_cutin(ev, duration_sec=dur))
-        self.l2d_stage.mount(self); self.cutin_overlay.mount(self)
+        if self.cutin_overlay is not None:
+            self.cutin_director.cutin_triggered.connect(lambda ev, dur: self.cutin_overlay.play_cutin(ev, duration_sec=dur))
+        self.l2d_stage.mount(self)
+        if self.cutin_overlay is not None:
+            self.cutin_overlay.mount(self)
         if not self.l2d_stage.is_live:
             self.refresh_sleep_label_size()
         self.cutin_dialogue_ctrl = CutinDialogueController(self)
@@ -409,9 +427,12 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             return
         self.splashScreen.finish()
         self._splash_finished = True
+        l2d_stage = getattr(self, "l2d_stage", None)
+        if l2d_stage is not None and hasattr(l2d_stage, "set_splash_active"):
+            l2d_stage.set_splash_active(False)
+        self._maybe_start_import_warmup()
         if self._closing or os.environ.get("CGS_STARTUP_PROBE") == "1" or not self.isVisible():
             return
-        l2d_stage = getattr(self, "l2d_stage", None)
         if l2d_stage is not None and l2d_stage.is_atlas_fetching:
             self._l2d_awaiting_ready_notice = True
             if not self.sleepWidget.isVisible():
@@ -434,17 +455,18 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
         delay_ms = int((0 if past >= self.splashWait else self.splashWait - past) * 1000)
         safe_single_shot(delay_ms, self._finish_splash_and_announce_l2d)
         safe_single_shot(delay_ms + 260, self._maybe_auto_start_tour)
-        safe_single_shot(delay_ms + 380, self._run_env_preflight)
+        safe_single_shot(delay_ms + 380, self._schedule_env_preflight)
+        safe_single_shot(delay_ms + 3500, lambda: self._maybe_start_import_warmup(force=True))
         if os.environ.get("CGS_STARTUP_PROBE") != "1":
             # 错峰到 4.5s，避开启动前 4 秒的 import / RV 扫库窗口；
             # 只排队一次后台页缓存顺序预读，不导入 QtWebEngine、不阻塞主线程。
             safe_single_shot(4500, self.schedule_webengine_pread)
 
-    def _run_env_preflight(self):
-        from utils import conf_dir
-        from utils.env_probe import collect_env_fingerprint
+    def _handle_env_preflight_report(self, report):
+        from shiboken6 import isValid
 
-        report = collect_env_fingerprint(conf_dir, conf.sv_path)
+        if not isValid(self) or report is None:
+            return report
         self.log.info(report.fingerprint)
         if getattr(self, "_closing", False) or os.environ.get("CGS_STARTUP_PROBE") == "1" or not self.isVisible():
             return report
@@ -470,8 +492,87 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             )
         return report
 
+    def _schedule_env_preflight(self):
+        if getattr(self, "_closing", False):
+            return
+        from shiboken6 import isValid
+        from utils import conf_dir
+
+        sv_path = conf.sv_path
+        lock = threading.Lock()
+        alive_box = [True]
+        running_box = [True]
+        relay = _EnvPreflightRelay()
+        self._env_preflight_relay = relay
+
+        def _on_report(report, r=relay):
+            if isValid(self) and self._env_preflight_relay is r:
+                self._env_preflight_relay = None
+            with lock:
+                alive_box[0] = False
+                should_delete = not running_box[0]
+            if should_delete and isValid(r):
+                r.deleteLater()
+            if isValid(self):
+                self._handle_env_preflight_report(report)
+
+        def _on_owner_destroyed(*_args, r=relay):
+            with lock:
+                alive_box[0] = False
+                should_delete = not running_box[0]
+            if should_delete and isValid(r):
+                r.deleteLater()
+
+        relay.finished.connect(_on_report, Qt.ConnectionType.QueuedConnection)
+        self.destroyed.connect(_on_owner_destroyed)
+
+        def _worker():
+            from utils.env_probe import collect_env_fingerprint
+
+            report = None
+            try:
+                report = collect_env_fingerprint(conf_dir, sv_path)
+            except Exception as exc:
+                self.log.warning(f"[env-preflight] probe failed: {exc}")
+            finally:
+                with lock:
+                    running_box[0] = False
+                    should_emit = alive_box[0]
+                if should_emit and isValid(relay):
+                    relay.finished.emit(report)
+                elif isValid(relay):
+                    relay.deleteLater()
+
+        threading.Thread(target=_worker, name="cgs-env-preflight", daemon=True).start()
+
+    def _run_env_preflight(self):
+        from utils import conf_dir
+        from utils.env_probe import collect_env_fingerprint
+
+        report = collect_env_fingerprint(conf_dir, conf.sv_path)
+        return self._handle_env_preflight_report(report)
+
+    def _on_rv_busy_changed_for_warmup(self, busy: bool):
+        if not busy:
+            self._rv_startup_scan_done = True
+            self._maybe_start_import_warmup()
+
+    def _maybe_start_import_warmup(self, *, force: bool = False):
+        if getattr(self, "_closing", False) or getattr(self, "_warmup_started", False):
+            return
+        if not force and not (getattr(self, "_splash_finished", False) and getattr(self, "_rv_startup_scan_done", False)):
+            return
+        try:
+            self._start_import_warmup()
+        except Exception:
+            import sys
+            sys.excepthook(*sys.exc_info())
+
     def _start_import_warmup(self):
         """Background-import what startup deferred (providers + scrapy stack)."""
+        if getattr(self, "_warmup_started", False):
+            return
+        self._warmup_started = True
         from GUI.core.warmup import ImportWarmupThread
 
         self.warmup_thread = ImportWarmupThread(self)
@@ -726,6 +827,7 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             self.refresh_lifecycle_state()
             return
 
+        self._maybe_start_import_warmup(force=True)
         self.gui_site_runtime = self._create_gui_site_runtime(index)
         self.search_ui_state = SearchUiState()
         self.rv_tools.ero = 0
@@ -1606,6 +1708,9 @@ class SpiderGUI(QMainWindow, MitmMainWindow):
             return
         self._closing = True
         self.toolWorkspaceWindow = None
+        warmup_thread = getattr(self, "warmup_thread", None)
+        if warmup_thread is not None and isValid(warmup_thread) and warmup_thread.isRunning():
+            warmup_thread.requestInterruption()
         if hasattr(self, 'rv_mgr'):
             self.rv_mgr.stop_scan()
         if hasattr(self, 'task_mgr'):
